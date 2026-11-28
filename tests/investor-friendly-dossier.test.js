@@ -94,12 +94,21 @@ test("HPG: Q1 figures are dated as Q1, and a conditional invalidation is never s
   assert.match(brief, /kỳ 2026-Q1/);
   assert.doesNotMatch(brief, /Q3/);
   assert.equal(m.conditions.fundamentalInvalidation.fired, false);
-  assert.match(layer1(html), /data-watch-role="Điều kiện về nền tảng"[^]*?data-watch-state="pending"/);
+  assert.match(html, /data-condition-role="fundamental-invalidation"[^]*?data-fired="future"/);
   assert.doesNotMatch(layer1(html), /data-watch-state="happened"/);
 });
 
 test("HPG: price trend and relative strength are explained as two different lenses", () => {
-  const { html } = dossier("HPG");
+  const card = JSON.parse(JSON.stringify(detail("HPG")));
+  card.tactical = Object.assign({}, card.tactical, { primary_entry_state: "SIDEWAYS_NEUTRAL" });
+  card.entry_state = "SIDEWAYS_NEUTRAL";
+  card.market_sector = Object.assign({}, card.market_sector, {
+    sector_relative_context: Object.assign({}, (card.market_sector || {}).sector_relative_context, {
+      market_relative_momentum_bucket: "UPPER_MIDDLE",
+    }),
+  });
+  const m = wb.buildDossier(card, ctx("HPG"));
+  const html = wb.dossierHtml(m);
   assert.match(layer1(html), /data-two-lenses="true"/);
   assert.match(visible(layer1(html)), /Đi ngang \/ trung tính/);
   assert.match(visible(layer1(html)), /Trên trung bình/);

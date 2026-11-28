@@ -5,33 +5,33 @@
 # the working-tree bytes disagree with the manifest that describes them. `-text` disables
 # all end-of-line translation for exactly these files, so one release has one byte sequence
 # on every platform, in the index, and on the served origin.
-analysis_bundle.json            -text
-bundle_manifest.json            -text
-focus_extract.json              -text
-statement_taxonomy_sidecar.json -text
+analysis_bundle.json            -text -whitespace
+bundle_manifest.json            -text -whitespace
+focus_extract.json              -text -whitespace
+statement_taxonomy_sidecar.json -text -whitespace
 
 # Canonical Daily publishes this exact generated Dashboard release set.  These
 # are hash-verified before commit and again from the public site; never let a
 # platform checkout transform their bytes.
-screen_snapshot.csv             -text
-screen_snapshot_live.csv        -text
-market_breadth.csv              -text
-analysis_latest.json            -text
-bundle_manifest.json            -text
-data/candle_signals.json        -text
-data/candle_signals.js          -text
-data/sector_heatmap.json        -text
-data/sector_heatmap.js          -text
-data/candlestick_patterns.json  -text
-data/candlestick_patterns.js    -text
-data/macro_snapshot.json        -text
-data/macro_snapshot.js          -text
-data/current_decision_cockpit.json -text
-data/screener_data.js           -text
-data/build_info.json            -text
-data/build_info.js              -text
-data/session_*_manifest.json    -text
-report-*.html                   -text
+screen_snapshot.csv             -text -whitespace
+screen_snapshot_live.csv        -text -whitespace
+market_breadth.csv              -text -whitespace
+analysis_latest.json            -text -whitespace
+bundle_manifest.json            -text -whitespace
+data/candle_signals.json        -text -whitespace
+data/candle_signals.js          -text -whitespace
+data/sector_heatmap.json        -text -whitespace
+data/sector_heatmap.js          -text -whitespace
+data/candlestick_patterns.json  -text -whitespace
+data/candlestick_patterns.js    -text -whitespace
+data/macro_snapshot.json        -text -whitespace
+data/macro_snapshot.js          -text -whitespace
+data/current_decision_cockpit.json -text -whitespace
+data/screener_data.js           -text -whitespace
+data/build_info.json            -text -whitespace
+data/build_info.js              -text -whitespace
+data/session_*_manifest.json    -text -whitespace
+report-*.html                   -text -whitespace
 
 # Deterministic line endings for the public-OSS-hardened documentation files ported from
 # dashboard-runtime (see operations-review/public-oss-hardening-v1-20260818.md and
