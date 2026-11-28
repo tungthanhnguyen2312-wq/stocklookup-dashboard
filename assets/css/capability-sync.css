@@ -364,6 +364,30 @@
   margin-left: 0.25rem;
 }
 
+.cs-provenance-bar {
+  margin-top: 0.85rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  font-size: 0.72rem;
+  color: rgba(203, 213, 225, 0.72);
+  line-height: 1.45;
+}
+.cs-provenance-bar strong {
+  color: rgba(226, 232, 240, 0.86);
+  font-weight: 600;
+}
+.cs-provenance-bar code {
+  font-size: 0.7rem;
+  color: rgba(148, 163, 184, 0.92);
+  background: rgba(15, 23, 38, 0.6);
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+  word-break: break-all;
+}
+
 @media (max-width: 768px) {
   .cs-search-kbd {
     display: none;

@@ -8,6 +8,25 @@
   const SUMMARY_URL = "data/capability_sync_summary.json";
   const INDEX_URL = "data/technical_structure_index.json";
 
+  const MISMATCH_CONTAINER_IDS = Object.freeze([
+    "cs-technical-pulse",
+    "cs-sector-rotation",
+    "cs-strategy-cards",
+    "cs-dashboard-macro-regime",
+    "cs-capability-matrix",
+    "cs-macro-regime",
+    "cs-technical-workbench",
+    "cs-selected-technical-dossier",
+  ]);
+
+  const PRODUCER_RSI_ZONES = Object.freeze(["OVERBOUGHT", "NEUTRAL", "OVERSOLD"]);
+
+  const RSI_ZONE_VI = {
+    OVERBOUGHT: { label: "Quá mua (≥70)", cls: "bs-amber", barCls: "cs-bar-warn", valCls: "" },
+    NEUTRAL: { label: "Trung tính (30–70)", cls: "bs-blue", barCls: "cs-bar-teal", valCls: "" },
+    OVERSOLD: { label: "Quá bán (≤30)", cls: "bs-red", barCls: "cs-bar-bear", valCls: "val-neg" },
+  };
+
   const LEADERSHIP_VI = {
     LEADING: { label: "Dẫn dắt", cls: "bs-green" },
     BROAD_STRENGTH: { label: "Mạnh đồng thuận", cls: "bs-green" },
@@ -28,6 +47,9 @@
     PRESSURE: { label: "Áp lực", cls: "bs-amber" },
     RESTRICTIVE: { label: "Thắt chặt / Áp lực", cls: "bs-red" },
     RISING: { label: "Tăng áp lực", cls: "bs-amber" },
+    MIXED_BREADTH: { label: "Độ rộng phân hóa", cls: "bs-amber" },
+    WEAKENING: { label: "Suy yếu", cls: "bs-amber" },
+    LEADING_GROUPS_PRESENT: { label: "Có nhóm ngành dẫn dắt", cls: "bs-green" },
     INSUFFICIENT_EVIDENCE: { label: "Chưa đủ bằng chứng tổng hợp", cls: "bs-amber" },
     UNKNOWN: { label: "Chưa xác định (thiếu nguồn chính thức)", cls: "bs-gray" },
     UNAVAILABLE: { label: "Chưa có dữ liệu", cls: "bs-gray" },
@@ -42,6 +64,17 @@
     FX_PRESSURE: "Áp lực tỷ giá USD/VND (SBV)",
     CREDIT_CONTEXT: "Tăng trưởng tín dụng nội địa",
     DOMESTIC_LIQUIDITY: "Thanh khoản hệ thống ngân hàng",
+    EXACT_SESSION_BREADTH: "Độ rộng đúng phiên",
+    FOREIGN_FLOW: "Dòng tiền khối ngoại",
+    LEADERSHIP_DETERIORATION: "Suy yếu nhóm dẫn dắt",
+    LEADERSHIP_PERSISTENCE: "Độ bền nhóm dẫn dắt",
+    LIQUIDITY_RISK_APPETITE: "Khẩu vị rủi ro thanh khoản",
+    MARKET_BREADTH: "Độ rộng thị trường",
+    PARTICIPATION: "Mức độ tham gia",
+    PRICE_REGIME: "Chế độ xu hướng giá",
+    SECTOR_PARTICIPATION: "Mức độ tham gia theo ngành",
+    SECTOR_RELATIVE_STRENGTH: "Sức mạnh tương đối ngành",
+    VOLATILITY_STRESS: "Áp lực biến động",
   };
 
   const SETUP_LABELS_VI = {
@@ -71,13 +104,18 @@
 
   const MA_ORDER_VI = {
     BULLISH_STACK: { label: "Xếp tăng (20>50>100>200)", cls: "bs-green" },
+    ASCENDING_SHORT_OVER_LONG: { label: "Xếp tăng (ngắn > dài)", cls: "bs-green" },
     BEARISH_STACK: { label: "Xếp giảm (20<50<100<200)", cls: "bs-red" },
+    DESCENDING_SHORT_UNDER_LONG: { label: "Xếp giảm (ngắn < dài)", cls: "bs-red" },
     MIXED: { label: "Đan xen", cls: "bs-amber" },
   };
 
   const BREAKOUT_V3_VI = {
     CONFIRMED_BREAKOUT: { label: "Vượt Pivot xác nhận", cls: "bs-green" },
+    BREAKOUT: { label: "Vượt Pivot", cls: "bs-green" },
+    EXTENDED_AFTER_BREAKOUT: { label: "Kéo dài sau Breakout", cls: "bs-teal" },
     ABOVE_PIVOT: { label: "Trên Pivot", cls: "bs-teal" },
+    TESTING_PIVOT: { label: "Kiểm định Pivot", cls: "bs-blue" },
     NEAR_PIVOT: { label: "Sát Pivot", cls: "bs-blue" },
     BELOW_PIVOT: { label: "Dưới Pivot", cls: "bs-gray" },
     FAILED_BREAKOUT: { label: "Breakout thất bại", cls: "bs-red" },
@@ -85,6 +123,7 @@
 
   const BASE_STATUS_VI = {
     IN_BASE: "Đang tạo nền",
+    NOT_IN_BASE: "Ngoài nền giá",
     BREAKOUT_FROM_BASE: "Vượt khỏi nền",
     BROKEN_BASE: "Thủng nền giá",
     NO_BASE: "Chưa có nền rõ",
@@ -98,10 +137,25 @@
     STALE: { label: "Dữ liệu cũ", cls: "bs-amber" },
     BLOCKED_UPSTREAM: { label: "Bị chặn theo thẩm quyền", cls: "bs-red" },
     NOT_IMPLEMENTED: { label: "Chưa triển khai", cls: "bs-gray" },
+    STATIC_DESCRIPTION: { label: "Mô tả tĩnh (không phải số liệu Producer)", cls: "bs-gray" },
     UNAVAILABLE: { label: "Chưa có dữ liệu", cls: "bs-gray" },
   };
 
+  const USABILITY_VI = {
+    NON_VOTING_DESCRIPTIVE_RESEARCH: "Nghiên cứu mô tả (không biểu quyết, không phải lệnh giao dịch)",
+    SCOPED_RESEARCH_DESCRIPTIVE_SECTOR_BREADTH: "Nghiên cứu theo phạm vi — độ rộng ngành mô tả (không phải khuyến nghị)",
+    SCOPED_RESEARCH_STRATEGY_CLASSIFICATION: "Nghiên cứu theo phạm vi — phân loại điều kiện chiến lược (không phải lệnh mua)",
+    SCOPED_RESEARCH_INDEPENDENT_AXES_NO_EQUITY_FORECAST: "Nghiên cứu bối cảnh vĩ mô theo trục độc lập (không dự báo cổ phiếu)",
+    SCOPED_RESEARCH_NOT_EXECUTION_INSTRUCTION: "Nghiên cứu theo phạm vi (không phải lệnh thực thi)",
+    UNAVAILABLE: "Chưa có dữ liệu khả dụng",
+  };
+
   const SHORT_TERM_STRATEGIES = new Set(["BREAKOUT", "EARLY_REVERSAL", "BASE_ACCUMULATION", "TREND_MOMENTUM"]);
+  const MISSING_TEXT = "Chưa có dữ liệu";
+
+  function isFiniteNum(val) {
+    return typeof val === "number" && Number.isFinite(val);
+  }
 
   function esc(val) {
     return String(val == null ? "" : val)
@@ -113,22 +167,32 @@
   }
 
   function fmtNum(val, digits) {
-    if (typeof val !== "number" || !Number.isFinite(val)) return "—";
+    if (!isFiniteNum(val)) return "—";
     return val.toLocaleString("vi-VN", {
       minimumFractionDigits: digits,
       maximumFractionDigits: digits,
     });
   }
 
+  function fmtCount(val) {
+    if (!isFiniteNum(val)) return MISSING_TEXT;
+    return val.toLocaleString("vi-VN");
+  }
+
+  function fmtPairCount(a, b) {
+    if (!isFiniteNum(a) || !isFiniteNum(b)) return MISSING_TEXT;
+    return `${a.toLocaleString("vi-VN")}/${b.toLocaleString("vi-VN")}`;
+  }
+
   function fmtPct(ratio, digits) {
-    if (typeof ratio !== "number" || !Number.isFinite(ratio)) return "—";
+    if (!isFiniteNum(ratio)) return "—";
     const pct = ratio * 100;
     const sign = pct > 0 ? "+" : "";
     return `${sign}${pct.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
   }
 
   function fmtSharePct(ratio) {
-    if (typeof ratio !== "number" || !Number.isFinite(ratio)) return "—";
+    if (!isFiniteNum(ratio)) return "—";
     return `${(ratio * 100).toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
   }
 
@@ -153,11 +217,59 @@
     return hit ? hit.tooltip_vi : "";
   }
 
+  function regimeStateMeta(state) {
+    if (typeof state !== "string" || !state.trim()) return REGIME_STATE_VI.UNKNOWN;
+    if (Object.prototype.hasOwnProperty.call(REGIME_STATE_VI, state)) {
+      return REGIME_STATE_VI[state];
+    }
+    return { label: state, cls: "bs-blue" };
+  }
+
   function isSessionCoherent(payload, buildInfo) {
     if (!payload || typeof payload !== "object") return false;
-    const expected = buildInfo && typeof buildInfo.market_session === "string" ? buildInfo.market_session : "";
-    if (!expected) return true;
-    return payload.as_of_session === expected;
+    const actual = typeof payload.as_of_session === "string" ? payload.as_of_session.trim() : "";
+    const expected = buildInfo && typeof buildInfo.market_session === "string" ? buildInfo.market_session.trim() : "";
+    if (!actual || !expected) return false;
+    return actual === expected;
+  }
+
+  function canMountGlobalSearch(summary, indexPayload, buildInfo) {
+    return Boolean(
+      summary &&
+      indexPayload &&
+      isSessionCoherent(summary, buildInfo) &&
+      isSessionCoherent(indexPayload, buildInfo) &&
+      summary.as_of_session === indexPayload.as_of_session
+    );
+  }
+
+  function sectorHeadingText(summary) {
+    const sec = summary && summary.sector_leadership;
+    if (sec && sec.status === "AVAILABLE" && isFiniteNum(sec.group_count)) {
+      return `Luân chuyển & Dẫn dắt ${sec.group_count.toLocaleString("vi-VN")} nhóm ngành`;
+    }
+    return "Luân chuyển & Dẫn dắt nhóm ngành";
+  }
+
+  function renderProvenanceBarHtml(provenance, fallbackSummary) {
+    const p = (provenance && typeof provenance === "object") ? provenance : {};
+    const fs = (fallbackSummary && typeof fallbackSummary === "object") ? fallbackSummary : {};
+    const session = p.as_of_session || fs.as_of_session || null;
+    const period = p.reporting_period || (session ? `Phiên hoàn tất ${session}` : null);
+    const sourceId = p.source_artifact_identity || (fs.provenance && fs.provenance.source_artifact_identity) || null;
+    const genAt = p.generated_at || fs.generated_at || null;
+    const method = p.method || fs.contract_version || null;
+    const usabilityKey = p.usability || "NON_VOTING_DESCRIPTIVE_RESEARCH";
+    const usability = USABILITY_VI[usabilityKey] || usabilityKey;
+
+    return `<div class="cs-provenance-bar" data-cs-provenance="true">
+      <span><strong>Phiên dữ liệu:</strong> ${esc(session || MISSING_TEXT)}</span>
+      <span><strong>Kỳ:</strong> ${esc(period || MISSING_TEXT)}</span>
+      <span><strong>Phương pháp:</strong> <code>${esc(method || MISSING_TEXT)}</code></span>
+      <span><strong>Nguồn Producer:</strong> <code title="${esc(sourceId || "")}">${esc(sourceId || MISSING_TEXT)}</code></span>
+      <span><strong>Thời điểm tạo:</strong> <code>${esc(genAt || MISSING_TEXT)}</code></span>
+      <span><strong>Mức sử dụng:</strong> ${esc(usability)}</span>
+    </div>`;
   }
 
   function filterTechnicalTickers(tickersMap, filters) {
@@ -176,24 +288,20 @@
         if (f.bos === "IN_BASE" && row.base_status !== "IN_BASE") continue;
       }
       if (f.rsi) {
-        if (typeof row.rsi14 !== "number") continue;
-        if (f.rsi === "OVERSOLD" && row.rsi14 >= 30) continue;
-        if (f.rsi === "WEAK" && (row.rsi14 < 30 || row.rsi14 >= 50)) continue;
-        if (f.rsi === "BULLISH" && (row.rsi14 < 50 || row.rsi14 >= 70)) continue;
-        if (f.rsi === "OVERBOUGHT" && row.rsi14 < 70) continue;
+        if (typeof row.rsi_zone !== "string" || row.rsi_zone !== f.rsi) continue;
       }
       if (f.ma) {
         if (f.ma === "ABOVE_MA20" && row.above_ma20 !== true) continue;
         if (f.ma === "ABOVE_MA50" && row.above_ma50 !== true) continue;
         if (f.ma === "ABOVE_MA200" && row.above_ma200 !== true) continue;
-        if (f.ma === "BULLISH_STACK" && row.ma_order !== "BULLISH_STACK") continue;
+        if (f.ma === "BULLISH_STACK" && row.ma_order !== "BULLISH_STACK" && row.ma_order !== "ASCENDING_SHORT_OVER_LONG") continue;
       }
       out.push({ ticker, ...row });
     }
     const sortBy = f.sort || "mkt_rel_mom";
     out.sort((a, b) => {
-      const av = typeof a[sortBy] === "number" ? a[sortBy] : -Infinity;
-      const bv = typeof b[sortBy] === "number" ? b[sortBy] : -Infinity;
+      const av = isFiniteNum(a[sortBy]) ? a[sortBy] : -Infinity;
+      const bv = isFiniteNum(b[sortBy]) ? b[sortBy] : -Infinity;
       if (bv !== av) return bv - av;
       return a.ticker.localeCompare(b.ticker);
     });
@@ -222,76 +330,128 @@
   }
 
   function renderTechnicalPulseHtml(summary) {
-    const pulse = summary.technical_market_pulse || {};
-    const ma = pulse.ma_breadth || {};
-    const rsi = pulse.rsi_zones || {};
-    const rsiTotal = (rsi.OVERBOUGHT || 0) + (rsi.BULLISH || 0) + (rsi.NEUTRAL_WEAK || 0) + (rsi.OVERSOLD || 0);
-    const bos = pulse.bos_state || {};
-    const macd = pulse.macd_state || {};
-    const br = pulse.boundary_readiness || {};
+    const pulse = (summary && summary.technical_market_pulse) || {};
+    const provHtml = renderProvenanceBarHtml(pulse.provenance, summary);
+    if (pulse.status === "UNAVAILABLE") {
+      return `<p class="cockpit-note mb-2">${MISSING_TEXT} độ rộng kỹ thuật cho phiên này (${esc(pulse.reason || "UNAVAILABLE")}).</p>${provHtml}`;
+    }
 
-    const maRows = [
-      { key: "ma20", label: "Trên MA20 (ngắn hạn)", cls: "cs-bar-teal" },
-      { key: "ma50", label: "Trên MA50 (trung hạn)", cls: "cs-bar-bull" },
-      { key: "ma100", label: "Trên MA100", cls: "cs-bar-bull" },
-      { key: "ma200", label: "Trên MA200 (dài hạn)", cls: "cs-bar-bull" },
-    ].map((item) => {
-      const m = ma[item.key] || { above: 0, total: 0 };
-      const pct = m.total > 0 ? (m.above / m.total) * 100 : 0;
-      return `<div class="cs-bar-row">
-        <div class="cs-bar-head"><span>${esc(item.label)}</span><span>${m.above}/${m.total} (${pct.toFixed(1)}%)</span></div>
-        <div class="cs-bar-track"><div class="cs-bar-fill ${item.cls}" style="width:${pct.toFixed(1)}%"></div></div>
-      </div>`;
-    }).join("");
+    const ma = pulse.ma_breadth && typeof pulse.ma_breadth === "object" ? pulse.ma_breadth : null;
+    const rsi = pulse.rsi_zones && typeof pulse.rsi_zones === "object" ? pulse.rsi_zones : null;
+    const bos = pulse.bos_state && typeof pulse.bos_state === "object" ? pulse.bos_state : null;
+    const macd = pulse.macd_state && typeof pulse.macd_state === "object" ? pulse.macd_state : null;
+    const br = pulse.boundary_readiness && typeof pulse.boundary_readiness === "object" ? pulse.boundary_readiness : null;
 
-    const rsiSeg = (count, cls, label) => {
-      const pct = rsiTotal > 0 ? (count / rsiTotal) * 100 : 0;
-      return `<div class="cs-bar-fill ${cls}" style="width:${pct.toFixed(1)}%" title="${esc(label)}: ${count} mã (${pct.toFixed(1)}%)"></div>`;
-    };
+    const momDenom = isFiniteNum(pulse.momentum_record_count) ? pulse.momentum_record_count : pulse.total_universe;
+    const coverageSummaryText = (isFiniteNum(pulse.eligible_count) && isFiniteNum(momDenom))
+      ? `trên ${pulse.eligible_count.toLocaleString("vi-VN")}/${momDenom.toLocaleString("vi-VN")} mã đủ lịch sử`
+      : `(${MISSING_TEXT} độ phủ lịch sử kỹ thuật)`;
 
-    const setups = Object.entries(pulse.setup_tag_counts || {}).slice(0, 10).map(([tag, cnt]) => {
-      return `<a class="cs-chip" href="investment-workspace.html?view=technical&setup=${encodeURIComponent(tag)}">
-        <span>${esc(setupLabel(tag))}</span><span class="cs-chip-count">${cnt}</span>
-      </a>`;
-    }).join("");
+    const maRows = !ma || pulse.momentum_status === "UNAVAILABLE"
+      ? `<p class="cockpit-note mb-0">${MISSING_TEXT}</p>`
+      : [
+          { key: "ma20", label: "Trên MA20 (ngắn hạn)", cls: "cs-bar-teal" },
+          { key: "ma50", label: "Trên MA50 (trung hạn)", cls: "cs-bar-bull" },
+          { key: "ma100", label: "Trên MA100", cls: "cs-bar-bull" },
+          { key: "ma200", label: "Trên MA200 (dài hạn)", cls: "cs-bar-bull" },
+        ].map((item) => {
+          const m = ma[item.key];
+          if (!m || m.status === "UNAVAILABLE" || !isFiniteNum(m.above) || !isFiniteNum(m.total) || m.total <= 0) {
+            return `<div class="cs-bar-row">
+              <div class="cs-bar-head"><span>${esc(item.label)}</span><span>${MISSING_TEXT}</span></div>
+            </div>`;
+          }
+          const pct = (m.above / m.total) * 100;
+          return `<div class="cs-bar-row">
+            <div class="cs-bar-head"><span>${esc(item.label)}</span><span>${m.above}/${m.total} (${pct.toFixed(1)}%)</span></div>
+            <div class="cs-bar-track"><div class="cs-bar-fill ${item.cls}" style="width:${pct.toFixed(1)}%"></div></div>
+          </div>`;
+        }).join("");
+
+    let rsiCardBody = `<p class="cockpit-note mb-0">${MISSING_TEXT}</p>`;
+    let rsiCountLabel = MISSING_TEXT;
+    if (rsi && pulse.rsi_zones_status !== "UNAVAILABLE" && pulse.momentum_status !== "UNAVAILABLE") {
+      const zoneEntries = PRODUCER_RSI_ZONES
+        .filter((z) => isFiniteNum(rsi[z]))
+        .map((z) => ({ zone: z, count: rsi[z], meta: RSI_ZONE_VI[z] }));
+      const rsiTotal = zoneEntries.reduce((acc, item) => acc + item.count, 0);
+      if (zoneEntries.length > 0 && rsiTotal > 0) {
+        rsiCountLabel = `${rsiTotal.toLocaleString("vi-VN")} mã`;
+        const segments = zoneEntries.map((item) => {
+          const pct = (item.count / rsiTotal) * 100;
+          return `<div class="cs-bar-fill ${item.meta.barCls}" style="width:${pct.toFixed(1)}%" title="${esc(item.meta.label)}: ${item.count} mã (${pct.toFixed(1)}%)"></div>`;
+        }).join("");
+        const kvRows = zoneEntries.map((item) => {
+          const vCls = item.meta.valCls ? ` ${item.meta.valCls}` : "";
+          return `<div class="cs-kv-row"><span class="cs-kv-key">${esc(item.meta.label)}</span><span class="cs-kv-val${vCls}">${fmtCount(item.count)}</span></div>`;
+        }).join("");
+        rsiCardBody = `<div class="cs-bar-track mb-2">${segments}</div>${kvRows}`;
+      }
+    }
+
+    const bosHtml = (!bos || pulse.structure_status === "UNAVAILABLE")
+      ? MISSING_TEXT
+      : `<span class="val-pos">${fmtCount(bos.BULLISH_BOS_DETECTED_BY_RULE)}</span> / <span class="val-neg">${fmtCount(bos.BEARISH_BOS_DETECTED_BY_RULE)}</span>`;
+
+    const macdHtml = (!macd || pulse.momentum_status === "UNAVAILABLE")
+      ? MISSING_TEXT
+      : `<span class="val-pos">${fmtCount(macd.POSITIVE)}</span> / <span class="val-neg">${fmtCount(macd.NEGATIVE)}</span>`;
+
+    const brAvail = Boolean(br && br.status === "AVAILABLE");
+    const confirmReadyHtml = (brAvail && isFiniteNum(br.confirmation_ready))
+      ? `${fmtCount(br.confirmation_ready)}${isFiniteNum(br.confirmation_conditional) ? ` <small class="cockpit-note">(điều kiện: ${fmtCount(br.confirmation_conditional)})</small>` : ""}`
+      : MISSING_TEXT;
+    const invalReadyHtml = (brAvail && isFiniteNum(br.invalidation_ready))
+      ? `${fmtCount(br.invalidation_ready)}${isFiniteNum(br.invalidation_conditional) ? ` <small class="cockpit-note">(điều kiện: ${fmtCount(br.invalidation_conditional)})</small>` : ""}`
+      : MISSING_TEXT;
+
+    let setupsHtml = "";
+    if (pulse.setups_status === "UNAVAILABLE" || !pulse.setup_tag_counts) {
+      setupsHtml = `<div class="cockpit-note">Nhãn mẫu hình chiến thuật: ${MISSING_TEXT}.</div>`;
+    } else {
+      const chips = Object.entries(pulse.setup_tag_counts).slice(0, 10).map(([tag, cnt]) => {
+        return `<a class="cs-chip" href="investment-workspace.html?view=technical&setup=${encodeURIComponent(tag)}">
+          <span>${esc(setupLabel(tag))}</span><span class="cs-chip-count">${fmtCount(cnt)}</span>
+        </a>`;
+      }).join("");
+      if (chips) {
+        setupsHtml = `<div><div class="cs-strategy-group-title">Mẫu hình chiến thuật đang kích hoạt (bấm để lọc)</div><div class="cs-chip-list">${chips}</div></div>`;
+      }
+    }
 
     return `
-      <p class="cockpit-note mb-3">Độ rộng kỹ thuật toàn thị trường phiên <strong>${esc(summary.as_of_session)}</strong> trên ${pulse.eligible_count || 0}/${pulse.total_universe || 0} mã đủ lịch sử (chỉ mang tính mô tả, không biểu quyết hành động).</p>
+      <p class="cockpit-note mb-3">Độ rộng kỹ thuật toàn thị trường phiên <strong>${esc(summary.as_of_session || MISSING_TEXT)}</strong> ${esc(coverageSummaryText)} (chỉ mang tính mô tả, không biểu quyết hành động).</p>
       <div class="cs-section-grid mb-3">
         <div class="cs-stat-card">
           <div class="cs-stat-label"><span>Độ rộng đường trung bình động (MA)</span></div>
           ${maRows}
         </div>
         <div class="cs-stat-card">
-          <div class="cs-stat-label"><span>Phân bố RSI(14)</span><span>${rsiTotal} mã</span></div>
-          <div class="cs-bar-track mb-2">
-            ${rsiSeg(rsi.OVERBOUGHT || 0, "cs-bar-warn", "Quá mua (≥70)")}
-            ${rsiSeg(rsi.BULLISH || 0, "cs-bar-bull", "Tích cực (50–70)")}
-            ${rsiSeg(rsi.NEUTRAL_WEAK || 0, "cs-bar-muted", "Trung tính/Yếu (30–50)")}
-            ${rsiSeg(rsi.OVERSOLD || 0, "cs-bar-bear", "Quá bán (<30)")}
-          </div>
-          <div class="cs-kv-row"><span class="cs-kv-key">Quá mua (≥70)</span><span class="cs-kv-val">${rsi.OVERBOUGHT || 0}</span></div>
-          <div class="cs-kv-row"><span class="cs-kv-key">Tích cực (50–70)</span><span class="cs-kv-val val-pos">${rsi.BULLISH || 0}</span></div>
-          <div class="cs-kv-row"><span class="cs-kv-key">Trung tính / Yếu (30–50)</span><span class="cs-kv-val">${rsi.NEUTRAL_WEAK || 0}</span></div>
-          <div class="cs-kv-row"><span class="cs-kv-key">Quá bán (&lt;30)</span><span class="cs-kv-val val-neg">${rsi.OVERSOLD || 0}</span></div>
+          <div class="cs-stat-label"><span>Phân bố RSI(14) theo Producer</span><span>${esc(rsiCountLabel)}</span></div>
+          ${rsiCardBody}
         </div>
         <div class="cs-stat-card">
           <div class="cs-stat-label"><span>Cấu trúc giá &amp; Ngưỡng chiến thuật</span></div>
-          <div class="cs-kv-row"><span class="cs-kv-key">BOS Tăng / BOS Giảm</span><span class="cs-kv-val"><span class="val-pos">${bos.BULLISH_BOS_DETECTED_BY_RULE || 0}</span> / <span class="val-neg">${bos.BEARISH_BOS_DETECTED_BY_RULE || 0}</span></span></div>
-          <div class="cs-kv-row"><span class="cs-kv-key">MACD Dương / Âm</span><span class="cs-kv-val"><span class="val-pos">${macd.POSITIVE || 0}</span> / <span class="val-neg">${macd.NEGATIVE || 0}</span></span></div>
-          <div class="cs-kv-row"><span class="cs-kv-key">Ngưỡng xác nhận sẵn sàng</span><span class="cs-kv-val">${br.confirmation_ready || 0}</span></div>
-          <div class="cs-kv-row"><span class="cs-kv-key">Ngưỡng vô hiệu sẵn sàng</span><span class="cs-kv-val">${br.invalidation_ready || 0}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">BOS Tăng / BOS Giảm</span><span class="cs-kv-val">${bosHtml}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">MACD Dương / Âm</span><span class="cs-kv-val">${macdHtml}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Ngưỡng xác nhận sẵn sàng</span><span class="cs-kv-val">${confirmReadyHtml}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Ngưỡng vô hiệu sẵn sàng</span><span class="cs-kv-val">${invalReadyHtml}</span></div>
         </div>
       </div>
-      ${setups ? `<div><div class="cs-strategy-group-title">Mẫu hình chiến thuật đang kích hoạt (bấm để lọc)</div><div class="cs-chip-list">${setups}</div></div>` : ""}
+      ${setupsHtml}
+      ${provHtml}
     `;
   }
 
   function renderSectorRotationHtml(summary, filterMode) {
-    const sec = summary.sector_leadership || {};
+    const sec = (summary && summary.sector_leadership) || {};
+    const provHtml = renderProvenanceBarHtml(sec.provenance, summary);
     const groups = Array.isArray(sec.groups) ? sec.groups : [];
-    if (!groups.length) return '<p class="cockpit-note">Chưa có dữ liệu luân chuyển nhóm ngành cho phiên này.</p>';
+    if (sec.status === "UNAVAILABLE" || !groups.length) {
+      return `<p class="cockpit-note mb-2">${MISSING_TEXT} luân chuyển nhóm ngành cho phiên này.</p>${provHtml}`;
+    }
 
+    const totalGroups = isFiniteNum(sec.group_count) ? sec.group_count : groups.length;
     const filtered = groups.filter((g) => {
       if (filterMode === "leading") return g.leadership_state === "LEADING" || g.leadership_state === "BROAD_STRENGTH";
       if (filterMode === "weak") return g.leadership_state === "WEAK" || g.leadership_state === "LAGGING" || g.leadership_state === "WEAKENING";
@@ -300,17 +460,17 @@
 
     const rows = filtered.map((g) => {
       const lead = LEADERSHIP_VI[g.leadership_state] || LEADERSHIP_VI.UNKNOWN;
-      const advPct = typeof g.advance_ratio === "number" ? g.advance_ratio * 100 : 0;
-      const momCls = typeof g.median_momentum_20d === "number" ? (g.median_momentum_20d > 0 ? "val-pos" : g.median_momentum_20d < 0 ? "val-neg" : "") : "";
+      const hasAdvRatio = isFiniteNum(g.advance_ratio);
+      const advCell = hasAdvRatio
+        ? `<div>${fmtSharePct(g.advance_ratio)}</div><div class="cs-bar-track" style="min-width:64px"><div class="cs-bar-fill cs-bar-bull" style="width:${(g.advance_ratio * 100).toFixed(0)}%"></div></div>`
+        : "—";
+      const momCls = isFiniteNum(g.median_momentum_20d) ? (g.median_momentum_20d > 0 ? "val-pos" : g.median_momentum_20d < 0 ? "val-neg" : "") : "";
       return `<tr>
         <td><strong>${esc(g.sector_name)}</strong></td>
         <td>${badge(lead.label, lead.cls)}</td>
         <td class="is-num">${g.observed_count != null ? g.observed_count : "—"} / ${g.universe_member_count != null ? g.universe_member_count : "—"}</td>
         <td class="is-num"><span class="val-pos">${g.advancing ?? "—"}</span> / <span class="val-neg">${g.declining ?? "—"}</span></td>
-        <td class="is-num">
-          <div>${fmtSharePct(g.advance_ratio)}</div>
-          <div class="cs-bar-track" style="min-width:64px"><div class="cs-bar-fill cs-bar-bull" style="width:${advPct.toFixed(0)}%"></div></div>
-        </td>
+        <td class="is-num">${advCell}</td>
         <td class="is-num">${fmtSharePct(g.above_ma20_ratio)}</td>
         <td class="is-num">${fmtSharePct(g.positive_momentum_ratio)}</td>
         <td class="is-num ${momCls}">${fmtPct(g.median_momentum_20d, 2)}</td>
@@ -319,9 +479,9 @@
 
     return `
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-        <p class="cockpit-note mb-0">Phân loại dẫn dắt và độ rộng trên ${groups.length} nhóm ngành (phiên ${esc(summary.as_of_session)}).</p>
+        <p class="cockpit-note mb-0">Phân loại dẫn dắt và độ rộng trên ${totalGroups.toLocaleString("vi-VN")} nhóm ngành (phiên ${esc(summary.as_of_session || MISSING_TEXT)}).</p>
         <div class="btn-group btn-group-sm" role="group" aria-label="Lọc nhóm ngành">
-          <button type="button" class="btn btn-outline-light ${!filterMode || filterMode === "all" ? "active" : ""}" data-cs-sec-filter="all">Tất cả (${groups.length})</button>
+          <button type="button" class="btn btn-outline-light ${!filterMode || filterMode === "all" ? "active" : ""}" data-cs-sec-filter="all">Tất cả (${totalGroups})</button>
           <button type="button" class="btn btn-outline-light ${filterMode === "leading" ? "active" : ""}" data-cs-sec-filter="leading">Dẫn dắt</button>
           <button type="button" class="btn btn-outline-light ${filterMode === "weak" ? "active" : ""}" data-cs-sec-filter="weak">Suy yếu</button>
         </div>
@@ -341,22 +501,32 @@
           <tbody>${rows || '<tr><td colspan="8" class="cockpit-note">Không có nhóm ngành nào khớp bộ lọc.</td></tr>'}</tbody>
         </table>
       </div>
+      ${provHtml}
     `;
   }
 
   function renderStrategyCardsHtml(summary) {
-    const strat = summary.strategy_summary || {};
+    const strat = (summary && summary.strategy_summary) || {};
+    const provHtml = renderProvenanceBarHtml(strat.provenance, summary);
     const list = Array.isArray(strat.strategies) ? strat.strategies : [];
+    if (strat.status === "UNAVAILABLE" || !list.length) {
+      return `<p class="cockpit-note mb-2">${MISSING_TEXT} phân loại chiến lược cho phiên này.</p>${provHtml}`;
+    }
+
     const shortList = list.filter((s) => SHORT_TERM_STRATEGIES.has(s.id));
     const longList = list.filter((s) => !SHORT_TERM_STRATEGIES.has(s.id));
 
     const itemHtml = (s) => `<a class="cs-strategy-item" href="investment-workspace.html?view=technical&strategy=${encodeURIComponent(s.id)}">
       <div><strong>${esc(s.label_vi)}</strong><small>${esc(s.desc_vi)}</small></div>
-      <span class="cs-strategy-badge">${s.eligible_count}</span>
+      <span class="cs-strategy-badge">${esc(fmtCount(s.eligible_count))}</span>
     </a>`;
 
+    const eligiblePhrase = isFiniteNum(strat.any_strategy_eligible)
+      ? `${strat.any_strategy_eligible.toLocaleString("vi-VN")} mã đạt ít nhất 1 chiến lược trong phiên ${esc(summary.as_of_session || MISSING_TEXT)}`
+      : MISSING_TEXT;
+
     return `
-      <p class="cockpit-note mb-3">Phân tách rõ <strong>nghiên cứu chiến thuật ngắn hạn (T+)</strong> và <strong>nghiên cứu cơ bản – định giá trung/dài hạn</strong> (${strat.any_strategy_eligible || 0} mã đạt ít nhất 1 chiến lược trong phiên ${esc(summary.as_of_session)}). Bấm vào từng chiến lược để lọc danh sách mã.</p>
+      <p class="cockpit-note mb-3">Phân tách rõ <strong>nghiên cứu chiến thuật ngắn hạn (T+)</strong> và <strong>nghiên cứu cơ bản – định giá trung/dài hạn</strong> (${eligiblePhrase}). Bấm vào từng chiến lược để lọc danh sách mã.</p>
       <div class="cs-strategy-cols">
         <div>
           <div class="cs-strategy-group-title">Ngắn hạn &amp; Kỹ thuật (T+)</div>
@@ -367,57 +537,71 @@
           ${longList.map(itemHtml).join("")}
         </div>
       </div>
+      ${provHtml}
     `;
   }
 
   function renderMacroRegimeHtml(summary) {
-    const mr = (summary.market_breadth_and_regime && summary.market_breadth_and_regime.macro_regime) || null;
+    const mr = (summary && summary.market_breadth_and_regime && summary.market_breadth_and_regime.macro_regime) || null;
+    const provHtml = renderProvenanceBarHtml(mr && mr.provenance, summary);
     if (!mr || mr.status !== "AVAILABLE") {
-      return '<p class="cockpit-note">Chưa có bối cảnh chế độ vĩ mô cho phiên hiện tại.</p>';
+      return `<p class="cockpit-note mb-2">${MISSING_TEXT} chế độ vĩ mô cho phiên hiện tại.</p>${provHtml}`;
     }
-    const overall = REGIME_STATE_VI[mr.overall_state] || REGIME_STATE_VI.UNKNOWN;
+    const overall = regimeStateMeta(mr.overall_state);
     const axesHtml = (mr.axes || []).map((a) => {
-      const st = REGIME_STATE_VI[a.state] || REGIME_STATE_VI.UNKNOWN;
+      const st = regimeStateMeta(a.state);
       const label = AXIS_LABELS_VI[a.axis] || a.axis;
       const meta = [a.source, a.as_of_date].filter(Boolean).join(" · ");
       return `<div class="cs-stat-card">
         <div class="cs-stat-label"><span>${esc(label)}</span></div>
         <div class="mb-1">${badge(st.label, st.cls)}</div>
-        ${meta ? `<div class="cockpit-note mb-0">${esc(meta)}</div>` : `<div class="cockpit-note mb-0">${esc(a.authority === "OFFICIAL_PUBLIC_SOURCE" ? "Nguồn chính thức" : "Chưa có chuỗi chính thức")}</div>`}
+        ${meta ? `<div class="cockpit-note mb-0">${esc(meta)}</div>` : `<div class="cockpit-note mb-0">${esc(a.authority === "OFFICIAL_PUBLIC_SOURCE" ? "Nguồn chính thức" : (a.authority || "Chưa có chuỗi chính thức"))}</div>`}
       </div>`;
     }).join("");
 
     return `
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
         <div><strong>Trạng thái tổng hợp:</strong> ${badge(overall.label, overall.cls)}</div>
-        <span class="cockpit-note mb-0">Phiên ${esc(summary.as_of_session)} · Các trục độc lập, không suy diễn thành dự báo cổ phiếu.</span>
+        <span class="cockpit-note mb-0">Phiên ${esc(summary.as_of_session || MISSING_TEXT)} · Các trục độc lập, không suy diễn thành dự báo cổ phiếu.</span>
       </div>
       <div class="cs-regime-grid">${axesHtml}</div>
+      ${provHtml}
     `;
   }
 
   function renderCapabilityMatrixHtml(summary) {
-    const rows = (summary.capability_coverage_matrix || []).map((item) => {
-      const st = CAP_STATUS_VI[item.status] || CAP_STATUS_VI.UNAVAILABLE;
+    const provHtml = renderProvenanceBarHtml(summary && summary.provenance, summary);
+    const rows = ((summary && summary.capability_coverage_matrix) || []).map((item) => {
+      const isStatic = item.status === "STATIC_DESCRIPTION" || item.is_producer_derived === false;
+      const st = isStatic ? CAP_STATUS_VI.STATIC_DESCRIPTION : (CAP_STATUS_VI[item.status] || CAP_STATUS_VI.UNAVAILABLE);
+      const sessionCell = isStatic ? "—" : (item.session || "—");
+      const sourceCell = isStatic
+        ? "—"
+        : (item.source_artifact_identity ? `<code title="${esc(item.source_artifact_identity)}">${esc(item.source_artifact_identity)}</code>` : MISSING_TEXT);
       return `<tr>
         <td><strong>${esc(item.domain)}</strong></td>
         <td>${badge(st.label, st.cls)}</td>
-        <td>${esc(item.coverage || "—")}</td>
+        <td>${esc(sessionCell)}</td>
+        <td>${esc(item.coverage || MISSING_TEXT)}</td>
+        <td>${sourceCell}</td>
         <td style="white-space:normal;min-width:220px">${esc(item.note_vi || "")}</td>
       </tr>`;
     }).join("");
     return `<div class="mt-3">
-      <h6 class="mb-2">Ma trận đồng bộ năng lực &amp; thẩm quyền dữ liệu (Phiên ${esc(summary.as_of_session)})</h6>
+      <h6 class="mb-2">Ma trận đồng bộ năng lực &amp; thẩm quyền dữ liệu</h6>
       <div class="cs-table-wrap"><table class="cs-table">
-        <thead><tr><th>Nhóm năng lực</th><th>Trạng thái</th><th>Độ phủ</th><th>Giới hạn &amp; ghi chú</th></tr></thead>
+        <thead><tr><th>Nhóm năng lực</th><th>Trạng thái</th><th>Phiên nguồn</th><th>Độ phủ</th><th>Nguồn Producer</th><th>Giới hạn &amp; ghi chú</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
+      ${provHtml}
     </div>`;
   }
 
-  function renderTickerTechnicalDossierHtml(ticker, rec, summary) {
+  function renderTickerTechnicalDossierHtml(ticker, rec, summary, indexPayload) {
+    const prov = (indexPayload && indexPayload.provenance) || (summary && summary.technical_market_pulse && summary.technical_market_pulse.provenance) || (summary && summary.provenance);
+    const provHtml = renderProvenanceBarHtml(prov, indexPayload || summary);
     if (!rec) {
-      return `<div class="cockpit-note">Mã <strong>${esc(ticker)}</strong> chưa có chỉ báo kỹ thuật/cấu trúc đủ lịch sử trong phiên này (không thay giá trị thiếu bằng 0).</div>`;
+      return `<div class="cockpit-note mb-2">Mã <strong>${esc(ticker)}</strong> ${MISSING_TEXT.toLowerCase()} chỉ báo kỹ thuật/cấu trúc đủ lịch sử trong phiên này (không thay giá trị thiếu bằng 0).</div>${provHtml}`;
     }
     const tip = (k) => {
       const t = catalogTooltip(k, summary);
@@ -427,8 +611,9 @@
     const bos = BOS_LABELS_VI[rec.bos_state] || { label: rec.bos_state || "—", cls: "bs-gray" };
     const choch = CHOCH_LABELS_VI[rec.choch_state] || { label: rec.choch_state || "—", cls: "bs-gray" };
     const bo = BREAKOUT_V3_VI[rec.breakout_v3] || { label: rec.breakout_v3 || "—", cls: "bs-gray" };
+    const rsiZoneMeta = rec.rsi_zone && RSI_ZONE_VI[rec.rsi_zone] ? RSI_ZONE_VI[rec.rsi_zone] : null;
     const maBadge = (val, above) => {
-      if (typeof val !== "number") return "—";
+      if (!isFiniteNum(val)) return "—";
       const cls = above === true ? "val-pos" : above === false ? "val-neg" : "";
       const arrow = above === true ? "▲" : above === false ? "▼" : "";
       return `<span class="${cls}">${fmtNum(val, 2)} ${arrow}</span>`;
@@ -438,7 +623,7 @@
 
     return `
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-        <div><strong>Chỉ báo kỹ thuật, cấu trúc &amp; chiến lược — ${esc(ticker)}</strong> ${badge("Phiên " + esc(summary.as_of_session), "bs-blue")}</div>
+        <div><strong>Chỉ báo kỹ thuật, cấu trúc &amp; chiến lược — ${esc(ticker)}</strong> ${badge("Phiên " + esc((summary && summary.as_of_session) || MISSING_TEXT), "bs-blue")}</div>
         <span class="cockpit-note mb-0">Chỉ mang tính nghiên cứu mô tả · Không phải lệnh giao dịch</span>
       </div>
       <div class="cs-dossier-grid mb-3">
@@ -452,7 +637,7 @@
         </div>
         <div class="cs-kv-box">
           <h6>RSI(14), MACD &amp; Khối lượng</h6>
-          <div class="cs-kv-row"><span class="cs-kv-key">RSI(14) ${tip("rsi14")}</span><span class="cs-kv-val">${fmtNum(rec.rsi14, 1)} ${rec.rsi_dir ? `(${esc(rec.rsi_dir)})` : ""}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">RSI(14) ${tip("rsi14")}</span><span class="cs-kv-val">${fmtNum(rec.rsi14, 1)} ${rsiZoneMeta ? badge(rsiZoneMeta.label, rsiZoneMeta.cls) : (rec.rsi_zone ? badge(rec.rsi_zone, "bs-gray") : "")} ${rec.rsi_dir ? `(${esc(rec.rsi_dir)})` : ""}</span></div>
           <div class="cs-kv-row"><span class="cs-kv-key">Phân kỳ RSI ${tip("rsi_div")}</span><span class="cs-kv-val">${esc(rec.rsi_div && rec.rsi_div !== "NO_DIVERGENCE_CANDIDATE" ? rec.rsi_div : "Không có")}</span></div>
           <div class="cs-kv-row"><span class="cs-kv-key">MACD / Signal ${tip("macd")}</span><span class="cs-kv-val">${fmtNum(rec.macd, 3)} / ${fmtNum(rec.macd_sig, 3)}</span></div>
           <div class="cs-kv-row"><span class="cs-kv-key">Histogram / Cắt</span><span class="cs-kv-val">${fmtNum(rec.macd_hist, 3)} ${rec.macd_cross ? badge(rec.macd_cross, "bs-teal") : ""}</span></div>
@@ -474,6 +659,7 @@
           <div class="mt-2"><div class="cs-kv-key mb-1">Setup tags:</div><div class="cs-chip-list">${setupsHtml}</div></div>
         </div>
       </div>
+      ${provHtml}
     `;
   }
 
@@ -567,6 +753,9 @@
   }
 
   function bootDashboardPage(summary) {
+    const sectorHeading = document.getElementById("cs-sector-rot-heading");
+    if (sectorHeading) sectorHeading.textContent = sectorHeadingText(summary);
+
     const pulseHost = document.getElementById("cs-technical-pulse");
     if (pulseHost) pulseHost.innerHTML = renderTechnicalPulseHtml(summary);
 
@@ -606,7 +795,7 @@
       const sel = document.getElementById("ticker-select");
       const tk = (sel && sel.value) || new URLSearchParams(window.location.search).get("ticker") || "";
       if (!tk) return;
-      selectedHost.innerHTML = renderTickerTechnicalDossierHtml(tk.toUpperCase(), tickersMap[tk.toUpperCase()], summary);
+      selectedHost.innerHTML = renderTickerTechnicalDossierHtml(tk.toUpperCase(), tickersMap[tk.toUpperCase()], summary, indexPayload);
     }
 
     const sel = document.getElementById("ticker-select");
@@ -617,12 +806,13 @@
     if (!techBoard) return;
 
     const params = new URLSearchParams(window.location.search);
+    const rawRsiParam = params.get("rsi") || "";
     const state = {
       query: "",
       strategy: params.get("strategy") || "",
       setup: params.get("setup") || "",
       bos: params.get("bos") || "",
-      rsi: params.get("rsi") || "",
+      rsi: PRODUCER_RSI_ZONES.includes(rawRsiParam) ? rawRsiParam : "",
       ma: params.get("ma") || "",
       sort: "mkt_rel_mom",
       limit: 60,
@@ -630,13 +820,14 @@
 
     const strategies = (summary.strategy_summary && summary.strategy_summary.strategies) || [];
     const setups = Object.keys((summary.technical_market_pulse && summary.technical_market_pulse.setup_tag_counts) || {});
+    const workbenchProvHtml = renderProvenanceBarHtml(indexPayload && indexPayload.provenance, indexPayload || summary);
 
     techBoard.innerHTML = `
       <div class="cs-filter-bar">
         <input id="cs-tech-q" class="form-control form-control-sm" placeholder="Lọc theo mã…" value="${esc(state.query)}">
         <select id="cs-tech-strategy" class="form-select form-select-sm" aria-label="Lọc theo chiến lược">
           <option value="">Tất cả chiến lược</option>
-          ${strategies.map((s) => `<option value="${esc(s.id)}" ${state.strategy === s.id ? "selected" : ""}>${esc(s.label_vi)} (${s.eligible_count})</option>`).join("")}
+          ${strategies.map((s) => `<option value="${esc(s.id)}" ${state.strategy === s.id ? "selected" : ""}>${esc(s.label_vi)}${isFiniteNum(s.eligible_count) ? ` (${s.eligible_count})` : ""}</option>`).join("")}
         </select>
         <select id="cs-tech-setup" class="form-select form-select-sm" aria-label="Lọc theo mẫu hình">
           <option value="">Tất cả setup</option>
@@ -651,9 +842,8 @@
         </select>
         <select id="cs-tech-rsi" class="form-select form-select-sm" aria-label="Lọc vùng RSI">
           <option value="">RSI(14): Tất cả</option>
-          <option value="OVERSOLD" ${state.rsi === "OVERSOLD" ? "selected" : ""}>Quá bán (&lt;30)</option>
-          <option value="WEAK" ${state.rsi === "WEAK" ? "selected" : ""}>Trung tính / Yếu (30–50)</option>
-          <option value="BULLISH" ${state.rsi === "BULLISH" ? "selected" : ""}>Tích cực (50–70)</option>
+          <option value="OVERSOLD" ${state.rsi === "OVERSOLD" ? "selected" : ""}>Quá bán (≤30)</option>
+          <option value="NEUTRAL" ${state.rsi === "NEUTRAL" ? "selected" : ""}>Trung tính (30–70)</option>
           <option value="OVERBOUGHT" ${state.rsi === "OVERBOUGHT" ? "selected" : ""}>Quá mua (≥70)</option>
         </select>
         <select id="cs-tech-ma" class="form-select form-select-sm" aria-label="Lọc vị thế MA">
@@ -692,6 +882,7 @@
         </table>
       </div>
       <div class="mt-2 d-flex justify-content-center"><button type="button" id="cs-tech-more" class="btn btn-sm btn-outline-light" hidden>Xem thêm</button></div>
+      ${workbenchProvHtml}
     `;
 
     const tbody = document.getElementById("cs-tech-tbody");
@@ -705,8 +896,8 @@
       moreBtn.hidden = rows.length <= state.limit;
 
       tbody.innerHTML = slice.map((r) => {
-        const retCls = typeof r.ret1d === "number" ? (r.ret1d > 0 ? "val-pos" : r.ret1d < 0 ? "val-neg" : "") : "";
-        const momCls = typeof r.mom20d === "number" ? (r.mom20d > 0 ? "val-pos" : r.mom20d < 0 ? "val-neg" : "") : "";
+        const retCls = isFiniteNum(r.ret1d) ? (r.ret1d > 0 ? "val-pos" : r.ret1d < 0 ? "val-neg" : "") : "";
+        const momCls = isFiniteNum(r.mom20d) ? (r.mom20d > 0 ? "val-pos" : r.mom20d < 0 ? "val-neg" : "") : "";
         const maDots = [
           r.above_ma20 === true ? '<span class="val-pos">20▲</span>' : r.above_ma20 === false ? '<span class="val-neg">20▼</span>' : "—",
           r.above_ma50 === true ? '<span class="val-pos">50▲</span>' : r.above_ma50 === false ? '<span class="val-neg">50▼</span>' : "—",
@@ -741,7 +932,7 @@
             sel.dispatchEvent(new Event("change", { bubbles: true }));
           }
           if (selectedHost) {
-            selectedHost.innerHTML = renderTickerTechnicalDossierHtml(tk, tickersMap[tk], summary);
+            selectedHost.innerHTML = renderTickerTechnicalDossierHtml(tk, tickersMap[tk], summary, indexPayload);
             selectedHost.scrollIntoView({ behavior: "smooth", block: "nearest" });
           }
         });
@@ -792,22 +983,36 @@
     if (typeof document === "undefined" || typeof fetch !== "function") return;
     const page = document.body ? document.body.getAttribute("data-page") : "";
     const buildInfo = typeof window !== "undefined" ? window.BUILD_INFO : null;
+    const notice = '<p class="cockpit-note">Dữ liệu đồng bộ năng lực chưa khớp phiên hiện hành hoặc thiếu thông tin phiên phát hành; tạm ẩn để đảm bảo tính trung thực phiên.</p>';
 
     Promise.all([loadSummary(), loadIndex()]).then(([summary, indexPayload]) => {
-      if (indexPayload && summary) {
-        mountGlobalSearch(indexPayload, summary);
-      }
-      if (!summary || !isSessionCoherent(summary, buildInfo)) {
-        const notice = '<p class="cockpit-note">Dữ liệu đồng bộ năng lực chưa khớp phiên hiện hành; tạm ẩn để đảm bảo tính trung thực phiên.</p>';
-        ["cs-technical-pulse", "cs-sector-rotation", "cs-strategy-cards", "cs-macro-regime", "cs-technical-workbench"].forEach((id) => {
+      const summaryOk = Boolean(summary && isSessionCoherent(summary, buildInfo));
+      const indexOk = Boolean(indexPayload && isSessionCoherent(indexPayload, buildInfo));
+
+      if (!summaryOk) {
+        MISMATCH_CONTAINER_IDS.forEach((id) => {
           const el = document.getElementById(id);
           if (el) el.innerHTML = notice;
         });
         return;
       }
+
+      if (canMountGlobalSearch(summary, indexPayload, buildInfo)) {
+        mountGlobalSearch(indexPayload, summary);
+      }
+
       if (page === "dashboard") bootDashboardPage(summary);
       if (page === "macro") bootMacroPage(summary);
-      if (page === "investment-workspace") bootWorkspacePage(summary, indexPayload);
+      if (page === "investment-workspace") {
+        if (!indexOk || indexPayload.as_of_session !== summary.as_of_session) {
+          ["cs-technical-workbench", "cs-selected-technical-dossier"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.innerHTML = notice;
+          });
+          return;
+        }
+        bootWorkspacePage(summary, indexPayload);
+      }
     });
   }
 
@@ -819,7 +1024,12 @@
   return {
     SUMMARY_URL,
     INDEX_URL,
+    MISMATCH_CONTAINER_IDS,
+    PRODUCER_RSI_ZONES,
     isSessionCoherent,
+    canMountGlobalSearch,
+    sectorHeadingText,
+    renderProvenanceBarHtml,
     filterTechnicalTickers,
     renderTechnicalPulseHtml,
     renderSectorRotationHtml,
@@ -828,6 +1038,8 @@
     renderCapabilityMatrixHtml,
     renderTickerTechnicalDossierHtml,
     fmtNum,
+    fmtCount,
+    fmtPairCount,
     fmtPct,
     fmtSharePct,
   };
