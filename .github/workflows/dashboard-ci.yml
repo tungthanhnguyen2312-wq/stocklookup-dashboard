@@ -265,10 +265,17 @@ jobs:
         if: steps.lane.outputs.lane == 'full'
         run: node --test tests/glassy-shell-v1.test.js
 
+      - name: Capability synchronization contract and adapter tests
+        if: steps.lane.outputs.lane == 'full'
+        run: |
+          python -m unittest tests/test_capability_sync_artifacts.py
+          node --test tests/capability-sync.test.js
+
       - name: JavaScript syntax checks
         if: steps.lane.outputs.lane == 'full'
         run: |
           node --check assets/js/candlestick-patterns.js
+          node --check assets/js/capability-sync.js
           node --check assets/js/macro.js
           node --check assets/js/glass-shell.js
           node --check assets/js/company-panel.js

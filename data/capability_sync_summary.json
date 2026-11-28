@@ -1,0 +1,1331 @@
+{
+  "artifact_sha256": "bbbd98881a81fd925c1c03eab077d66d4d520ffd5375f9f3eea9c7df1ca511ec",
+  "as_of_session": "2026-11-27",
+  "authority_boundary": {
+    "is_actionable": false,
+    "missing_values_never_zero": true,
+    "no_position_sizing_or_execution": true,
+    "no_target_price_or_probability": true,
+    "no_universal_score_or_rank": true,
+    "non_voting_research_only": true
+  },
+  "capability_coverage_matrix": [
+    {
+      "authority": "SCOPED_RESEARCH",
+      "coverage": "24 nhóm ngành · VN-Index & độ rộng toàn thị trường",
+      "domain": "Thị trường, Độ rộng & Luân chuyển ngành",
+      "note_vi": "VN-Index đọc từ DNSE (không phải HOSE điều hành chỉ số); VN30/HNX-Index/UPCoM-Index chưa có chuỗi chỉ số riêng.",
+      "session": "2026-11-27",
+      "status": "ACTIVE_CURRENT"
+    },
+    {
+      "authority": "SCOPED_RESEARCH",
+      "coverage": "17 chỉ báo vĩ mô + phân trục chế độ vĩ mô toàn cầu/nội địa",
+      "domain": "Vĩ mô & Chế độ thị trường (Macro Regime)",
+      "note_vi": "Các trục nội địa (SBV/lãi suất điều hành/tín dụng) hiển thị trung thực là Chưa xác định khi thiếu nguồn chính thức.",
+      "session": "2026-11-27",
+      "status": "ACTIVE_CURRENT"
+    },
+    {
+      "authority": "NON_VOTING",
+      "coverage": "899/1683 mã đủ lịch sử",
+      "domain": "Chỉ báo kỹ thuật (MA20/50/100/200, RSI14, MACD, Động lượng, Biến động)",
+      "note_vi": "Đồng bộ trực tiếp từ Tactical Momentum Context của Engine. ADX, OBV, CMF, Wyckoff, VSA chưa được Engine tính độc lập.",
+      "session": "2026-11-27",
+      "status": "ACTIVE_CURRENT"
+    },
+    {
+      "authority": "NON_VOTING",
+      "coverage": "899 mã đủ điều kiện cấu trúc",
+      "domain": "Cấu trúc thị trường (BOS/CHoCH, Đỉnh-Đáy, Nền giá & Breakout V3)",
+      "note_vi": "Suy luận tất định từ giá đóng cửa (BOS, CHoCH, Pivot, Nền giá V3); không phải bằng chứng dòng tiền tổ chức.",
+      "session": "2026-11-27",
+      "status": "ACTIVE_CURRENT"
+    },
+    {
+      "authority": "SCOPED_RESEARCH",
+      "coverage": "Xác nhận sẵn sàng: 0 · Vô hiệu sẵn sàng: 0",
+      "domain": "Chiến thuật, Ngưỡng xác nhận & Vô hiệu",
+      "note_vi": "Ngưỡng kỹ thuật phục vụ kiểm chứng giả thuyết, không phải lệnh giao dịch hay điểm cắt lỗ tự động.",
+      "session": "2026-11-27",
+      "status": "ACTIVE_CURRENT"
+    },
+    {
+      "authority": "SCOPED_RESEARCH",
+      "coverage": "327 mã đạt ít nhất 1 chiến lược / 1683 mã",
+      "domain": "Phân loại chiến lược đa hình (7 chiến lược)",
+      "note_vi": "Phân tách rõ chiến lược ngắn hạn (Tích lũy, Breakout, Đảo chiều sớm) và dài hạn (Cơ bản, Giá trị).",
+      "session": "2026-11-27",
+      "status": "ACTIVE_CURRENT"
+    },
+    {
+      "authority": "SCOPED_RESEARCH",
+      "coverage": "Chi tiết trên 1.683 hồ sơ cổ phiếu (theo mức phủ BCTC từng mã)",
+      "domain": "Phân tích cơ bản (Financial V2, Biên lợi nhuận, ROE/ROA, Đòn bẩy, Dòng tiền)",
+      "note_vi": "Giữ nguyên phân biệt kỳ FY/Quý/TTM và ngữ cảnh ngân hàng/chứng khoán. ROIC chưa phát hành; BCTC chính thức đang mở rộng dần.",
+      "session": "2026-11-27",
+      "status": "RESEARCH_PROXY"
+    },
+    {
+      "authority": "SCOPED_RESEARCH",
+      "coverage": "Hiển thị trong Hồ sơ cổ phiếu & Bảng phân tích theo từng phương pháp đủ điều kiện",
+      "domain": "Định giá tương đối (P/E, P/B, P/S, EV/EBITDA, EV/Sales, Vốn hóa)",
+      "note_vi": "Không tự suy diễn giá mục tiêu; các mã thiếu mẫu số lợi nhuận/số cổ phiếu được đánh dấu bị chặn minh bạch.",
+      "session": "2026-11-27",
+      "status": "RESEARCH_PROXY"
+    },
+    {
+      "authority": "BLOCKED",
+      "coverage": "0 mã đủ điều kiện phát hành",
+      "domain": "Định giá nội tại (DCF/FCFF/DDM/Reverse Valuation)",
+      "note_vi": "Bị chặn ở tầng Engine do chưa có bộ giả định FCFF/WACC/tăng trưởng dài hạn được phê duyệt; không chế giá mục tiêu.",
+      "session": "2026-11-27",
+      "status": "BLOCKED_UPSTREAM"
+    },
+    {
+      "authority": "SCOPED_RESEARCH",
+      "coverage": "Sự kiện HOSE/HNX & bối cảnh cổ đông trong Hồ sơ cổ phiếu",
+      "domain": "Sự kiện doanh nghiệp, Cổ tức, Pha loãng & Tác động hệ số điều chỉnh (CA)",
+      "note_vi": "Chuỗi hệ số điều chỉnh giá lịch sử (CA factor chain) và PIT backtest đang bị chặn theo hợp đồng thẩm quyền.",
+      "session": "2026-11-27",
+      "status": "PARTIAL"
+    },
+    {
+      "authority": "NON_VOTING",
+      "coverage": "Dòng ngoại theo dõi 11 mã trọng tâm · Mẫu hình nến 2026-11-06",
+      "domain": "Mẫu hình nến (Candlestick) & Dòng tiền ngoại",
+      "note_vi": "Dữ liệu mẫu hình nến/SMC cũ (2026-11-06), giữ nhãn cảnh báo cũ. Giao dịch khối ngoại toàn sàn hiện chưa có nguồn chính thức đầy đủ.",
+      "session": "2026-11-06",
+      "status": "STALE"
+    },
+    {
+      "authority": "BLOCKED",
+      "coverage": "Không phát hành",
+      "domain": "Chỉ báo tâm lý Fear & Greed & Thanh khoản thực thi lệnh",
+      "note_vi": "Fear & Greed chưa triển khai trong Engine; thanh khoản thực thi/quy mô vị thế bị chặn cho tới khi có chính sách vốn và dữ liệu đủ chuẩn.",
+      "session": "2026-11-27",
+      "status": "NOT_IMPLEMENTED"
+    }
+  ],
+  "contract_version": "dashboard_capability_sync_summary/v1",
+  "focus_decision_cards": [
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "EVF"
+    },
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "FPT"
+    },
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "AVAILABLE",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "HPG"
+    },
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "NVL"
+    },
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "PAN"
+    },
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "PNJ"
+    },
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "POW"
+    },
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "PVD"
+    },
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "QNS"
+    },
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "SSI"
+    },
+    {
+      "active_catalyst_count": 0,
+      "active_risk_count": 0,
+      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+      "posture": null,
+      "stance": null,
+      "summary": null,
+      "tactical_state": null,
+      "ticker": "VNM"
+    }
+  ],
+  "generated_at": "2026-11-28T12:51:41.783773+00:00",
+  "indicator_catalog": [
+    {
+      "authority_tier": "CURRENT_RESEARCH_PROXY",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "close",
+      "label_vi": "Giá đóng cửa",
+      "short_vi": "Giá",
+      "tooltip_vi": "Giá đóng cửa phiên gần nhất theo nguồn DNSE (chưa xác nhận hệ số điều chỉnh quyền lịch sử).",
+      "unit": "nghìn VND"
+    },
+    {
+      "authority_tier": "CURRENT_RESEARCH_PROXY",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "ret1d",
+      "label_vi": "Biến động 1 phiên",
+      "short_vi": "% 1D",
+      "tooltip_vi": "Tỷ lệ thay đổi giá đóng cửa so với phiên liền trước.",
+      "unit": "%"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "mom20d",
+      "label_vi": "Động lượng 20 phiên",
+      "short_vi": "Mom 20D",
+      "tooltip_vi": "Mức tăng/giảm giá trong cửa sổ 20 phiên gần nhất (19 khoảng giao dịch).",
+      "unit": "%"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "vol20d",
+      "label_vi": "Biến động 20 phiên",
+      "short_vi": "Vol 20D",
+      "tooltip_vi": "Độ lệch chuẩn lợi suất ngày trong 20 phiên gần nhất, đo mức dao động giá.",
+      "unit": "%"
+    },
+    {
+      "authority_tier": "CURRENT_RESEARCH_PROXY",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "rel_vol",
+      "label_vi": "Khối lượng tương đối",
+      "short_vi": "RelVol",
+      "tooltip_vi": "Tỷ lệ khối lượng phiên hiện tại so với trung bình gần nhất theo phạm vi nguồn dữ liệu.",
+      "unit": "x"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "ma20",
+      "label_vi": "MA20 (Trung bình 20 phiên)",
+      "short_vi": "MA20",
+      "tooltip_vi": "Đường trung bình động đơn giản 20 phiên, phản ánh xu hướng ngắn hạn (~1 tháng).",
+      "unit": "nghìn VND"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "ma50",
+      "label_vi": "MA50 (Trung bình 50 phiên)",
+      "short_vi": "MA50",
+      "tooltip_vi": "Đường trung bình động 50 phiên, phản ánh xu hướng trung hạn (~1 quý).",
+      "unit": "nghìn VND"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "ma100",
+      "label_vi": "MA100 (Trung bình 100 phiên)",
+      "short_vi": "MA100",
+      "tooltip_vi": "Đường trung bình động 100 phiên, phản ánh xu hướng trung–dài hạn (~6 tháng).",
+      "unit": "nghìn VND"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "ma200",
+      "label_vi": "MA200 (Trung bình 200 phiên)",
+      "short_vi": "MA200",
+      "tooltip_vi": "Đường trung bình động 200 phiên, mốc phân định xu hướng dài hạn (~1 năm).",
+      "unit": "nghìn VND"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "ma_order",
+      "label_vi": "Thứ tự đường MA",
+      "short_vi": "Trật tự MA",
+      "tooltip_vi": "So sánh thứ tự MA20/MA50/MA100/MA200 (xếp tăng đồng thuận, xếp giảm, hay đan xen).",
+      "unit": "trạng thái"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "rsi14",
+      "label_vi": "RSI (14 phiên)",
+      "short_vi": "RSI14",
+      "tooltip_vi": "Chỉ số sức mạnh tương đối Wilder 14 phiên (thang 0–100; >70 vùng quá mua, <30 vùng quá bán). Chỉ là phép đo, không phải tín hiệu mua/bán độc lập.",
+      "unit": "điểm"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "rsi_div",
+      "label_vi": "Phân kỳ RSI",
+      "short_vi": "Phân kỳ RSI",
+      "tooltip_vi": "Phát hiện phân kỳ tăng/giảm giữa giá và RSI trên các đỉnh/đáy đã xác nhận (độ trễ xác nhận 2 phiên).",
+      "unit": "trạng thái"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TECHNICAL_MOMENTUM",
+      "key": "macd",
+      "label_vi": "MACD (12, 26, 9)",
+      "short_vi": "MACD",
+      "tooltip_vi": "Độ chênh EMA12 - EMA26 cùng đường tín hiệu EMA9 và Histogram. Giao cắt MACD là phép đo động lượng, không phải xác nhận lệnh.",
+      "unit": "điểm"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "MARKET_STRUCTURE",
+      "key": "struct_state",
+      "label_vi": "Cấu trúc thị trường",
+      "short_vi": "Cấu trúc",
+      "tooltip_vi": "Trạng thái cấu trúc giá theo chuỗi đỉnh/đáy (HH/HL/LH/LL), suy luận tất định từ dữ liệu đóng cửa.",
+      "unit": "trạng thái"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "MARKET_STRUCTURE",
+      "key": "bos_state",
+      "label_vi": "Phá vỡ cấu trúc (BOS)",
+      "short_vi": "BOS",
+      "tooltip_vi": "Break of Structure — giá đóng cửa vượt đỉnh/đáy cấu trúc xác nhận gần nhất theo quy tắc tất định.",
+      "unit": "trạng thái"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "MARKET_STRUCTURE",
+      "key": "choch_state",
+      "label_vi": "Đổi tính chất xu hướng (CHoCH)",
+      "short_vi": "CHoCH",
+      "tooltip_vi": "Change of Character — dấu hiệu cấu trúc giá đảo chiều so với chuỗi đỉnh/đáy trước đó.",
+      "unit": "trạng thái"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "MARKET_STRUCTURE",
+      "key": "base_status",
+      "label_vi": "Trạng thái nền giá",
+      "short_vi": "Nền giá",
+      "tooltip_vi": "Đánh giá cổ phiếu đang tích lũy trong nền giá, vượt nền hay phá vỡ nền.",
+      "unit": "trạng thái"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "MARKET_STRUCTURE",
+      "key": "breakout_v3",
+      "label_vi": "Trạng thái Breakout V3",
+      "short_vi": "Breakout V3",
+      "tooltip_vi": "Vị thế giá so với mốc Pivot của cấu trúc V3 (trên/dưới pivot, bứt phá, kiểm định lại).",
+      "unit": "trạng thái"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "MARKET_STRUCTURE",
+      "key": "pivot",
+      "label_vi": "Mốc Pivot tham chiếu",
+      "short_vi": "Pivot",
+      "tooltip_vi": "Mức giá pivot kỹ thuật để theo dõi bứt phá hoặc kiểm định lại nền giá.",
+      "unit": "nghìn VND"
+    },
+    {
+      "authority_tier": "SCOPED_RESEARCH",
+      "family": "TACTICAL_BOUNDARIES",
+      "key": "confirm_val",
+      "label_vi": "Ngưỡng xác nhận",
+      "short_vi": "Xác nhận",
+      "tooltip_vi": "Mức giá đóng cửa cần vượt/thỏa điều kiện để nâng trạng thái nghiên cứu chiến thuật; không phải lệnh mua.",
+      "unit": "nghìn VND"
+    },
+    {
+      "authority_tier": "SCOPED_RESEARCH",
+      "family": "TACTICAL_BOUNDARIES",
+      "key": "inval_val",
+      "label_vi": "Ngưỡng vô hiệu kỹ thuật",
+      "short_vi": "Vô hiệu",
+      "tooltip_vi": "Mức giá đóng cửa làm mất hiệu lực giả thuyết kỹ thuật hiện tại; không phải lệnh cắt lỗ tự động.",
+      "unit": "nghìn VND"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "TACTICAL_BOUNDARIES",
+      "key": "setups",
+      "label_vi": "Nhãn mẫu hình chiến thuật",
+      "short_vi": "Setup tags",
+      "tooltip_vi": "Các nhãn điều kiện kỹ thuật/ngành đang kích hoạt đồng thời (ví dụ: BREAKOUT_CONFIRMED_BY_RULE, NEAR_SUPPORT, EARLY_REVERSAL_STRUCTURE).",
+      "unit": "danh sách"
+    },
+    {
+      "authority_tier": "SCOPED_RESEARCH",
+      "family": "STRATEGY_FUNDAMENTAL_VALUATION",
+      "key": "strategies",
+      "label_vi": "Phân loại chiến lược phù hợp",
+      "short_vi": "Chiến lược",
+      "tooltip_vi": "Nhóm chiến lược nghiên cứu (Tích lũy nền, Bứt phá, Đảo chiều sớm, Giá trị, Động lượng xu hướng, Cải thiện cơ bản, Sự kiện) mà mã đáp ứng điều kiện dữ liệu.",
+      "unit": "danh sách"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "SECTOR_ROTATION",
+      "key": "sec_rel_mom",
+      "label_vi": "Sức mạnh tương đối ngành (RS ngành)",
+      "short_vi": "RS ngành",
+      "tooltip_vi": "Vị thế động lượng 20 phiên của mã so với trung vị các mã cùng nhóm ngành (mô tả, không phải xếp hạng tuyệt đối).",
+      "unit": "phân vị"
+    },
+    {
+      "authority_tier": "NON_VOTING",
+      "family": "SECTOR_ROTATION",
+      "key": "mkt_rel_mom",
+      "label_vi": "Sức mạnh tương đối thị trường (RS TT)",
+      "short_vi": "RS TT",
+      "tooltip_vi": "Vị thế động lượng 20 phiên của mã so với toàn bộ tập cổ phiếu quan sát được trong phiên.",
+      "unit": "phân vị"
+    },
+    {
+      "authority_tier": "SCOPED_RESEARCH",
+      "family": "MARKET_BREADTH",
+      "key": "advance_ratio",
+      "label_vi": "Tỷ lệ mã tăng",
+      "short_vi": "% Tăng",
+      "tooltip_vi": "Tỷ lệ số mã tăng giá trên tổng số mã có giao dịch quan sát được đúng phiên.",
+      "unit": "%"
+    },
+    {
+      "authority_tier": "SCOPED_RESEARCH",
+      "family": "SECTOR_ROTATION",
+      "key": "leadership_state",
+      "label_vi": "Trạng thái dẫn dắt ngành",
+      "short_vi": "Dẫn dắt",
+      "tooltip_vi": "Phân loại nhóm ngành theo độ rộng tăng giá và tỷ lệ động lượng dương trong phiên.",
+      "unit": "trạng thái"
+    },
+    {
+      "authority_tier": "SCOPED_RESEARCH",
+      "family": "STRATEGY_FUNDAMENTAL_VALUATION",
+      "key": "pe_ttm",
+      "label_vi": "P/E (TTM / Nghiên cứu)",
+      "short_vi": "P/E",
+      "tooltip_vi": "Giá chia lợi nhuận trên cổ phiếu 4 quý gần nhất hoặc cơ sở nghiên cứu đủ điều kiện; luôn ghi rõ kỳ và nguồn.",
+      "unit": "x"
+    },
+    {
+      "authority_tier": "SCOPED_RESEARCH",
+      "family": "STRATEGY_FUNDAMENTAL_VALUATION",
+      "key": "pb",
+      "label_vi": "P/B (Giá / Giá trị sổ sách)",
+      "short_vi": "P/B",
+      "tooltip_vi": "Tỷ số giá thị trường trên giá trị sổ sách vốn chủ sở hữu.",
+      "unit": "x"
+    },
+    {
+      "authority_tier": "CURRENT_RESEARCH_PROXY",
+      "family": "STRATEGY_FUNDAMENTAL_VALUATION",
+      "key": "roe",
+      "label_vi": "ROE (Tỷ suất sinh lời VCSH)",
+      "short_vi": "ROE",
+      "tooltip_vi": "Lợi nhuận sau thuế trên vốn chủ sở hữu (ghi rõ cơ sở cuối kỳ hay bình quân theo dữ liệu tài chính).",
+      "unit": "%"
+    }
+  ],
+  "market_breadth_and_regime": {
+    "macro_regime": {
+      "axes": [
+        {
+          "as_of_date": "2026-11-24",
+          "authority": "OFFICIAL_PUBLIC_SOURCE",
+          "axis": "COMMODITY_CONTEXT",
+          "freshness_status": "expiring",
+          "reason": null,
+          "source": "Federal Reserve Bank of St. Louis FRED",
+          "state": "PRESSURE"
+        },
+        {
+          "as_of_date": null,
+          "authority": "OFFICIAL_SOURCE_ROUTE_ATTEMPTED",
+          "axis": "CREDIT_CONTEXT",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "OFFICIAL_SOURCE_ROUTE_ATTEMPTED",
+          "axis": "DOMESTIC_LIQUIDITY",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "OFFICIAL_SOURCE_ROUTE_ATTEMPTED",
+          "axis": "DOMESTIC_RATES",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "CURRENT_SESSION_DESCRIPTIVE",
+          "axis": "EXACT_SESSION_BREADTH",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "MIXED_BREADTH"
+        },
+        {
+          "as_of_date": null,
+          "authority": "PRESENTATION_ONLY_NOT_ANALYTICAL",
+          "axis": "FOREIGN_FLOW",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "OFFICIAL_SOURCE_ROUTE_ATTEMPTED",
+          "axis": "FX_PRESSURE",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": "2026-11-24",
+          "authority": "OFFICIAL_PUBLIC_SOURCE",
+          "axis": "GLOBAL_RATES",
+          "freshness_status": "expiring",
+          "reason": null,
+          "source": "Federal Reserve Bank of St. Louis FRED",
+          "state": "NEUTRAL"
+        },
+        {
+          "as_of_date": null,
+          "authority": "OFFICIAL_SOURCE_ROUTE_ATTEMPTED",
+          "axis": "INFLATION_PRESSURE",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "CURRENT_CROSS_SECTIONAL_DESCRIPTIVE",
+          "axis": "LEADERSHIP_DETERIORATION",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "WEAKENING"
+        },
+        {
+          "as_of_date": null,
+          "authority": "ABSENT",
+          "axis": "LEADERSHIP_PERSISTENCE",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "ABSENT",
+          "axis": "LIQUIDITY_RISK_APPETITE",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "ABSENT",
+          "axis": "MARKET_BREADTH",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "ABSENT",
+          "axis": "PARTICIPATION",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "ABSENT",
+          "axis": "PRICE_REGIME",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "CURRENT_SESSION_DESCRIPTIVE",
+          "axis": "SECTOR_PARTICIPATION",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "MIXED_BREADTH"
+        },
+        {
+          "as_of_date": null,
+          "authority": "CURRENT_CROSS_SECTIONAL_DESCRIPTIVE",
+          "axis": "SECTOR_RELATIVE_STRENGTH",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "LEADING_GROUPS_PRESENT"
+        },
+        {
+          "as_of_date": "2026-11-20",
+          "authority": "OFFICIAL_SOURCE_ROUTE_ATTEMPTED",
+          "axis": "USD_PRESSURE",
+          "freshness_status": "stale",
+          "reason": null,
+          "source": "Federal Reserve Bank of St. Louis FRED",
+          "state": "UNKNOWN"
+        },
+        {
+          "as_of_date": null,
+          "authority": "ABSENT",
+          "axis": "VOLATILITY_STRESS",
+          "freshness_status": null,
+          "reason": null,
+          "source": null,
+          "state": "UNKNOWN"
+        }
+      ],
+      "domestic_outcome": "UNKNOWN_NO_RETAINED_FIRST_PARTY_METRIC",
+      "meaning": "Descriptive context. Axes stay independent. No equity forecast.",
+      "overall_state": "INSUFFICIENT_EVIDENCE",
+      "restrictive_axes": [
+        "COMMODITY_CONTEXT"
+      ],
+      "status": "AVAILABLE",
+      "supporting_axes": [],
+      "unavailable_axes": [
+        "DOMESTIC_RATES",
+        "INFLATION_PRESSURE",
+        "FX_PRESSURE",
+        "CREDIT_CONTEXT",
+        "DOMESTIC_LIQUIDITY",
+        "USD_PRESSURE"
+      ]
+    },
+    "market_breadth": {
+      "above_ma20_ratio": 0.2258,
+      "advance_ratio": 0.4961,
+      "advancing": 446,
+      "breadth_coverage_ratio": 0.5965,
+      "breadth_state": "NO_BROAD_OR_DETERIORATING_OR_NARROW_PARTICIPATION_RULE_MET",
+      "decline_ratio": 0.2803,
+      "declining": 252,
+      "negative_momentum_ratio": 0.7353,
+      "positive_momentum_ratio": 0.2269,
+      "unchanged": 201
+    }
+  },
+  "schema_version": "1.0.0",
+  "sector_leadership": {
+    "group_count": 24,
+    "groups": [
+      {
+        "above_ma20_ratio": 0.1667,
+        "advance_ratio": 1.0,
+        "advancing": 6,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.0,
+        "declining": 0,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0681,
+        "negative_momentum_ratio": 1.0,
+        "observed_count": 6,
+        "positive_momentum_ratio": 0.0,
+        "sector_name": "bank",
+        "status": "AVAILABLE",
+        "unchanged": 0,
+        "universe_member_count": 6
+      },
+      {
+        "above_ma20_ratio": 0.2,
+        "advance_ratio": 0.8,
+        "advancing": 8,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.2,
+        "declining": 2,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0888,
+        "negative_momentum_ratio": 0.9,
+        "observed_count": 10,
+        "positive_momentum_ratio": 0.1,
+        "sector_name": "dầu khí",
+        "status": "AVAILABLE",
+        "unchanged": 0,
+        "universe_member_count": 11
+      },
+      {
+        "above_ma20_ratio": 0.1875,
+        "advance_ratio": 0.625,
+        "advancing": 10,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.3125,
+        "declining": 5,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0478,
+        "negative_momentum_ratio": 0.75,
+        "observed_count": 16,
+        "positive_momentum_ratio": 0.1875,
+        "sector_name": "bán lẻ",
+        "status": "AVAILABLE",
+        "unchanged": 1,
+        "universe_member_count": 24
+      },
+      {
+        "above_ma20_ratio": 0.1905,
+        "advance_ratio": 0.619,
+        "advancing": 13,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.1429,
+        "declining": 3,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0264,
+        "negative_momentum_ratio": 0.619,
+        "observed_count": 21,
+        "positive_momentum_ratio": 0.2381,
+        "sector_name": "ngân hàng",
+        "status": "AVAILABLE",
+        "unchanged": 5,
+        "universe_member_count": 21
+      },
+      {
+        "above_ma20_ratio": 0.0,
+        "advance_ratio": 0.6,
+        "advancing": 3,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.2,
+        "declining": 1,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0766,
+        "negative_momentum_ratio": 1.0,
+        "observed_count": 5,
+        "positive_momentum_ratio": 0.0,
+        "sector_name": "viễn thông",
+        "status": "AVAILABLE",
+        "unchanged": 1,
+        "universe_member_count": 7
+      },
+      {
+        "above_ma20_ratio": 0.1951,
+        "advance_ratio": 0.5854,
+        "advancing": 24,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.2439,
+        "declining": 10,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0357,
+        "negative_momentum_ratio": 0.7561,
+        "observed_count": 41,
+        "positive_momentum_ratio": 0.2195,
+        "sector_name": "hàng cá nhân & gia dụng",
+        "status": "AVAILABLE",
+        "unchanged": 7,
+        "universe_member_count": 70
+      },
+      {
+        "above_ma20_ratio": 0.0278,
+        "advance_ratio": 0.5833,
+        "advancing": 21,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.1389,
+        "declining": 5,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0485,
+        "negative_momentum_ratio": 0.8333,
+        "observed_count": 36,
+        "positive_momentum_ratio": 0.1389,
+        "sector_name": "dịch vụ tài chính",
+        "status": "AVAILABLE",
+        "unchanged": 10,
+        "universe_member_count": 44
+      },
+      {
+        "above_ma20_ratio": 0.2143,
+        "advance_ratio": 0.5714,
+        "advancing": 8,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.1429,
+        "declining": 2,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0458,
+        "negative_momentum_ratio": 0.5714,
+        "observed_count": 14,
+        "positive_momentum_ratio": 0.3571,
+        "sector_name": "truyền thông",
+        "status": "AVAILABLE",
+        "unchanged": 4,
+        "universe_member_count": 31
+      },
+      {
+        "above_ma20_ratio": 0.2857,
+        "advance_ratio": 0.5714,
+        "advancing": 8,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.3571,
+        "declining": 5,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0603,
+        "negative_momentum_ratio": 0.8571,
+        "observed_count": 14,
+        "positive_momentum_ratio": 0.1429,
+        "sector_name": "ô tô và phụ tùng",
+        "status": "AVAILABLE",
+        "unchanged": 1,
+        "universe_member_count": 18
+      },
+      {
+        "above_ma20_ratio": 0.12,
+        "advance_ratio": 0.56,
+        "advancing": 14,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.16,
+        "declining": 4,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0703,
+        "negative_momentum_ratio": 0.88,
+        "observed_count": 25,
+        "positive_momentum_ratio": 0.12,
+        "sector_name": "corporate",
+        "status": "AVAILABLE",
+        "unchanged": 7,
+        "universe_member_count": 28
+      },
+      {
+        "above_ma20_ratio": 0.2,
+        "advance_ratio": 0.55,
+        "advancing": 22,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.35,
+        "declining": 14,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0621,
+        "negative_momentum_ratio": 0.75,
+        "observed_count": 40,
+        "positive_momentum_ratio": 0.225,
+        "sector_name": "hóa chất",
+        "status": "AVAILABLE",
+        "unchanged": 4,
+        "universe_member_count": 67
+      },
+      {
+        "above_ma20_ratio": 0.3671,
+        "advance_ratio": 0.5443,
+        "advancing": 43,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.1772,
+        "declining": 14,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0333,
+        "negative_momentum_ratio": 0.7089,
+        "observed_count": 79,
+        "positive_momentum_ratio": 0.2532,
+        "sector_name": "thực phẩm và đồ uống",
+        "status": "AVAILABLE",
+        "unchanged": 22,
+        "universe_member_count": 136
+      },
+      {
+        "above_ma20_ratio": 0.2424,
+        "advance_ratio": 0.5303,
+        "advancing": 35,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.3182,
+        "declining": 21,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0476,
+        "negative_momentum_ratio": 0.697,
+        "observed_count": 66,
+        "positive_momentum_ratio": 0.2879,
+        "sector_name": "tài nguyên cơ bản",
+        "status": "AVAILABLE",
+        "unchanged": 10,
+        "universe_member_count": 98
+      },
+      {
+        "above_ma20_ratio": 0.25,
+        "advance_ratio": 0.5179,
+        "advancing": 58,
+        "breadth_state": "NARROW_LEADERSHIP",
+        "decline_ratio": 0.25,
+        "declining": 28,
+        "leadership_state": "LEADING",
+        "median_momentum_20d": -0.0445,
+        "negative_momentum_ratio": 0.6875,
+        "observed_count": 112,
+        "positive_momentum_ratio": 0.2768,
+        "sector_name": "hàng & dịch vụ công nghiệp",
+        "status": "AVAILABLE",
+        "unchanged": 26,
+        "universe_member_count": 242
+      },
+      {
+        "above_ma20_ratio": 0.1573,
+        "advance_ratio": 0.4831,
+        "advancing": 43,
+        "breadth_state": "MIXED_BREADTH",
+        "decline_ratio": 0.382,
+        "declining": 34,
+        "leadership_state": "MIXED",
+        "median_momentum_20d": -0.053,
+        "negative_momentum_ratio": 0.7303,
+        "observed_count": 89,
+        "positive_momentum_ratio": 0.2472,
+        "sector_name": "bất động sản",
+        "status": "AVAILABLE",
+        "unchanged": 12,
+        "universe_member_count": 119
+      },
+      {
+        "above_ma20_ratio": 0.2036,
+        "advance_ratio": 0.4132,
+        "advancing": 69,
+        "breadth_state": "MIXED_BREADTH",
+        "decline_ratio": 0.3174,
+        "declining": 53,
+        "leadership_state": "MIXED",
+        "median_momentum_20d": -0.0554,
+        "negative_momentum_ratio": 0.7545,
+        "observed_count": 167,
+        "positive_momentum_ratio": 0.1916,
+        "sector_name": "xây dựng và vật liệu",
+        "status": "AVAILABLE",
+        "unchanged": 45,
+        "universe_member_count": 299
+      },
+      {
+        "above_ma20_ratio": 0.3429,
+        "advance_ratio": 0.4,
+        "advancing": 14,
+        "breadth_state": "MIXED_BREADTH",
+        "decline_ratio": 0.3714,
+        "declining": 13,
+        "leadership_state": "MIXED",
+        "median_momentum_20d": -0.0294,
+        "negative_momentum_ratio": 0.6571,
+        "observed_count": 35,
+        "positive_momentum_ratio": 0.2571,
+        "sector_name": "y tế",
+        "status": "AVAILABLE",
+        "unchanged": 8,
+        "universe_member_count": 62
+      },
+      {
+        "above_ma20_ratio": 0.3,
+        "advance_ratio": 0.4,
+        "advancing": 8,
+        "breadth_state": "MIXED_BREADTH",
+        "decline_ratio": 0.15,
+        "declining": 3,
+        "leadership_state": "MIXED",
+        "median_momentum_20d": -0.0332,
+        "negative_momentum_ratio": 0.6,
+        "observed_count": 20,
+        "positive_momentum_ratio": 0.3,
+        "sector_name": "du lịch và giải trí",
+        "status": "AVAILABLE",
+        "unchanged": 9,
+        "universe_member_count": 45
+      },
+      {
+        "above_ma20_ratio": 0.3151,
+        "advance_ratio": 0.3973,
+        "advancing": 29,
+        "breadth_state": "MIXED_BREADTH",
+        "decline_ratio": 0.3014,
+        "declining": 22,
+        "leadership_state": "MIXED",
+        "median_momentum_20d": -0.0233,
+        "negative_momentum_ratio": 0.726,
+        "observed_count": 73,
+        "positive_momentum_ratio": 0.2603,
+        "sector_name": "điện, nước & xăng dầu khí đốt",
+        "status": "AVAILABLE",
+        "unchanged": 22,
+        "universe_member_count": 136
+      },
+      {
+        "above_ma20_ratio": 0.2,
+        "advance_ratio": 0.3333,
+        "advancing": 5,
+        "breadth_state": "MIXED_BREADTH",
+        "decline_ratio": 0.3333,
+        "declining": 5,
+        "leadership_state": "MIXED",
+        "median_momentum_20d": -0.0714,
+        "negative_momentum_ratio": 0.7333,
+        "observed_count": 15,
+        "positive_momentum_ratio": 0.2,
+        "sector_name": "công nghệ thông tin",
+        "status": "AVAILABLE",
+        "unchanged": 5,
+        "universe_member_count": 26
+      },
+      {
+        "above_ma20_ratio": 0.0,
+        "advance_ratio": 0.2222,
+        "advancing": 2,
+        "breadth_state": "DETERIORATING_BREADTH",
+        "decline_ratio": 0.6667,
+        "declining": 6,
+        "leadership_state": "WEAKENING",
+        "median_momentum_20d": -0.0618,
+        "negative_momentum_ratio": 0.8889,
+        "observed_count": 9,
+        "positive_momentum_ratio": 0.1111,
+        "sector_name": "bảo hiểm",
+        "status": "AVAILABLE",
+        "unchanged": 1,
+        "universe_member_count": 11
+      },
+      {
+        "above_ma20_ratio": null,
+        "advance_ratio": null,
+        "advancing": null,
+        "breadth_state": null,
+        "decline_ratio": null,
+        "declining": null,
+        "leadership_state": "DATA_LIMITED",
+        "median_momentum_20d": null,
+        "negative_momentum_ratio": null,
+        "observed_count": 3,
+        "positive_momentum_ratio": null,
+        "sector_name": "securities",
+        "status": "DATA_LIMITED",
+        "unchanged": null,
+        "universe_member_count": 3
+      },
+      {
+        "above_ma20_ratio": null,
+        "advance_ratio": null,
+        "advancing": null,
+        "breadth_state": null,
+        "decline_ratio": null,
+        "declining": null,
+        "leadership_state": "DATA_LIMITED",
+        "median_momentum_20d": null,
+        "negative_momentum_ratio": null,
+        "observed_count": 2,
+        "positive_momentum_ratio": null,
+        "sector_name": "insurance",
+        "status": "DATA_LIMITED",
+        "unchanged": null,
+        "universe_member_count": 2
+      },
+      {
+        "above_ma20_ratio": null,
+        "advance_ratio": null,
+        "advancing": null,
+        "breadth_state": null,
+        "decline_ratio": null,
+        "declining": null,
+        "leadership_state": "DATA_LIMITED",
+        "median_momentum_20d": null,
+        "negative_momentum_ratio": null,
+        "observed_count": 1,
+        "positive_momentum_ratio": null,
+        "sector_name": "finance_company",
+        "status": "DATA_LIMITED",
+        "unchanged": null,
+        "universe_member_count": 1
+      }
+    ],
+    "market": {
+      "above_ma20_ratio": 0.2258,
+      "advance_ratio": 0.4961,
+      "advancing": 446,
+      "breadth_coverage_ratio": 0.5965,
+      "breadth_state": "NO_BROAD_OR_DETERIORATING_OR_NARROW_PARTICIPATION_RULE_MET",
+      "decline_ratio": 0.2803,
+      "declining": 252,
+      "negative_momentum_ratio": 0.7353,
+      "positive_momentum_ratio": 0.2269,
+      "unchanged": 201
+    },
+    "status": "AVAILABLE"
+  },
+  "source_artifacts": {
+    "bounds": {
+      "artifact_identity": "tactical_confirmation_invalidation_boundaries:97c8c7ce7a7980447267ebf60d7dc430dae63141930bc9820723c4cd28a04427",
+      "available": true,
+      "reason": "OK",
+      "session": "2026-11-27"
+    },
+    "cockpit": {
+      "artifact_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
+      "available": true,
+      "reason": "OK",
+      "session": "2026-11-27"
+    },
+    "descriptive": {
+      "artifact_identity": "market_wide_current_descriptive_research:f3c4ad2b96c93cc877cc84b37f135406e22fc752b7d9749b104fe9fb10eee7f7",
+      "available": true,
+      "reason": "OK",
+      "session": "2026-11-27"
+    },
+    "momentum": {
+      "artifact_identity": "tactical_momentum_context:bf041ee23ea44faa27f5695e2a153f02af4c4c44e62555a979240c74ec6d030a",
+      "available": true,
+      "reason": "OK",
+      "session": "2026-11-27"
+    },
+    "sector": {
+      "artifact_identity": "current_market_sector_leadership_context:64cf3c63408facad660ad3b4d77e76a64a6a660ea75d15e5d32b5d683ef6155b",
+      "available": true,
+      "reason": "OK",
+      "session": "2026-11-27"
+    },
+    "setups": {
+      "artifact_identity": "tactical_setup_tags:05606cc70c12270a2c5d5a51f1573019f911f07ac8e582b51c1fa10063a3aaae",
+      "available": true,
+      "reason": "OK",
+      "session": "2026-11-27"
+    },
+    "strategy": {
+      "artifact_identity": "polymorphic_current_strategy_classification:38bdb99d7815a5462eb7d69776064a8e46b823760748ee60aced4ca6b3bfc3a6",
+      "available": true,
+      "reason": "OK",
+      "session": "2026-11-27"
+    },
+    "structure": {
+      "artifact_identity": "market_structure_breakout_product_projection/v1:aecd99d47e63a715b64e027b2d342be7d3c072d01721c8276fa9c1fb568db15b",
+      "available": true,
+      "reason": "OK",
+      "session": "2026-11-27"
+    }
+  },
+  "strategy_summary": {
+    "any_strategy_eligible": 327,
+    "state_counts": {
+      "DATA_LIMITED": 1356,
+      "MULTI_STRATEGY_ELIGIBLE": 22,
+      "SINGLE_STRATEGY_ELIGIBLE": 305
+    },
+    "strategies": [
+      {
+        "desc_vi": "Xu hướng tăng được duy trì với động lượng tích cực so với thị trường/ngành.",
+        "eligible_count": 109,
+        "horizon": "Ngắn – Trung hạn",
+        "id": "TREND_MOMENTUM",
+        "label_vi": "Xu hướng & Động lượng"
+      },
+      {
+        "desc_vi": "Áp lực bán suy yếu và xuất hiện tín hiệu đảo chiều cấu trúc ban đầu.",
+        "eligible_count": 70,
+        "horizon": "Ngắn hạn (T+)",
+        "id": "EARLY_REVERSAL",
+        "label_vi": "Đảo chiều sớm"
+      },
+      {
+        "desc_vi": "Cổ phiếu đang đi ngang/tạo nền trong vùng hỗ trợ với cấu trúc ổn định.",
+        "eligible_count": 63,
+        "horizon": "Ngắn – Trung hạn",
+        "id": "BASE_ACCUMULATION",
+        "label_vi": "Tích lũy nền giá"
+      },
+      {
+        "desc_vi": "Gắn với công bố thông tin hoặc sự kiện doanh nghiệp chính thức còn hiệu lực.",
+        "eligible_count": 60,
+        "horizon": "Theo sự kiện",
+        "id": "EVENT_DRIVEN",
+        "label_vi": "Theo sự kiện doanh nghiệp"
+      },
+      {
+        "desc_vi": "Giá vượt mốc pivot/kháng cự kèm điều kiện xác nhận cấu trúc.",
+        "eligible_count": 25,
+        "horizon": "Ngắn hạn (T+)",
+        "id": "BREAKOUT",
+        "label_vi": "Bứt phá (Breakout)"
+      },
+      {
+        "desc_vi": "Có bằng chứng cải thiện doanh thu, lợi nhuận hoặc chất lượng tài chính.",
+        "eligible_count": 22,
+        "horizon": "Trung – Dài hạn",
+        "id": "FUNDAMENTAL_IMPROVEMENT",
+        "label_vi": "Cải thiện cơ bản"
+      },
+      {
+        "desc_vi": "Bội số định giá tương đối đủ điều kiện và nằm ở vùng thấp so với chuẩn so sánh.",
+        "eligible_count": 0,
+        "horizon": "Dài hạn",
+        "id": "VALUE",
+        "label_vi": "Định giá hấp dẫn (Giá trị)"
+      }
+    ],
+    "total_universe": 1683
+  },
+  "technical_market_pulse": {
+    "base_status": {
+      "IN_BASE": 771,
+      "NOT_IN_BASE": 128
+    },
+    "bos_state": {
+      "BEARISH_BOS_DETECTED_BY_RULE": 202,
+      "BULLISH_BOS_DETECTED_BY_RULE": 45,
+      "INSUFFICIENT_STRUCTURE": 31,
+      "NO_BOS": 621
+    },
+    "boundary_readiness": {
+      "confirmation_conditional": 309,
+      "confirmation_ready": 0,
+      "invalidation_conditional": 234,
+      "invalidation_ready": 0
+    },
+    "breakout_v3": {
+      "BELOW_PIVOT": 694,
+      "BREAKOUT": 45,
+      "EXTENDED_AFTER_BREAKOUT": 26,
+      "FAILED_BREAKOUT": 8,
+      "TESTING_PIVOT": 126
+    },
+    "choch_state": {
+      "BEARISH_CHOCH_DETECTED_BY_RULE": 57,
+      "BULLISH_CHOCH_DETECTED_BY_RULE": 29,
+      "INSUFFICIENT_STRUCTURE": 31
+    },
+    "eligible_count": 899,
+    "indexed_ticker_count": 1332,
+    "ma_breadth": {
+      "ma100": {
+        "above": 170,
+        "total": 780
+      },
+      "ma20": {
+        "above": 203,
+        "total": 899
+      },
+      "ma200": {
+        "above": 97,
+        "total": 624
+      },
+      "ma50": {
+        "above": 184,
+        "total": 851
+      }
+    },
+    "macd_state": {
+      "BEARISH_CROSS": 35,
+      "BULLISH_CROSS": 33,
+      "NEGATIVE": 711,
+      "POSITIVE": 176
+    },
+    "rsi_divergence": {
+      "BEARISH_DIVERGENCE_CANDIDATE": 25,
+      "BOTH_BULLISH_AND_BEARISH_CANDIDATES": 1,
+      "BULLISH_DIVERGENCE_CANDIDATE": 81
+    },
+    "rsi_zones": {
+      "BULLISH": 181,
+      "NEUTRAL_WEAK": 581,
+      "OVERBOUGHT": 11,
+      "OVERSOLD": 126
+    },
+    "setup_tag_counts": {
+      "BREAKOUT_CONFIRMED_BY_RULE": 28,
+      "BREAKOUT_FAILURE": 3,
+      "EARLY_REVERSAL_STRUCTURE": 70,
+      "NEAR_RESISTANCE": 82,
+      "NEAR_SUPPORT": 295,
+      "PRICE_VOLUME_DISTRIBUTION_RISK": 241,
+      "PULLBACK_TO_SUPPORT_IN_UPTREND": 2,
+      "RANGE_COMPRESSION": 207,
+      "RANGE_EXPANSION": 399,
+      "RELATIVE_STRENGTH_LAGGARD": 225,
+      "RELATIVE_STRENGTH_LEADER": 238,
+      "SECTOR_LEADING": 485,
+      "SECTOR_WEAKENING": 9,
+      "TECHNICAL_DETERIORATION": 656
+    },
+    "structure_eligible_count": 899,
+    "structure_state": {
+      "DOWNTREND": 352,
+      "EARLY_BEARISH_REVERSAL": 138,
+      "EARLY_BULLISH_REVERSAL": 113,
+      "INSUFFICIENT_HISTORY": 31,
+      "RANGE": 143,
+      "UPTREND": 122
+    },
+    "total_universe": 1683
+  }
+}

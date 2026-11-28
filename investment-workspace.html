@@ -4,6 +4,7 @@
   <title>Cơ hội | Stock Lookup</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
   <link rel="stylesheet" href="style.css?v=2026-11-13-a093e73-0dab195a48"><link rel="stylesheet" href="assets/css/shell.css?v=2026-11-13-a093e73-0dab195a48"><link rel="stylesheet" href="assets/css/decision-cockpit.css?v=2026-11-13-a093e73-0dab195a48"><link rel="stylesheet" href="assets/css/investment-workspace.css?v=2026-11-13-a093e73-0dab195a48"><link rel="stylesheet" href="assets/css/investigation-workbench.css?v=2026-11-13-a093e73-0dab195a48"><link rel="stylesheet" href="assets/css/case-desk-review.css?v=2026-11-13-a093e73-0dab195a48">
+  <link rel="stylesheet" href="assets/css/capability-sync.css?v=2026-11-13-a093e73-0dab195a48">
   <link rel="stylesheet" href="assets/css/minimal-glass.css?v=2026-11-13-a093e73-0dab195a48">
   <link rel="stylesheet" href="assets/css/glass-shell.css?v=2026-11-13-a093e73-0dab195a48">
   <script src="assets/js/glass-shell.js?v=2026-11-13-a093e73-0dab195a48"></script>
@@ -163,7 +164,14 @@
       <div id="cdr-root" aria-live="polite"><p class="cockpit-note">Đang chuẩn bị trình xem hồ sơ…</p></div>
     </div>
     <div id="ws-view-technical" data-ws-view role="tabpanel" aria-labelledby="ws-tab-technical" hidden>
-      <section class="cockpit-section card mb-4"><div class="card-header"><h5>Tín hiệu kỹ thuật của mã đang chọn</h5></div><div class="card-body">
+      <section class="cockpit-section card mb-4"><div class="card-header"><h5>Hồ sơ kỹ thuật, cấu trúc &amp; chiến lược của mã đang chọn</h5></div><div class="card-body">
+        <div id="cs-selected-technical-dossier"><p class="cockpit-note">Chọn một mã để xem đầy đủ MA20/50/100/200, RSI(14), MACD, BOS/CHoCH, Breakout V3, ngưỡng xác nhận/vô hiệu và chiến lược.</p></div>
+      </div></section>
+      <section class="cockpit-section card mb-4"><div class="card-header"><h5>Bộ lọc kỹ thuật, cấu trúc thị trường &amp; chiến lược toàn sàn</h5></div><div class="card-body">
+        <p class="cockpit-note">Dữ liệu đồng bộ trực tiếp từ Engine phiên hiện hành (chỉ mang tính nghiên cứu mô tả, không phải lệnh giao dịch). Bấm vào bất kỳ dòng nào để xem hồ sơ chi tiết.</p>
+        <div id="cs-technical-workbench"><p class="cockpit-note">Đang tải bộ lọc kỹ thuật…</p></div>
+      </div></section>
+      <section class="cockpit-section card mb-4"><div class="card-header"><h5>Mẫu hình nến &amp; SMC bổ trợ của mã đang chọn</h5></div><div class="card-body">
         <p class="cockpit-note">Mẫu hình nến và cấu trúc dòng tiền (SMC) chỉ là bằng chứng hỗ trợ; không thay thế trạng thái hành động.</p>
         <div id="workspace-technical-selected" class="ws-selected-signal"></div>
       </div></section>
@@ -243,4 +251,5 @@
 <script src="assets/js/case-desk-review.js?v=2026-11-13-a093e73-0dab195a48"></script>
 <script src="assets/js/q3-research.js?v=2026-11-13-a093e73-0dab195a48"></script>
 <script src="assets/js/investment-workspace.js?v=2026-11-13-a093e73-0dab195a48"></script>
+<script src="assets/js/capability-sync.js?v=2026-11-13-a093e73-0dab195a48"></script>
 </body></html>

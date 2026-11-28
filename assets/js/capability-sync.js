@@ -1,0 +1,834 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.VSCapabilitySync = api;
+})(typeof window !== "undefined" ? window : globalThis, function () {
+  "use strict";
+
+  const SUMMARY_URL = "data/capability_sync_summary.json";
+  const INDEX_URL = "data/technical_structure_index.json";
+
+  const LEADERSHIP_VI = {
+    LEADING: { label: "Dẫn dắt", cls: "bs-green" },
+    BROAD_STRENGTH: { label: "Mạnh đồng thuận", cls: "bs-green" },
+    IMPROVING: { label: "Cải thiện", cls: "bs-teal" },
+    MIXED: { label: "Phân hóa", cls: "bs-amber" },
+    NEUTRAL: { label: "Trung tính", cls: "bs-gray" },
+    NARROW: { label: "Thu hẹp", cls: "bs-amber" },
+    WEAKENING: { label: "Suy yếu", cls: "bs-amber" },
+    LAGGING: { label: "Tụt hậu", cls: "bs-red" },
+    WEAK: { label: "Yếu", cls: "bs-red" },
+    DATA_LIMITED: { label: "Thiếu dữ liệu", cls: "bs-gray" },
+    UNKNOWN: { label: "Chưa xác định", cls: "bs-gray" },
+  };
+
+  const REGIME_STATE_VI = {
+    SUPPORTIVE: { label: "Hỗ trợ", cls: "bs-green" },
+    NEUTRAL: { label: "Trung tính", cls: "bs-blue" },
+    PRESSURE: { label: "Áp lực", cls: "bs-amber" },
+    RESTRICTIVE: { label: "Thắt chặt / Áp lực", cls: "bs-red" },
+    RISING: { label: "Tăng áp lực", cls: "bs-amber" },
+    INSUFFICIENT_EVIDENCE: { label: "Chưa đủ bằng chứng tổng hợp", cls: "bs-amber" },
+    UNKNOWN: { label: "Chưa xác định (thiếu nguồn chính thức)", cls: "bs-gray" },
+    UNAVAILABLE: { label: "Chưa có dữ liệu", cls: "bs-gray" },
+  };
+
+  const AXIS_LABELS_VI = {
+    GLOBAL_RATES: "Lãi suất toàn cầu (Fed / US Treasury)",
+    USD_PRESSURE: "Áp lực đồng USD (DXY / USD-EM)",
+    COMMODITY_CONTEXT: "Bối cảnh hàng hóa & năng lượng (Dầu WTI)",
+    DOMESTIC_RATES: "Lãi suất điều hành nội địa (SBV)",
+    INFLATION_PRESSURE: "Áp lực lạm phát (CPI)",
+    FX_PRESSURE: "Áp lực tỷ giá USD/VND (SBV)",
+    CREDIT_CONTEXT: "Tăng trưởng tín dụng nội địa",
+    DOMESTIC_LIQUIDITY: "Thanh khoản hệ thống ngân hàng",
+  };
+
+  const SETUP_LABELS_VI = {
+    BREAKOUT_CONFIRMED_BY_RULE: "Breakout xác nhận",
+    EARLY_REVERSAL_STRUCTURE: "Cấu trúc đảo chiều sớm",
+    NEAR_SUPPORT: "Gần vùng hỗ trợ",
+    NEAR_RESISTANCE: "Gần vùng kháng cự",
+    SECTOR_LEADING: "Thuộc nhóm ngành dẫn dắt",
+    TECHNICAL_DETERIORATION: "Kỹ thuật suy yếu",
+    BASE_ACCUMULATION: "Tích lũy nền giá",
+    PULLBACK_TO_SUPPORT: "Nhịp chỉnh về hỗ trợ",
+    MOMENTUM_CONTINUATION: "Tiếp diễn động lượng",
+    RELATIVE_STRENGTH_LEADER: "Dẫn đầu sức mạnh tương đối",
+  };
+
+  const BOS_LABELS_VI = {
+    BULLISH_BOS_DETECTED_BY_RULE: { label: "BOS Tăng", cls: "bs-green" },
+    BEARISH_BOS_DETECTED_BY_RULE: { label: "BOS Giảm", cls: "bs-red" },
+    NO_BOS: { label: "Chưa có BOS", cls: "bs-gray" },
+  };
+
+  const CHOCH_LABELS_VI = {
+    BULLISH_CHOCH_DETECTED_BY_RULE: { label: "CHoCH Tăng", cls: "bs-green" },
+    BEARISH_CHOCH_DETECTED_BY_RULE: { label: "CHoCH Giảm", cls: "bs-red" },
+    NO_CHOCH: { label: "—", cls: "bs-gray" },
+  };
+
+  const MA_ORDER_VI = {
+    BULLISH_STACK: { label: "Xếp tăng (20>50>100>200)", cls: "bs-green" },
+    BEARISH_STACK: { label: "Xếp giảm (20<50<100<200)", cls: "bs-red" },
+    MIXED: { label: "Đan xen", cls: "bs-amber" },
+  };
+
+  const BREAKOUT_V3_VI = {
+    CONFIRMED_BREAKOUT: { label: "Vượt Pivot xác nhận", cls: "bs-green" },
+    ABOVE_PIVOT: { label: "Trên Pivot", cls: "bs-teal" },
+    NEAR_PIVOT: { label: "Sát Pivot", cls: "bs-blue" },
+    BELOW_PIVOT: { label: "Dưới Pivot", cls: "bs-gray" },
+    FAILED_BREAKOUT: { label: "Breakout thất bại", cls: "bs-red" },
+  };
+
+  const BASE_STATUS_VI = {
+    IN_BASE: "Đang tạo nền",
+    BREAKOUT_FROM_BASE: "Vượt khỏi nền",
+    BROKEN_BASE: "Thủng nền giá",
+    NO_BASE: "Chưa có nền rõ",
+  };
+
+  const CAP_STATUS_VI = {
+    ACTIVE_CURRENT: { label: "Đang hoạt động (Đúng phiên)", cls: "bs-green" },
+    RESEARCH_PROXY: { label: "Proxy nghiên cứu", cls: "bs-blue" },
+    NON_VOTING: { label: "Mô tả (Không biểu quyết)", cls: "bs-blue" },
+    PARTIAL: { label: "Một phần", cls: "bs-amber" },
+    STALE: { label: "Dữ liệu cũ", cls: "bs-amber" },
+    BLOCKED_UPSTREAM: { label: "Bị chặn theo thẩm quyền", cls: "bs-red" },
+    NOT_IMPLEMENTED: { label: "Chưa triển khai", cls: "bs-gray" },
+    UNAVAILABLE: { label: "Chưa có dữ liệu", cls: "bs-gray" },
+  };
+
+  const SHORT_TERM_STRATEGIES = new Set(["BREAKOUT", "EARLY_REVERSAL", "BASE_ACCUMULATION", "TREND_MOMENTUM"]);
+
+  function esc(val) {
+    return String(val == null ? "" : val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtNum(val, digits) {
+    if (typeof val !== "number" || !Number.isFinite(val)) return "—";
+    return val.toLocaleString("vi-VN", {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+  }
+
+  function fmtPct(ratio, digits) {
+    if (typeof ratio !== "number" || !Number.isFinite(ratio)) return "—";
+    const pct = ratio * 100;
+    const sign = pct > 0 ? "+" : "";
+    return `${sign}${pct.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+  }
+
+  function fmtSharePct(ratio) {
+    if (typeof ratio !== "number" || !Number.isFinite(ratio)) return "—";
+    return `${(ratio * 100).toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  }
+
+  function badge(text, cls, title) {
+    const t = title ? ` title="${esc(title)}"` : "";
+    return `<span class="badge-soft ${esc(cls || "bs-gray")}"${t}>${esc(text)}</span>`;
+  }
+
+  function setupLabel(tag) {
+    return SETUP_LABELS_VI[tag] || String(tag || "").replace(/_/g, " ");
+  }
+
+  function strategyLabel(id, summary) {
+    const list = (summary && summary.strategy_summary && summary.strategy_summary.strategies) || [];
+    const hit = list.find((item) => item.id === id);
+    return hit ? hit.label_vi : String(id || "").replace(/_/g, " ");
+  }
+
+  function catalogTooltip(key, summary) {
+    const cat = (summary && summary.indicator_catalog) || [];
+    const hit = cat.find((item) => item.key === key);
+    return hit ? hit.tooltip_vi : "";
+  }
+
+  function isSessionCoherent(payload, buildInfo) {
+    if (!payload || typeof payload !== "object") return false;
+    const expected = buildInfo && typeof buildInfo.market_session === "string" ? buildInfo.market_session : "";
+    if (!expected) return true;
+    return payload.as_of_session === expected;
+  }
+
+  function filterTechnicalTickers(tickersMap, filters) {
+    const f = filters || {};
+    const q = String(f.query || "").trim().toUpperCase();
+    const out = [];
+    for (const [ticker, row] of Object.entries(tickersMap || {})) {
+      if (!row || typeof row !== "object") continue;
+      if (q && !ticker.includes(q)) continue;
+      if (f.strategy && !(Array.isArray(row.strategies) && row.strategies.includes(f.strategy))) continue;
+      if (f.setup && !(Array.isArray(row.setups) && row.setups.includes(f.setup))) continue;
+      if (f.bos) {
+        if (f.bos === "BULLISH_BOS" && row.bos_state !== "BULLISH_BOS_DETECTED_BY_RULE") continue;
+        if (f.bos === "BEARISH_BOS" && row.bos_state !== "BEARISH_BOS_DETECTED_BY_RULE") continue;
+        if (f.bos === "CHOCH" && (!row.choch_state || row.choch_state === "NO_CHOCH")) continue;
+        if (f.bos === "IN_BASE" && row.base_status !== "IN_BASE") continue;
+      }
+      if (f.rsi) {
+        if (typeof row.rsi14 !== "number") continue;
+        if (f.rsi === "OVERSOLD" && row.rsi14 >= 30) continue;
+        if (f.rsi === "WEAK" && (row.rsi14 < 30 || row.rsi14 >= 50)) continue;
+        if (f.rsi === "BULLISH" && (row.rsi14 < 50 || row.rsi14 >= 70)) continue;
+        if (f.rsi === "OVERBOUGHT" && row.rsi14 < 70) continue;
+      }
+      if (f.ma) {
+        if (f.ma === "ABOVE_MA20" && row.above_ma20 !== true) continue;
+        if (f.ma === "ABOVE_MA50" && row.above_ma50 !== true) continue;
+        if (f.ma === "ABOVE_MA200" && row.above_ma200 !== true) continue;
+        if (f.ma === "BULLISH_STACK" && row.ma_order !== "BULLISH_STACK") continue;
+      }
+      out.push({ ticker, ...row });
+    }
+    const sortBy = f.sort || "mkt_rel_mom";
+    out.sort((a, b) => {
+      const av = typeof a[sortBy] === "number" ? a[sortBy] : -Infinity;
+      const bv = typeof b[sortBy] === "number" ? b[sortBy] : -Infinity;
+      if (bv !== av) return bv - av;
+      return a.ticker.localeCompare(b.ticker);
+    });
+    return out;
+  }
+
+  let _summaryPromise = null;
+  let _indexPromise = null;
+
+  function loadSummary() {
+    if (!_summaryPromise) {
+      _summaryPromise = fetch(SUMMARY_URL, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+    }
+    return _summaryPromise;
+  }
+
+  function loadIndex() {
+    if (!_indexPromise) {
+      _indexPromise = fetch(INDEX_URL, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+    }
+    return _indexPromise;
+  }
+
+  function renderTechnicalPulseHtml(summary) {
+    const pulse = summary.technical_market_pulse || {};
+    const ma = pulse.ma_breadth || {};
+    const rsi = pulse.rsi_zones || {};
+    const rsiTotal = (rsi.OVERBOUGHT || 0) + (rsi.BULLISH || 0) + (rsi.NEUTRAL_WEAK || 0) + (rsi.OVERSOLD || 0);
+    const bos = pulse.bos_state || {};
+    const macd = pulse.macd_state || {};
+    const br = pulse.boundary_readiness || {};
+
+    const maRows = [
+      { key: "ma20", label: "Trên MA20 (ngắn hạn)", cls: "cs-bar-teal" },
+      { key: "ma50", label: "Trên MA50 (trung hạn)", cls: "cs-bar-bull" },
+      { key: "ma100", label: "Trên MA100", cls: "cs-bar-bull" },
+      { key: "ma200", label: "Trên MA200 (dài hạn)", cls: "cs-bar-bull" },
+    ].map((item) => {
+      const m = ma[item.key] || { above: 0, total: 0 };
+      const pct = m.total > 0 ? (m.above / m.total) * 100 : 0;
+      return `<div class="cs-bar-row">
+        <div class="cs-bar-head"><span>${esc(item.label)}</span><span>${m.above}/${m.total} (${pct.toFixed(1)}%)</span></div>
+        <div class="cs-bar-track"><div class="cs-bar-fill ${item.cls}" style="width:${pct.toFixed(1)}%"></div></div>
+      </div>`;
+    }).join("");
+
+    const rsiSeg = (count, cls, label) => {
+      const pct = rsiTotal > 0 ? (count / rsiTotal) * 100 : 0;
+      return `<div class="cs-bar-fill ${cls}" style="width:${pct.toFixed(1)}%" title="${esc(label)}: ${count} mã (${pct.toFixed(1)}%)"></div>`;
+    };
+
+    const setups = Object.entries(pulse.setup_tag_counts || {}).slice(0, 10).map(([tag, cnt]) => {
+      return `<a class="cs-chip" href="investment-workspace.html?view=technical&setup=${encodeURIComponent(tag)}">
+        <span>${esc(setupLabel(tag))}</span><span class="cs-chip-count">${cnt}</span>
+      </a>`;
+    }).join("");
+
+    return `
+      <p class="cockpit-note mb-3">Độ rộng kỹ thuật toàn thị trường phiên <strong>${esc(summary.as_of_session)}</strong> trên ${pulse.eligible_count || 0}/${pulse.total_universe || 0} mã đủ lịch sử (chỉ mang tính mô tả, không biểu quyết hành động).</p>
+      <div class="cs-section-grid mb-3">
+        <div class="cs-stat-card">
+          <div class="cs-stat-label"><span>Độ rộng đường trung bình động (MA)</span></div>
+          ${maRows}
+        </div>
+        <div class="cs-stat-card">
+          <div class="cs-stat-label"><span>Phân bố RSI(14)</span><span>${rsiTotal} mã</span></div>
+          <div class="cs-bar-track mb-2">
+            ${rsiSeg(rsi.OVERBOUGHT || 0, "cs-bar-warn", "Quá mua (≥70)")}
+            ${rsiSeg(rsi.BULLISH || 0, "cs-bar-bull", "Tích cực (50–70)")}
+            ${rsiSeg(rsi.NEUTRAL_WEAK || 0, "cs-bar-muted", "Trung tính/Yếu (30–50)")}
+            ${rsiSeg(rsi.OVERSOLD || 0, "cs-bar-bear", "Quá bán (<30)")}
+          </div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Quá mua (≥70)</span><span class="cs-kv-val">${rsi.OVERBOUGHT || 0}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Tích cực (50–70)</span><span class="cs-kv-val val-pos">${rsi.BULLISH || 0}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Trung tính / Yếu (30–50)</span><span class="cs-kv-val">${rsi.NEUTRAL_WEAK || 0}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Quá bán (&lt;30)</span><span class="cs-kv-val val-neg">${rsi.OVERSOLD || 0}</span></div>
+        </div>
+        <div class="cs-stat-card">
+          <div class="cs-stat-label"><span>Cấu trúc giá &amp; Ngưỡng chiến thuật</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">BOS Tăng / BOS Giảm</span><span class="cs-kv-val"><span class="val-pos">${bos.BULLISH_BOS_DETECTED_BY_RULE || 0}</span> / <span class="val-neg">${bos.BEARISH_BOS_DETECTED_BY_RULE || 0}</span></span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">MACD Dương / Âm</span><span class="cs-kv-val"><span class="val-pos">${macd.POSITIVE || 0}</span> / <span class="val-neg">${macd.NEGATIVE || 0}</span></span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Ngưỡng xác nhận sẵn sàng</span><span class="cs-kv-val">${br.confirmation_ready || 0}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Ngưỡng vô hiệu sẵn sàng</span><span class="cs-kv-val">${br.invalidation_ready || 0}</span></div>
+        </div>
+      </div>
+      ${setups ? `<div><div class="cs-strategy-group-title">Mẫu hình chiến thuật đang kích hoạt (bấm để lọc)</div><div class="cs-chip-list">${setups}</div></div>` : ""}
+    `;
+  }
+
+  function renderSectorRotationHtml(summary, filterMode) {
+    const sec = summary.sector_leadership || {};
+    const groups = Array.isArray(sec.groups) ? sec.groups : [];
+    if (!groups.length) return '<p class="cockpit-note">Chưa có dữ liệu luân chuyển nhóm ngành cho phiên này.</p>';
+
+    const filtered = groups.filter((g) => {
+      if (filterMode === "leading") return g.leadership_state === "LEADING" || g.leadership_state === "BROAD_STRENGTH";
+      if (filterMode === "weak") return g.leadership_state === "WEAK" || g.leadership_state === "LAGGING" || g.leadership_state === "WEAKENING";
+      return true;
+    });
+
+    const rows = filtered.map((g) => {
+      const lead = LEADERSHIP_VI[g.leadership_state] || LEADERSHIP_VI.UNKNOWN;
+      const advPct = typeof g.advance_ratio === "number" ? g.advance_ratio * 100 : 0;
+      const momCls = typeof g.median_momentum_20d === "number" ? (g.median_momentum_20d > 0 ? "val-pos" : g.median_momentum_20d < 0 ? "val-neg" : "") : "";
+      return `<tr>
+        <td><strong>${esc(g.sector_name)}</strong></td>
+        <td>${badge(lead.label, lead.cls)}</td>
+        <td class="is-num">${g.observed_count != null ? g.observed_count : "—"} / ${g.universe_member_count != null ? g.universe_member_count : "—"}</td>
+        <td class="is-num"><span class="val-pos">${g.advancing ?? "—"}</span> / <span class="val-neg">${g.declining ?? "—"}</span></td>
+        <td class="is-num">
+          <div>${fmtSharePct(g.advance_ratio)}</div>
+          <div class="cs-bar-track" style="min-width:64px"><div class="cs-bar-fill cs-bar-bull" style="width:${advPct.toFixed(0)}%"></div></div>
+        </td>
+        <td class="is-num">${fmtSharePct(g.above_ma20_ratio)}</td>
+        <td class="is-num">${fmtSharePct(g.positive_momentum_ratio)}</td>
+        <td class="is-num ${momCls}">${fmtPct(g.median_momentum_20d, 2)}</td>
+      </tr>`;
+    }).join("");
+
+    return `
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <p class="cockpit-note mb-0">Phân loại dẫn dắt và độ rộng trên ${groups.length} nhóm ngành (phiên ${esc(summary.as_of_session)}).</p>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Lọc nhóm ngành">
+          <button type="button" class="btn btn-outline-light ${!filterMode || filterMode === "all" ? "active" : ""}" data-cs-sec-filter="all">Tất cả (${groups.length})</button>
+          <button type="button" class="btn btn-outline-light ${filterMode === "leading" ? "active" : ""}" data-cs-sec-filter="leading">Dẫn dắt</button>
+          <button type="button" class="btn btn-outline-light ${filterMode === "weak" ? "active" : ""}" data-cs-sec-filter="weak">Suy yếu</button>
+        </div>
+      </div>
+      <div class="cs-table-wrap">
+        <table class="cs-table">
+          <thead><tr>
+            <th>Nhóm ngành</th>
+            <th>Trạng thái dẫn dắt</th>
+            <th class="is-num">Quan sát / Tổng</th>
+            <th class="is-num">Tăng / Giảm</th>
+            <th class="is-num">% Tăng</th>
+            <th class="is-num">% Trên MA20</th>
+            <th class="is-num">% Động lượng +</th>
+            <th class="is-num">Trung vị Mom 20D</th>
+          </tr></thead>
+          <tbody>${rows || '<tr><td colspan="8" class="cockpit-note">Không có nhóm ngành nào khớp bộ lọc.</td></tr>'}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderStrategyCardsHtml(summary) {
+    const strat = summary.strategy_summary || {};
+    const list = Array.isArray(strat.strategies) ? strat.strategies : [];
+    const shortList = list.filter((s) => SHORT_TERM_STRATEGIES.has(s.id));
+    const longList = list.filter((s) => !SHORT_TERM_STRATEGIES.has(s.id));
+
+    const itemHtml = (s) => `<a class="cs-strategy-item" href="investment-workspace.html?view=technical&strategy=${encodeURIComponent(s.id)}">
+      <div><strong>${esc(s.label_vi)}</strong><small>${esc(s.desc_vi)}</small></div>
+      <span class="cs-strategy-badge">${s.eligible_count}</span>
+    </a>`;
+
+    return `
+      <p class="cockpit-note mb-3">Phân tách rõ <strong>nghiên cứu chiến thuật ngắn hạn (T+)</strong> và <strong>nghiên cứu cơ bản – định giá trung/dài hạn</strong> (${strat.any_strategy_eligible || 0} mã đạt ít nhất 1 chiến lược trong phiên ${esc(summary.as_of_session)}). Bấm vào từng chiến lược để lọc danh sách mã.</p>
+      <div class="cs-strategy-cols">
+        <div>
+          <div class="cs-strategy-group-title">Ngắn hạn &amp; Kỹ thuật (T+)</div>
+          ${shortList.map(itemHtml).join("")}
+        </div>
+        <div>
+          <div class="cs-strategy-group-title">Trung – Dài hạn, Cơ bản &amp; Sự kiện</div>
+          ${longList.map(itemHtml).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMacroRegimeHtml(summary) {
+    const mr = (summary.market_breadth_and_regime && summary.market_breadth_and_regime.macro_regime) || null;
+    if (!mr || mr.status !== "AVAILABLE") {
+      return '<p class="cockpit-note">Chưa có bối cảnh chế độ vĩ mô cho phiên hiện tại.</p>';
+    }
+    const overall = REGIME_STATE_VI[mr.overall_state] || REGIME_STATE_VI.UNKNOWN;
+    const axesHtml = (mr.axes || []).map((a) => {
+      const st = REGIME_STATE_VI[a.state] || REGIME_STATE_VI.UNKNOWN;
+      const label = AXIS_LABELS_VI[a.axis] || a.axis;
+      const meta = [a.source, a.as_of_date].filter(Boolean).join(" · ");
+      return `<div class="cs-stat-card">
+        <div class="cs-stat-label"><span>${esc(label)}</span></div>
+        <div class="mb-1">${badge(st.label, st.cls)}</div>
+        ${meta ? `<div class="cockpit-note mb-0">${esc(meta)}</div>` : `<div class="cockpit-note mb-0">${esc(a.authority === "OFFICIAL_PUBLIC_SOURCE" ? "Nguồn chính thức" : "Chưa có chuỗi chính thức")}</div>`}
+      </div>`;
+    }).join("");
+
+    return `
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <div><strong>Trạng thái tổng hợp:</strong> ${badge(overall.label, overall.cls)}</div>
+        <span class="cockpit-note mb-0">Phiên ${esc(summary.as_of_session)} · Các trục độc lập, không suy diễn thành dự báo cổ phiếu.</span>
+      </div>
+      <div class="cs-regime-grid">${axesHtml}</div>
+    `;
+  }
+
+  function renderCapabilityMatrixHtml(summary) {
+    const rows = (summary.capability_coverage_matrix || []).map((item) => {
+      const st = CAP_STATUS_VI[item.status] || CAP_STATUS_VI.UNAVAILABLE;
+      return `<tr>
+        <td><strong>${esc(item.domain)}</strong></td>
+        <td>${badge(st.label, st.cls)}</td>
+        <td>${esc(item.coverage || "—")}</td>
+        <td style="white-space:normal;min-width:220px">${esc(item.note_vi || "")}</td>
+      </tr>`;
+    }).join("");
+    return `<div class="mt-3">
+      <h6 class="mb-2">Ma trận đồng bộ năng lực &amp; thẩm quyền dữ liệu (Phiên ${esc(summary.as_of_session)})</h6>
+      <div class="cs-table-wrap"><table class="cs-table">
+        <thead><tr><th>Nhóm năng lực</th><th>Trạng thái</th><th>Độ phủ</th><th>Giới hạn &amp; ghi chú</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </div>`;
+  }
+
+  function renderTickerTechnicalDossierHtml(ticker, rec, summary) {
+    if (!rec) {
+      return `<div class="cockpit-note">Mã <strong>${esc(ticker)}</strong> chưa có chỉ báo kỹ thuật/cấu trúc đủ lịch sử trong phiên này (không thay giá trị thiếu bằng 0).</div>`;
+    }
+    const tip = (k) => {
+      const t = catalogTooltip(k, summary);
+      return t ? `<span class="cs-tooltip-q" title="${esc(t)}">?</span>` : "";
+    };
+    const maOrd = MA_ORDER_VI[rec.ma_order] || { label: rec.ma_order || "—", cls: "bs-gray" };
+    const bos = BOS_LABELS_VI[rec.bos_state] || { label: rec.bos_state || "—", cls: "bs-gray" };
+    const choch = CHOCH_LABELS_VI[rec.choch_state] || { label: rec.choch_state || "—", cls: "bs-gray" };
+    const bo = BREAKOUT_V3_VI[rec.breakout_v3] || { label: rec.breakout_v3 || "—", cls: "bs-gray" };
+    const maBadge = (val, above) => {
+      if (typeof val !== "number") return "—";
+      const cls = above === true ? "val-pos" : above === false ? "val-neg" : "";
+      const arrow = above === true ? "▲" : above === false ? "▼" : "";
+      return `<span class="${cls}">${fmtNum(val, 2)} ${arrow}</span>`;
+    };
+    const setupsHtml = (rec.setups || []).map((s) => badge(setupLabel(s), "bs-blue")).join(" ") || '<span class="cockpit-note">Không có nhãn kích hoạt</span>';
+    const stratsHtml = (rec.strategies || []).map((s) => badge(strategyLabel(s, summary), "bs-green")).join(" ") || '<span class="cockpit-note">Chưa đạt điều kiện chiến lược</span>';
+
+    return `
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <div><strong>Chỉ báo kỹ thuật, cấu trúc &amp; chiến lược — ${esc(ticker)}</strong> ${badge("Phiên " + esc(summary.as_of_session), "bs-blue")}</div>
+        <span class="cockpit-note mb-0">Chỉ mang tính nghiên cứu mô tả · Không phải lệnh giao dịch</span>
+      </div>
+      <div class="cs-dossier-grid mb-3">
+        <div class="cs-kv-box">
+          <h6>Động lượng &amp; Đường MA</h6>
+          <div class="cs-kv-row"><span class="cs-kv-key">Giá / % 1D ${tip("ret1d")}</span><span class="cs-kv-val">${fmtNum(rec.close, 2)} (${fmtPct(rec.ret1d, 2)})</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Mom 20D / Vol 20D ${tip("mom20d")}</span><span class="cs-kv-val">${fmtPct(rec.mom20d, 2)} / ${fmtPct(rec.vol20d, 2)}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">MA20 / MA50 ${tip("ma20")}</span><span class="cs-kv-val">${maBadge(rec.ma20, rec.above_ma20)} · ${maBadge(rec.ma50, rec.above_ma50)}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">MA100 / MA200 ${tip("ma200")}</span><span class="cs-kv-val">${maBadge(rec.ma100, rec.above_ma100)} · ${maBadge(rec.ma200, rec.above_ma200)}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Trật tự MA ${tip("ma_order")}</span><span class="cs-kv-val">${badge(maOrd.label, maOrd.cls)}</span></div>
+        </div>
+        <div class="cs-kv-box">
+          <h6>RSI(14), MACD &amp; Khối lượng</h6>
+          <div class="cs-kv-row"><span class="cs-kv-key">RSI(14) ${tip("rsi14")}</span><span class="cs-kv-val">${fmtNum(rec.rsi14, 1)} ${rec.rsi_dir ? `(${esc(rec.rsi_dir)})` : ""}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Phân kỳ RSI ${tip("rsi_div")}</span><span class="cs-kv-val">${esc(rec.rsi_div && rec.rsi_div !== "NO_DIVERGENCE_CANDIDATE" ? rec.rsi_div : "Không có")}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">MACD / Signal ${tip("macd")}</span><span class="cs-kv-val">${fmtNum(rec.macd, 3)} / ${fmtNum(rec.macd_sig, 3)}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Histogram / Cắt</span><span class="cs-kv-val">${fmtNum(rec.macd_hist, 3)} ${rec.macd_cross ? badge(rec.macd_cross, "bs-teal") : ""}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">RelVol / RS TT ${tip("rel_vol")}</span><span class="cs-kv-val">${rec.rel_vol != null ? fmtNum(rec.rel_vol, 2) + "x" : "—"} · ${rec.mkt_rel_mom != null ? fmtSharePct(rec.mkt_rel_mom) : "—"}</span></div>
+        </div>
+        <div class="cs-kv-box">
+          <h6>Cấu trúc giá &amp; Breakout V3</h6>
+          <div class="cs-kv-row"><span class="cs-kv-key">BOS ${tip("bos_state")}</span><span class="cs-kv-val">${badge(bos.label, bos.cls)} ${rec.bos_dist_pct != null ? fmtPct(rec.bos_dist_pct, 1) : ""}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">CHoCH ${tip("choch_state")}</span><span class="cs-kv-val">${badge(choch.label, choch.cls)}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Đỉnh / Đáy</span><span class="cs-kv-val">${esc(rec.swing_hi || "—")} / ${esc(rec.swing_lo || "—")}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Nền giá / Breakout ${tip("breakout_v3")}</span><span class="cs-kv-val">${esc(BASE_STATUS_VI[rec.base_status] || rec.base_status || "—")} · ${badge(bo.label, bo.cls)}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Pivot / RS ngành ${tip("pivot")}</span><span class="cs-kv-val">${fmtNum(rec.pivot, 2)} · ${rec.sec_rel_mom != null ? fmtSharePct(rec.sec_rel_mom) : "—"}</span></div>
+        </div>
+        <div class="cs-kv-box">
+          <h6>Ngưỡng chiến thuật &amp; Chiến lược</h6>
+          <div class="cs-kv-row"><span class="cs-kv-key">Ngưỡng xác nhận ${tip("confirm_val")}</span><span class="cs-kv-val val-pos">${fmtNum(rec.confirm_val, 2)}</span></div>
+          <div class="cs-kv-row"><span class="cs-kv-key">Ngưỡng vô hiệu ${tip("inval_val")}</span><span class="cs-kv-val val-neg">${fmtNum(rec.inval_val, 2)}</span></div>
+          <div class="mt-2"><div class="cs-kv-key mb-1">Chiến lược phù hợp:</div><div class="cs-chip-list">${stratsHtml}</div></div>
+          <div class="mt-2"><div class="cs-kv-key mb-1">Setup tags:</div><div class="cs-chip-list">${setupsHtml}</div></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function mountGlobalSearch(indexPayload, summary) {
+    if (typeof document === "undefined") return;
+    const topbar = document.querySelector(".vs-topbar");
+    const spacer = topbar && topbar.querySelector(".vs-topbar-spacer");
+    if (!topbar || !spacer || document.getElementById("cs-global-search-btn")) return;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "cs-global-search-btn";
+    btn.className = "cs-search-trigger";
+    btn.setAttribute("aria-label", "Tìm nhanh mã cổ phiếu");
+    btn.innerHTML = '<span>Tìm mã…</span><span class="cs-search-kbd">Ctrl+K</span>';
+    spacer.insertAdjacentElement("afterend", btn);
+
+    const backdrop = document.createElement("div");
+    backdrop.id = "cs-search-modal";
+    backdrop.className = "cs-modal-backdrop";
+    backdrop.hidden = true;
+    backdrop.innerHTML = `
+      <div class="cs-modal" role="dialog" aria-modal="true" aria-label="Tìm nhanh mã cổ phiếu">
+        <div class="cs-modal-head">
+          <input id="cs-search-input" class="cs-modal-input" type="search" placeholder="Nhập mã cổ phiếu (ví dụ: HPG, FPT, VCB, SSI)…" autocomplete="off">
+          <button type="button" id="cs-search-close" class="btn btn-sm btn-outline-light">Đóng</button>
+        </div>
+        <div id="cs-search-results" class="cs-modal-results"></div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+
+    const input = document.getElementById("cs-search-input");
+    const results = document.getElementById("cs-search-results");
+    const closeBtn = document.getElementById("cs-search-close");
+    const tickers = (indexPayload && indexPayload.tickers) || {};
+    const allKeys = Object.keys(tickers).sort();
+
+    function renderResults(query) {
+      const q = String(query || "").trim().toUpperCase();
+      const matches = q
+        ? allKeys.filter((k) => k.startsWith(q)).concat(allKeys.filter((k) => !k.startsWith(q) && k.includes(q))).slice(0, 25)
+        : allKeys.filter((k) => Array.isArray(tickers[k].strategies) && tickers[k].strategies.length > 0).slice(0, 15);
+      if (!matches.length) {
+        results.innerHTML = '<div class="p-3 cockpit-note">Không tìm thấy mã phù hợp.</div>';
+        return;
+      }
+      results.innerHTML = matches.map((tk) => {
+        const r = tickers[tk] || {};
+        const bos = BOS_LABELS_VI[r.bos_state];
+        const meta = [
+          r.close != null ? `Giá ${fmtNum(r.close, 2)}` : null,
+          r.ret1d != null ? fmtPct(r.ret1d, 2) : null,
+          r.rsi14 != null ? `RSI ${fmtNum(r.rsi14, 0)}` : null,
+        ].filter(Boolean).join(" · ");
+        return `<a class="cs-modal-row" href="investment-workspace.html?ticker=${encodeURIComponent(tk)}&view=dossier">
+          <span><strong>${esc(tk)}</strong> <span class="cockpit-note ms-2">${esc(meta || "Mở hồ sơ")}</span></span>
+          <span>${bos && r.bos_state !== "NO_BOS" ? badge(bos.label, bos.cls) : ""}${(r.strategies || []).slice(0, 1).map((s) => " " + badge(strategyLabel(s, summary), "bs-blue")).join("")}</span>
+        </a>`;
+      }).join("");
+    }
+
+    function openModal() {
+      backdrop.hidden = false;
+      renderResults(input.value);
+      setTimeout(() => input.focus(), 10);
+    }
+    function closeModal() {
+      backdrop.hidden = true;
+    }
+
+    btn.addEventListener("click", openModal);
+    closeBtn.addEventListener("click", closeModal);
+    backdrop.addEventListener("click", (ev) => { if (ev.target === backdrop) closeModal(); });
+    input.addEventListener("input", () => renderResults(input.value));
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") closeModal();
+      if (ev.key === "Enter") {
+        const first = results.querySelector("a.cs-modal-row");
+        if (first) window.location.href = first.getAttribute("href");
+      }
+    });
+    document.addEventListener("keydown", (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+        ev.preventDefault();
+        if (backdrop.hidden) openModal(); else closeModal();
+      } else if (ev.key === "Escape" && !backdrop.hidden) {
+        closeModal();
+      }
+    });
+  }
+
+  function bootDashboardPage(summary) {
+    const pulseHost = document.getElementById("cs-technical-pulse");
+    if (pulseHost) pulseHost.innerHTML = renderTechnicalPulseHtml(summary);
+
+    const sectorHost = document.getElementById("cs-sector-rotation");
+    if (sectorHost) {
+      const bindSectorFilter = (mode) => {
+        sectorHost.innerHTML = renderSectorRotationHtml(summary, mode);
+        sectorHost.querySelectorAll("[data-cs-sec-filter]").forEach((btn) => {
+          btn.addEventListener("click", () => bindSectorFilter(btn.getAttribute("data-cs-sec-filter")));
+        });
+      };
+      bindSectorFilter("all");
+    }
+
+    const stratHost = document.getElementById("cs-strategy-cards");
+    if (stratHost) stratHost.innerHTML = renderStrategyCardsHtml(summary);
+
+    const regimeHost = document.getElementById("cs-dashboard-macro-regime");
+    if (regimeHost) regimeHost.innerHTML = renderMacroRegimeHtml(summary);
+
+    const matrixHost = document.getElementById("cs-capability-matrix");
+    if (matrixHost) matrixHost.innerHTML = renderCapabilityMatrixHtml(summary);
+  }
+
+  function bootMacroPage(summary) {
+    const host = document.getElementById("cs-macro-regime");
+    if (host) host.innerHTML = renderMacroRegimeHtml(summary);
+  }
+
+  function bootWorkspacePage(summary, indexPayload) {
+    const tickersMap = (indexPayload && indexPayload.tickers) || {};
+    const techBoard = document.getElementById("cs-technical-workbench");
+    const selectedHost = document.getElementById("cs-selected-technical-dossier");
+
+    function renderSelectedForCurrent() {
+      if (!selectedHost) return;
+      const sel = document.getElementById("ticker-select");
+      const tk = (sel && sel.value) || new URLSearchParams(window.location.search).get("ticker") || "";
+      if (!tk) return;
+      selectedHost.innerHTML = renderTickerTechnicalDossierHtml(tk.toUpperCase(), tickersMap[tk.toUpperCase()], summary);
+    }
+
+    const sel = document.getElementById("ticker-select");
+    if (sel) sel.addEventListener("change", renderSelectedForCurrent);
+    setTimeout(renderSelectedForCurrent, 250);
+    setTimeout(renderSelectedForCurrent, 1000);
+
+    if (!techBoard) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const state = {
+      query: "",
+      strategy: params.get("strategy") || "",
+      setup: params.get("setup") || "",
+      bos: params.get("bos") || "",
+      rsi: params.get("rsi") || "",
+      ma: params.get("ma") || "",
+      sort: "mkt_rel_mom",
+      limit: 60,
+    };
+
+    const strategies = (summary.strategy_summary && summary.strategy_summary.strategies) || [];
+    const setups = Object.keys((summary.technical_market_pulse && summary.technical_market_pulse.setup_tag_counts) || {});
+
+    techBoard.innerHTML = `
+      <div class="cs-filter-bar">
+        <input id="cs-tech-q" class="form-control form-control-sm" placeholder="Lọc theo mã…" value="${esc(state.query)}">
+        <select id="cs-tech-strategy" class="form-select form-select-sm" aria-label="Lọc theo chiến lược">
+          <option value="">Tất cả chiến lược</option>
+          ${strategies.map((s) => `<option value="${esc(s.id)}" ${state.strategy === s.id ? "selected" : ""}>${esc(s.label_vi)} (${s.eligible_count})</option>`).join("")}
+        </select>
+        <select id="cs-tech-setup" class="form-select form-select-sm" aria-label="Lọc theo mẫu hình">
+          <option value="">Tất cả setup</option>
+          ${setups.map((t) => `<option value="${esc(t)}" ${state.setup === t ? "selected" : ""}>${esc(setupLabel(t))}</option>`).join("")}
+        </select>
+        <select id="cs-tech-bos" class="form-select form-select-sm" aria-label="Lọc cấu trúc BOS/CHoCH">
+          <option value="">Cấu trúc: Tất cả</option>
+          <option value="BULLISH_BOS" ${state.bos === "BULLISH_BOS" ? "selected" : ""}>BOS Tăng</option>
+          <option value="BEARISH_BOS" ${state.bos === "BEARISH_BOS" ? "selected" : ""}>BOS Giảm</option>
+          <option value="CHOCH" ${state.bos === "CHOCH" ? "selected" : ""}>Có CHoCH</option>
+          <option value="IN_BASE" ${state.bos === "IN_BASE" ? "selected" : ""}>Đang tạo nền (Base)</option>
+        </select>
+        <select id="cs-tech-rsi" class="form-select form-select-sm" aria-label="Lọc vùng RSI">
+          <option value="">RSI(14): Tất cả</option>
+          <option value="OVERSOLD" ${state.rsi === "OVERSOLD" ? "selected" : ""}>Quá bán (&lt;30)</option>
+          <option value="WEAK" ${state.rsi === "WEAK" ? "selected" : ""}>Trung tính / Yếu (30–50)</option>
+          <option value="BULLISH" ${state.rsi === "BULLISH" ? "selected" : ""}>Tích cực (50–70)</option>
+          <option value="OVERBOUGHT" ${state.rsi === "OVERBOUGHT" ? "selected" : ""}>Quá mua (≥70)</option>
+        </select>
+        <select id="cs-tech-ma" class="form-select form-select-sm" aria-label="Lọc vị thế MA">
+          <option value="">Đường MA: Tất cả</option>
+          <option value="ABOVE_MA20" ${state.ma === "ABOVE_MA20" ? "selected" : ""}>Trên MA20</option>
+          <option value="ABOVE_MA50" ${state.ma === "ABOVE_MA50" ? "selected" : ""}>Trên MA50</option>
+          <option value="ABOVE_MA200" ${state.ma === "ABOVE_MA200" ? "selected" : ""}>Trên MA200</option>
+          <option value="BULLISH_STACK" ${state.ma === "BULLISH_STACK" ? "selected" : ""}>Xếp tăng (20&gt;50&gt;100&gt;200)</option>
+        </select>
+        <select id="cs-tech-sort" class="form-select form-select-sm" aria-label="Sắp xếp">
+          <option value="mkt_rel_mom">Sắp theo RS thị trường</option>
+          <option value="ret1d">Sắp theo % 1 phiên</option>
+          <option value="mom20d">Sắp theo Động lượng 20D</option>
+          <option value="rsi14">Sắp theo RSI(14)</option>
+          <option value="rel_vol">Sắp theo Khối lượng tương đối</option>
+        </select>
+        <button type="button" id="cs-tech-reset" class="btn btn-sm btn-outline-light">Đặt lại</button>
+        <span id="cs-tech-count" class="badge-soft bs-blue"></span>
+      </div>
+      <div class="cs-table-wrap">
+        <table class="cs-table" id="cs-technical-table">
+          <thead><tr>
+            <th>Mã</th>
+            <th class="is-num" title="${esc(catalogTooltip("close", summary))}">Giá</th>
+            <th class="is-num" title="${esc(catalogTooltip("ret1d", summary))}">% 1D</th>
+            <th class="is-num" title="${esc(catalogTooltip("mom20d", summary))}">Mom 20D</th>
+            <th class="is-num" title="${esc(catalogTooltip("rsi14", summary))}">RSI14</th>
+            <th title="${esc(catalogTooltip("ma_order", summary))}">MA20/50/200</th>
+            <th title="${esc(catalogTooltip("bos_state", summary))}">Cấu trúc (BOS/CHoCH)</th>
+            <th title="${esc(catalogTooltip("breakout_v3", summary))}">Nền &amp; Breakout V3</th>
+            <th class="is-num" title="${esc(catalogTooltip("confirm_val", summary))}">Xác nhận / Vô hiệu</th>
+            <th class="is-num" title="${esc(catalogTooltip("mkt_rel_mom", summary))}">RS TT</th>
+            <th>Chiến lược &amp; Setup</th>
+          </tr></thead>
+          <tbody id="cs-tech-tbody"></tbody>
+        </table>
+      </div>
+      <div class="mt-2 d-flex justify-content-center"><button type="button" id="cs-tech-more" class="btn btn-sm btn-outline-light" hidden>Xem thêm</button></div>
+    `;
+
+    const tbody = document.getElementById("cs-tech-tbody");
+    const countEl = document.getElementById("cs-tech-count");
+    const moreBtn = document.getElementById("cs-tech-more");
+
+    function renderTable() {
+      const rows = filterTechnicalTickers(tickersMap, state);
+      countEl.textContent = `${rows.length.toLocaleString("vi-VN")} mã`;
+      const slice = rows.slice(0, state.limit);
+      moreBtn.hidden = rows.length <= state.limit;
+
+      tbody.innerHTML = slice.map((r) => {
+        const retCls = typeof r.ret1d === "number" ? (r.ret1d > 0 ? "val-pos" : r.ret1d < 0 ? "val-neg" : "") : "";
+        const momCls = typeof r.mom20d === "number" ? (r.mom20d > 0 ? "val-pos" : r.mom20d < 0 ? "val-neg" : "") : "";
+        const maDots = [
+          r.above_ma20 === true ? '<span class="val-pos">20▲</span>' : r.above_ma20 === false ? '<span class="val-neg">20▼</span>' : "—",
+          r.above_ma50 === true ? '<span class="val-pos">50▲</span>' : r.above_ma50 === false ? '<span class="val-neg">50▼</span>' : "—",
+          r.above_ma200 === true ? '<span class="val-pos">200▲</span>' : r.above_ma200 === false ? '<span class="val-neg">200▼</span>' : "—",
+        ].join(" ");
+        const bos = BOS_LABELS_VI[r.bos_state];
+        const choch = r.choch_state && r.choch_state !== "NO_CHOCH" ? CHOCH_LABELS_VI[r.choch_state] : null;
+        const bo = BREAKOUT_V3_VI[r.breakout_v3];
+        const tags = (r.strategies || []).slice(0, 2).map((s) => badge(strategyLabel(s, summary), "bs-green"))
+          .concat((r.setups || []).slice(0, 2).map((t) => badge(setupLabel(t), "bs-blue")))
+          .join(" ");
+        return `<tr class="is-clickable" data-cs-ticker="${esc(r.ticker)}">
+          <td><strong>${esc(r.ticker)}</strong></td>
+          <td class="is-num">${fmtNum(r.close, 2)}</td>
+          <td class="is-num ${retCls}">${fmtPct(r.ret1d, 2)}</td>
+          <td class="is-num ${momCls}">${fmtPct(r.mom20d, 2)}</td>
+          <td class="is-num">${fmtNum(r.rsi14, 1)}</td>
+          <td>${maDots}</td>
+          <td>${bos ? badge(bos.label, bos.cls) : "—"} ${choch ? badge(choch.label, choch.cls) : ""}</td>
+          <td>${bo ? badge(bo.label, bo.cls) : esc(BASE_STATUS_VI[r.base_status] || "—")}</td>
+          <td class="is-num"><span class="val-pos">${fmtNum(r.confirm_val, 2)}</span> / <span class="val-neg">${fmtNum(r.inval_val, 2)}</span></td>
+          <td class="is-num">${r.mkt_rel_mom != null ? fmtSharePct(r.mkt_rel_mom) : "—"}</td>
+          <td>${tags || "—"}</td>
+        </tr>`;
+      }).join("") || '<tr><td colspan="11" class="cockpit-note">Không có mã nào khớp bộ lọc kỹ thuật.</td></tr>';
+
+      tbody.querySelectorAll("tr[data-cs-ticker]").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          const tk = tr.getAttribute("data-cs-ticker");
+          if (sel) {
+            sel.value = tk;
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          if (selectedHost) {
+            selectedHost.innerHTML = renderTickerTechnicalDossierHtml(tk, tickersMap[tk], summary);
+            selectedHost.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        });
+      });
+    }
+
+    const bind = (id, key) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener(el.tagName === "INPUT" ? "input" : "change", () => {
+        state[key] = el.value;
+        state.limit = 60;
+        renderTable();
+      });
+    };
+    bind("cs-tech-q", "query");
+    bind("cs-tech-strategy", "strategy");
+    bind("cs-tech-setup", "setup");
+    bind("cs-tech-bos", "bos");
+    bind("cs-tech-rsi", "rsi");
+    bind("cs-tech-ma", "ma");
+    bind("cs-tech-sort", "sort");
+
+    const resetBtn = document.getElementById("cs-tech-reset");
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        state.query = state.strategy = state.setup = state.bos = state.rsi = state.ma = "";
+        state.sort = "mkt_rel_mom";
+        state.limit = 60;
+        ["cs-tech-q", "cs-tech-strategy", "cs-tech-setup", "cs-tech-bos", "cs-tech-rsi", "cs-tech-ma"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.value = "";
+        });
+        const sortEl = document.getElementById("cs-tech-sort");
+        if (sortEl) sortEl.value = "mkt_rel_mom";
+        renderTable();
+      });
+    }
+    moreBtn.addEventListener("click", () => {
+      state.limit += 80;
+      renderTable();
+    });
+
+    renderTable();
+  }
+
+  function boot() {
+    if (typeof document === "undefined" || typeof fetch !== "function") return;
+    const page = document.body ? document.body.getAttribute("data-page") : "";
+    const buildInfo = typeof window !== "undefined" ? window.BUILD_INFO : null;
+
+    Promise.all([loadSummary(), loadIndex()]).then(([summary, indexPayload]) => {
+      if (indexPayload && summary) {
+        mountGlobalSearch(indexPayload, summary);
+      }
+      if (!summary || !isSessionCoherent(summary, buildInfo)) {
+        const notice = '<p class="cockpit-note">Dữ liệu đồng bộ năng lực chưa khớp phiên hiện hành; tạm ẩn để đảm bảo tính trung thực phiên.</p>';
+        ["cs-technical-pulse", "cs-sector-rotation", "cs-strategy-cards", "cs-macro-regime", "cs-technical-workbench"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.innerHTML = notice;
+        });
+        return;
+      }
+      if (page === "dashboard") bootDashboardPage(summary);
+      if (page === "macro") bootMacroPage(summary);
+      if (page === "investment-workspace") bootWorkspacePage(summary, indexPayload);
+    });
+  }
+
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+    else boot();
+  }
+
+  return {
+    SUMMARY_URL,
+    INDEX_URL,
+    isSessionCoherent,
+    filterTechnicalTickers,
+    renderTechnicalPulseHtml,
+    renderSectorRotationHtml,
+    renderStrategyCardsHtml,
+    renderMacroRegimeHtml,
+    renderCapabilityMatrixHtml,
+    renderTickerTechnicalDossierHtml,
+    fmtNum,
+    fmtPct,
+    fmtSharePct,
+  };
+});

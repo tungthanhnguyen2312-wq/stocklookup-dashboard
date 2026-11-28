@@ -139,6 +139,8 @@ OPTIONAL_SAFE_WEB_ARTIFACTS = {
     "data/screener_master_projection.js",
     "data/dashboard_home_summary.json",
     "data/dashboard_home_summary.js",
+    "data/capability_sync_summary.json",
+    "data/technical_structure_index.json",
 }
 SAFE_WEB_ARTIFACTS = set(COPY_ARTIFACTS) | {
     "data/screener_data.js", "data/build_info.json", "data/build_info.js",

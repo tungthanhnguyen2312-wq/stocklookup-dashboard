@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="assets/css/tailwind.generated.css?v=2026-11-13-a093e73-0dab195a48">
   <link rel="stylesheet" href="assets/css/shell.css?v=2026-11-13-a093e73-0dab195a48">
   <link rel="stylesheet" href="assets/css/decision-cockpit.css?v=2026-11-13-a093e73-0dab195a48">
+  <link rel="stylesheet" href="assets/css/capability-sync.css?v=2026-11-13-a093e73-0dab195a48">
   <link rel="stylesheet" href="assets/css/minimal-glass.css?v=2026-11-13-a093e73-0dab195a48">
   <link rel="stylesheet" href="assets/css/glass-shell.css?v=2026-11-13-a093e73-0dab195a48">
   <script src="assets/js/glass-shell.js?v=2026-11-13-a093e73-0dab195a48"></script>
@@ -100,6 +101,22 @@
           <div class="card-header"><h2 class="h5 mb-0" id="home-sectors-heading">Nhóm ngành</h2></div>
           <div class="card-body" id="home-sectors">Đang cập nhật…</div>
         </section>
+        <section class="card mb-4" aria-labelledby="cs-tech-pulse-heading">
+          <div class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0" id="cs-tech-pulse-heading">Độ rộng kỹ thuật &amp; Cấu trúc thị trường</h2><a class="vs-link-action" href="investment-workspace.html?view=technical">Mở bộ lọc kỹ thuật &rarr;</a></div>
+          <div class="card-body" id="cs-technical-pulse">Đang đồng bộ chỉ báo kỹ thuật…</div>
+        </section>
+        <section class="card mb-4" aria-labelledby="cs-sector-rot-heading">
+          <div class="card-header"><h2 class="h5 mb-0" id="cs-sector-rot-heading">Luân chuyển &amp; Dẫn dắt 24 nhóm ngành</h2></div>
+          <div class="card-body" id="cs-sector-rotation">Đang đồng bộ luân chuyển ngành…</div>
+        </section>
+        <section class="card mb-4" aria-labelledby="cs-strategy-heading">
+          <div class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0" id="cs-strategy-heading">Phân loại chiến lược nghiên cứu (Ngắn hạn vs Dài hạn)</h2><a class="vs-link-action" href="screener.html">Bộ lọc toàn thị trường &rarr;</a></div>
+          <div class="card-body" id="cs-strategy-cards">Đang đồng bộ phân loại chiến lược…</div>
+        </section>
+        <section class="card mb-4" aria-labelledby="cs-macro-regime-heading">
+          <div class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0" id="cs-macro-regime-heading">Chế độ vĩ mô theo trục độc lập</h2><a class="vs-link-action" href="macro.html">Xem chi tiết Vĩ mô &rarr;</a></div>
+          <div class="card-body" id="cs-dashboard-macro-regime">Đang đồng bộ chế độ vĩ mô…</div>
+        </section>
         <section class="card mb-4" aria-labelledby="home-opportunities-heading">
           <div class="card-header"><h2 class="h5 mb-0" id="home-opportunities-heading">Các mã đang ở trạng thái nào?</h2><a class="vs-link-action" href="investment-workspace.html">Xem toàn bộ trong Cơ hội &rarr;</a></div>
           <div class="card-body"><div id="home-opportunities" class="home-posture-entry">Đang cập nhật…</div></div>
@@ -115,6 +132,7 @@
             <p class="cockpit-note">Số mã tăng/giảm chỉ tính các mã có biến động giá đúng phiên. Mã thiếu giá không được tính là đứng giá. Số mã theo ngành mô tả phạm vi dữ liệu, không thể hiện ngành dẫn dắt.</p>
             <p class="cockpit-note">Thanh khoản tham khảo không chứng minh khả năng thực hiện lệnh. Khả năng vào/ra vị thế chỉ được xác lập khi dữ liệu giao dịch đáp ứng đủ điều kiện.</p>
             <div id="current-product-summary"></div>
+            <div id="cs-capability-matrix"></div>
             <a class="vs-link-action" href="about.html">Cách đọc dữ liệu và giới hạn phương pháp &rarr;</a>
           </div>
         </details>
@@ -136,5 +154,6 @@
   <script src="assets/js/session-coherence.js?v=2026-11-13-a093e73-0dab195a48" defer></script>
   <script src="assets/js/workspace-card-presentation.js?v=2026-11-13-a093e73-0dab195a48" defer></script>
   <script src="assets/js/dashboard-product-summary.js?v=2026-11-13-a093e73-0dab195a48" defer></script>
+  <script src="assets/js/capability-sync.js?v=2026-11-13-a093e73-0dab195a48" defer></script>
 </body>
 </html>
