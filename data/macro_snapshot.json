@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-13T18:48:25+07:00",
-  "pipeline_completed_at": "2026-11-13T18:48:26+07:00",
+  "generated_at": "2026-11-27T16:39:08+07:00",
+  "pipeline_completed_at": "2026-11-27T16:39:08+07:00",
   "published_at": null,
-  "data_as_of": "2026-11-13",
+  "data_as_of": "2026-11-27",
   "source_type": "local_pipeline",
   "update_policy": "updated_on_publish",
   "quality": {
@@ -31,11 +31,11 @@
       "frequency_label": "Hằng tháng",
       "source": "FRED",
       "source_url": "https://fred.stlouisfed.org/series/FEDFUNDS",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
-        "age_days": 43,
+        "age_days": 57,
         "stale_after_days": 62
       },
       "history_points": 120,
@@ -45,20 +45,20 @@
       "key": "us_10y",
       "label": "Lợi suất TPCP Mỹ 10 năm",
       "category": "rates",
-      "value": 4.98,
-      "previous_value": 4.88,
-      "change": 0.10000000000000053,
-      "change_pct": 2.0491803278688634,
+      "value": 4.91,
+      "previous_value": 4.92,
+      "change": -0.009999999999999787,
+      "change_pct": -0.2032520325203209,
       "change_basis": "percentage_point",
-      "direction": "up",
+      "direction": "down",
       "interpretation": "unknown",
       "unit": "%/năm",
-      "period": "2026-11-10",
+      "period": "2026-11-24",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "FRED",
       "source_url": "https://fred.stlouisfed.org/series/DGS10",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
@@ -85,11 +85,11 @@
       "frequency_label": "Hằng tháng",
       "source": "FRED",
       "source_url": "https://fred.stlouisfed.org/series/CPIAUCSL",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
-        "age_days": 43,
+        "age_days": 57,
         "stale_after_days": 62
       },
       "history_points": 120,
@@ -99,20 +99,20 @@
       "key": "dxy",
       "label": "USD Index (broad)",
       "category": "currency",
-      "value": 121.8803,
-      "previous_value": 121.5061,
-      "change": 0.37420000000000186,
-      "change_pct": 0.30796807732286846,
+      "value": 123.5978,
+      "previous_value": 123.5253,
+      "change": 0.07250000000000512,
+      "change_pct": 0.05869242980992972,
       "change_basis": "percent",
       "direction": "up",
       "interpretation": "unknown",
       "unit": "index",
-      "period": "2026-11-06",
+      "period": "2026-11-20",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "FRED",
       "source_url": "https://fred.stlouisfed.org/series/DTWEXBGS",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
@@ -126,20 +126,47 @@
       "key": "wti",
       "label": "Dầu WTI",
       "category": "commodities",
-      "value": 89.62,
-      "previous_value": 89.62,
-      "change": 0.0,
-      "change_pct": 0.0,
+      "value": 82.24,
+      "previous_value": 81.42,
+      "change": 0.8199999999999932,
+      "change_pct": 1.0071235568656265,
       "change_basis": "percent",
-      "direction": "flat",
+      "direction": "up",
       "interpretation": "unknown",
       "unit": "USD/thùng",
-      "period": "2026-11-11",
+      "period": "2026-11-24",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "FRED",
       "source_url": "https://fred.stlouisfed.org/series/DCOILWTICO",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
+      "status": "available",
+      "freshness": {
+        "status": "current",
+        "age_days": 3,
+        "stale_after_days": 7
+      },
+      "history_points": 400,
+      "history_scope": null
+    },
+    {
+      "key": "sp500",
+      "label": "S&P 500",
+      "category": "markets",
+      "value": 7182.77978515625,
+      "previous_value": 7201.08984375,
+      "change": -18.31005859375,
+      "change_pct": -0.2542678815435381,
+      "change_basis": "percent",
+      "direction": "down",
+      "interpretation": "unknown",
+      "unit": "điểm",
+      "period": "2026-11-25",
+      "frequency": "daily",
+      "frequency_label": "Hằng ngày",
+      "source": "Yahoo Finance",
+      "source_url": "https://finance.yahoo.com/quote/%5EGSPC",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
@@ -150,54 +177,27 @@
       "history_scope": null
     },
     {
-      "key": "sp500",
-      "label": "S&P 500",
-      "category": "markets",
-      "value": 7592.39990234375,
-      "previous_value": 7619.3798828125,
-      "change": -26.97998046875,
-      "change_pct": -0.35409680162568596,
-      "change_basis": "percent",
-      "direction": "down",
-      "interpretation": "unknown",
-      "unit": "điểm",
-      "period": "2026-11-12",
-      "frequency": "daily",
-      "frequency_label": "Hằng ngày",
-      "source": "Yahoo Finance",
-      "source_url": "https://finance.yahoo.com/quote/%5EGSPC",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
-      "status": "available",
-      "freshness": {
-        "status": "current",
-        "age_days": 1,
-        "stale_after_days": 7
-      },
-      "history_points": 400,
-      "history_scope": null
-    },
-    {
       "key": "nasdaq",
       "label": "Nasdaq Composite",
       "category": "markets",
-      "value": 25366.08984375,
-      "previous_value": 25466.189453125,
-      "change": -100.099609375,
-      "change_pct": -0.3930686589733063,
+      "value": 23585.80078125,
+      "previous_value": 23733.5390625,
+      "change": -147.73828125,
+      "change_pct": -0.6224873621289493,
       "change_basis": "percent",
       "direction": "down",
       "interpretation": "unknown",
       "unit": "điểm",
-      "period": "2026-11-12",
+      "period": "2026-11-25",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "Yahoo Finance",
       "source_url": "https://finance.yahoo.com/quote/%5EIXIC",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
-        "age_days": 1,
+        "age_days": 2,
         "stale_after_days": 7
       },
       "history_points": 400,
@@ -207,20 +207,20 @@
       "key": "vix",
       "label": "VIX",
       "category": "risk",
-      "value": 18.389999389648438,
-      "previous_value": 18.700000762939453,
-      "change": -0.3100013732910156,
-      "change_pct": -1.6577612868625708,
+      "value": 24.59000015258789,
+      "previous_value": 26.799999237060547,
+      "change": -2.2099990844726562,
+      "change_pct": -8.246265475323392,
       "change_basis": "percent",
       "direction": "down",
       "interpretation": "unknown",
       "unit": "điểm",
-      "period": "2026-11-13",
+      "period": "2026-11-27",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "Yahoo Finance",
       "source_url": "https://finance.yahoo.com/quote/%5EVIX",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
@@ -234,20 +234,20 @@
       "key": "nikkei",
       "label": "Nikkei 225",
       "category": "markets",
-      "value": 61142.3515625,
-      "previous_value": 60819.359375,
-      "change": 322.9921875,
-      "change_pct": 0.53106805270423,
+      "value": 58711.109375,
+      "previous_value": 57499.16015625,
+      "change": 1211.94921875,
+      "change_pct": 2.1077685577608642,
       "change_basis": "percent",
       "direction": "up",
       "interpretation": "unknown",
       "unit": "điểm",
-      "period": "2026-11-13",
+      "period": "2026-11-27",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "Yahoo Finance",
       "source_url": "https://finance.yahoo.com/quote/%5EN225",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
@@ -261,20 +261,20 @@
       "key": "hsi",
       "label": "Hang Seng",
       "category": "markets",
-      "value": 23637.599609375,
-      "previous_value": 24008.55078125,
-      "change": -370.951171875,
-      "change_pct": -1.5450793979814157,
+      "value": 22694.76953125,
+      "previous_value": 22226.880859375,
+      "change": 467.888671875,
+      "change_pct": 2.1050577219324538,
       "change_basis": "percent",
-      "direction": "down",
+      "direction": "up",
       "interpretation": "unknown",
       "unit": "điểm",
-      "period": "2026-11-13",
+      "period": "2026-11-27",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "Yahoo Finance",
       "source_url": "https://finance.yahoo.com/quote/%5EHSI",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
@@ -288,20 +288,20 @@
       "key": "gold_world",
       "label": "Vàng thế giới",
       "category": "commodities",
-      "value": 3893.699951171875,
-      "previous_value": 3885.300048828125,
-      "change": 8.39990234375,
-      "change_pct": 0.21619700507515655,
+      "value": 3707.5,
+      "previous_value": 3601.60009765625,
+      "change": 105.89990234375,
+      "change_pct": 2.9403570488757103,
       "change_basis": "percent",
       "direction": "up",
       "interpretation": "unknown",
       "unit": "USD/oz",
-      "period": "2026-11-13",
+      "period": "2026-11-27",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "Yahoo Finance",
       "source_url": "https://finance.yahoo.com/quote/GC=F",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
@@ -315,20 +315,20 @@
       "key": "brent",
       "label": "Dầu Brent",
       "category": "commodities",
-      "value": 95.91000366210938,
-      "previous_value": 95.81999969482422,
-      "change": 0.09000396728515625,
-      "change_pct": 0.09393025211000691,
+      "value": 92.4800033569336,
+      "previous_value": 89.8499984741211,
+      "change": 2.6300048828125,
+      "change_pct": 2.9271062075421215,
       "change_basis": "percent",
       "direction": "up",
       "interpretation": "unknown",
       "unit": "USD/thùng",
-      "period": "2026-11-13",
+      "period": "2026-11-27",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "Yahoo Finance",
       "source_url": "https://finance.yahoo.com/quote/BZ=F",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
@@ -342,20 +342,20 @@
       "key": "usdvnd_mkt",
       "label": "USD/VND (quốc tế)",
       "category": "currency",
-      "value": 25674.0,
-      "previous_value": 25651.0,
-      "change": 23.0,
-      "change_pct": 0.08966512026821567,
+      "value": 25825.0,
+      "previous_value": 25825.0,
+      "change": 0.0,
+      "change_pct": 0.0,
       "change_basis": "percent",
-      "direction": "up",
+      "direction": "flat",
       "interpretation": "unknown",
       "unit": "đồng/USD",
-      "period": "2026-11-13",
+      "period": "2026-11-27",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "Yahoo Finance",
       "source_url": "https://finance.yahoo.com/quote/VND=X",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
@@ -369,54 +369,54 @@
       "key": "usdvnd_vcb",
       "label": "USD/VND (VCB bán ra)",
       "category": "currency",
-      "value": 25910.0,
-      "previous_value": 25870.0,
-      "change": 40.0,
-      "change_pct": 0.15461925009663702,
+      "value": 26030.0,
+      "previous_value": 26040.0,
+      "change": -10.0,
+      "change_pct": -0.03840245775729647,
       "change_basis": "percent",
-      "direction": "up",
+      "direction": "down",
       "interpretation": "unknown",
       "unit": "đồng/USD",
-      "period": "2026-11-13",
+      "period": "2026-11-27",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "Vietcombank",
       "source_url": "https://www.vietcombank.com.vn/vi-VN/KHCN/Cong-cu-tien-ich/Ty-gia",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
         "age_days": 0,
         "stale_after_days": 7
       },
-      "history_points": 71,
+      "history_points": 80,
       "history_scope": "Lịch sử tích lũy từ khi pipeline bắt đầu chạy đều."
     },
     {
       "key": "gold_sjc",
       "label": "Vàng SJC bán ra (HCM)",
       "category": "commodities",
-      "value": 138000000.0,
-      "previous_value": 139000000.0,
-      "change": -1000000.0,
-      "change_pct": -0.7194244604316548,
+      "value": 136000000.0,
+      "previous_value": 134500000.0,
+      "change": 1500000.0,
+      "change_pct": 1.1152416356877324,
       "change_basis": "percent",
-      "direction": "down",
+      "direction": "up",
       "interpretation": "unknown",
       "unit": "đồng/lượng",
-      "period": "2026-11-13",
+      "period": "2026-11-27",
       "frequency": "daily",
       "frequency_label": "Hằng ngày",
       "source": "SJC",
       "source_url": "https://sjc.com.vn/",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
         "age_days": 0,
         "stale_after_days": 7
       },
-      "history_points": 71,
+      "history_points": 80,
       "history_scope": "Lịch sử tích lũy từ khi pipeline bắt đầu chạy đều."
     },
     {
@@ -436,11 +436,11 @@
       "frequency_label": "Hằng năm",
       "source": "World Bank",
       "source_url": "https://data.worldbank.org/indicator/FP.CPI.TOTL.ZG?locations=VN",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
-        "age_days": 317,
+        "age_days": 331,
         "stale_after_days": 550
       },
       "history_points": 30,
@@ -463,11 +463,11 @@
       "frequency_label": "Hằng năm",
       "source": "World Bank",
       "source_url": "https://data.worldbank.org/indicator/NY.GDP.MKTP.KD.ZG?locations=VN",
-      "pipeline_updated_at": "2026-11-13T18:48:26+07:00",
+      "pipeline_updated_at": "2026-11-27T16:39:08+07:00",
       "status": "available",
       "freshness": {
         "status": "current",
-        "age_days": 317,
+        "age_days": 331,
         "stale_after_days": 550
       },
       "history_points": 41,
@@ -958,42 +958,6 @@
       }
     ],
     "us_10y": [
-      {
-        "date": "2025-04-07",
-        "value": 4.15
-      },
-      {
-        "date": "2025-04-08",
-        "value": 4.26
-      },
-      {
-        "date": "2025-04-09",
-        "value": 4.34
-      },
-      {
-        "date": "2025-04-10",
-        "value": 4.4
-      },
-      {
-        "date": "2025-04-11",
-        "value": 4.48
-      },
-      {
-        "date": "2025-04-14",
-        "value": 4.38
-      },
-      {
-        "date": "2025-04-15",
-        "value": 4.35
-      },
-      {
-        "date": "2025-04-16",
-        "value": 4.29
-      },
-      {
-        "date": "2025-04-17",
-        "value": 4.34
-      },
       {
         "date": "2025-04-21",
         "value": 4.42
@@ -2557,6 +2521,42 @@
       {
         "date": "2026-11-10",
         "value": 4.98
+      },
+      {
+        "date": "2026-11-12",
+        "value": 5.1
+      },
+      {
+        "date": "2026-11-13",
+        "value": 5.15
+      },
+      {
+        "date": "2026-11-16",
+        "value": 5.12
+      },
+      {
+        "date": "2026-11-17",
+        "value": 5.1
+      },
+      {
+        "date": "2026-11-18",
+        "value": 5.07
+      },
+      {
+        "date": "2026-11-19",
+        "value": 5.04
+      },
+      {
+        "date": "2026-11-20",
+        "value": 4.92
+      },
+      {
+        "date": "2026-11-23",
+        "value": 4.92
+      },
+      {
+        "date": "2026-11-24",
+        "value": 4.91
       }
     ],
     "us_cpi": [
@@ -3042,42 +3042,6 @@
       }
     ],
     "dxy": [
-      {
-        "date": "2025-04-04",
-        "value": 125.8129
-      },
-      {
-        "date": "2025-04-07",
-        "value": 126.8282
-      },
-      {
-        "date": "2025-04-08",
-        "value": 126.8668
-      },
-      {
-        "date": "2025-04-09",
-        "value": 126.628
-      },
-      {
-        "date": "2025-04-10",
-        "value": 125.089
-      },
-      {
-        "date": "2025-04-11",
-        "value": 124.0163
-      },
-      {
-        "date": "2025-04-14",
-        "value": 123.6598
-      },
-      {
-        "date": "2025-04-15",
-        "value": 123.776
-      },
-      {
-        "date": "2025-04-16",
-        "value": 123.2724
-      },
       {
         "date": "2025-04-17",
         "value": 123.1298
@@ -4641,45 +4605,45 @@
       {
         "date": "2026-11-06",
         "value": 121.8803
+      },
+      {
+        "date": "2026-11-09",
+        "value": 121.6623
+      },
+      {
+        "date": "2026-11-10",
+        "value": 122.1143
+      },
+      {
+        "date": "2026-11-12",
+        "value": 122.5433
+      },
+      {
+        "date": "2026-11-13",
+        "value": 122.6503
+      },
+      {
+        "date": "2026-11-16",
+        "value": 122.8617
+      },
+      {
+        "date": "2026-11-17",
+        "value": 122.6097
+      },
+      {
+        "date": "2026-11-18",
+        "value": 123.1376
+      },
+      {
+        "date": "2026-11-19",
+        "value": 123.5253
+      },
+      {
+        "date": "2026-11-20",
+        "value": 123.5978
       }
     ],
     "wti": [
-      {
-        "date": "2025-04-08",
-        "value": 60.04
-      },
-      {
-        "date": "2025-04-09",
-        "value": 62.63
-      },
-      {
-        "date": "2025-04-10",
-        "value": 60.57
-      },
-      {
-        "date": "2025-04-11",
-        "value": 61.91
-      },
-      {
-        "date": "2025-04-14",
-        "value": 61.99
-      },
-      {
-        "date": "2025-04-15",
-        "value": 61.74
-      },
-      {
-        "date": "2025-04-16",
-        "value": 62.88
-      },
-      {
-        "date": "2025-04-17",
-        "value": 65.07
-      },
-      {
-        "date": "2025-04-21",
-        "value": 63.48
-      },
       {
         "date": "2025-04-22",
         "value": 64.6
@@ -6243,45 +6207,45 @@
       {
         "date": "2026-11-11",
         "value": 89.62
+      },
+      {
+        "date": "2026-11-12",
+        "value": 92.3
+      },
+      {
+        "date": "2026-11-13",
+        "value": 91.96
+      },
+      {
+        "date": "2026-11-16",
+        "value": 89.24
+      },
+      {
+        "date": "2026-11-17",
+        "value": 89.53
+      },
+      {
+        "date": "2026-11-18",
+        "value": 86.81
+      },
+      {
+        "date": "2026-11-19",
+        "value": 86.78
+      },
+      {
+        "date": "2026-11-20",
+        "value": 87.59
+      },
+      {
+        "date": "2026-11-23",
+        "value": 81.42
+      },
+      {
+        "date": "2026-11-24",
+        "value": 82.24
       }
     ],
     "sp500": [
-      {
-        "date": "2025-04-11",
-        "value": 5363.35986328125
-      },
-      {
-        "date": "2025-04-14",
-        "value": 5405.97021484375
-      },
-      {
-        "date": "2025-04-15",
-        "value": 5396.6298828125
-      },
-      {
-        "date": "2025-04-16",
-        "value": 5275.7001953125
-      },
-      {
-        "date": "2025-04-17",
-        "value": 5282.7001953125
-      },
-      {
-        "date": "2025-04-21",
-        "value": 5158.2001953125
-      },
-      {
-        "date": "2025-04-22",
-        "value": 5287.759765625
-      },
-      {
-        "date": "2025-04-23",
-        "value": 5375.85986328125
-      },
-      {
-        "date": "2025-04-24",
-        "value": 5484.77001953125
-      },
       {
         "date": "2025-04-25",
         "value": 5525.2099609375
@@ -7845,45 +7809,45 @@
       {
         "date": "2026-11-12",
         "value": 7592.39990234375
+      },
+      {
+        "date": "2026-11-13",
+        "value": 7561.669921875
+      },
+      {
+        "date": "2026-11-16",
+        "value": 7416.58984375
+      },
+      {
+        "date": "2026-11-17",
+        "value": 7340.52978515625
+      },
+      {
+        "date": "2026-11-18",
+        "value": 7323.6298828125
+      },
+      {
+        "date": "2026-11-19",
+        "value": 7175.830078125
+      },
+      {
+        "date": "2026-11-20",
+        "value": 6910.39013671875
+      },
+      {
+        "date": "2026-11-23",
+        "value": 7237.169921875
+      },
+      {
+        "date": "2026-11-24",
+        "value": 7201.08984375
+      },
+      {
+        "date": "2026-11-25",
+        "value": 7182.77978515625
       }
     ],
     "nasdaq": [
-      {
-        "date": "2025-04-11",
-        "value": 16724.4609375
-      },
-      {
-        "date": "2025-04-14",
-        "value": 16831.48046875
-      },
-      {
-        "date": "2025-04-15",
-        "value": 16823.169921875
-      },
-      {
-        "date": "2025-04-16",
-        "value": 16307.16015625
-      },
-      {
-        "date": "2025-04-17",
-        "value": 16286.4501953125
-      },
-      {
-        "date": "2025-04-21",
-        "value": 15870.900390625
-      },
-      {
-        "date": "2025-04-22",
-        "value": 16300.419921875
-      },
-      {
-        "date": "2025-04-23",
-        "value": 16708.05078125
-      },
-      {
-        "date": "2025-04-24",
-        "value": 17166.0390625
-      },
       {
         "date": "2025-04-25",
         "value": 17382.939453125
@@ -9447,49 +9411,45 @@
       {
         "date": "2026-11-12",
         "value": 25366.08984375
+      },
+      {
+        "date": "2026-11-13",
+        "value": 25136.26953125
+      },
+      {
+        "date": "2026-11-16",
+        "value": 24509.759765625
+      },
+      {
+        "date": "2026-11-17",
+        "value": 24328.380859375
+      },
+      {
+        "date": "2026-11-18",
+        "value": 24429.880859375
+      },
+      {
+        "date": "2026-11-19",
+        "value": 23879.19921875
+      },
+      {
+        "date": "2026-11-20",
+        "value": 22617.73046875
+      },
+      {
+        "date": "2026-11-23",
+        "value": 24089.560546875
+      },
+      {
+        "date": "2026-11-24",
+        "value": 23733.5390625
+      },
+      {
+        "date": "2026-11-25",
+        "value": 23585.80078125
       }
     ],
     "vix": [
-      {
-        "date": "2025-04-16",
-        "value": 32.63999938964844
-      },
-      {
-        "date": "2025-04-17",
-        "value": 29.649999618530273
-      },
-      {
-        "date": "2025-04-21",
-        "value": 33.81999969482422
-      },
-      {
-        "date": "2025-04-22",
-        "value": 30.56999969482422
-      },
-      {
-        "date": "2025-04-23",
-        "value": 28.450000762939453
-      },
-      {
-        "date": "2025-04-24",
-        "value": 26.469999313354492
-      },
-      {
-        "date": "2025-04-25",
-        "value": 24.84000015258789
-      },
-      {
-        "date": "2025-04-28",
-        "value": 25.149999618530273
-      },
-      {
-        "date": "2025-04-29",
-        "value": 24.170000076293945
-      },
-      {
-        "date": "2025-04-30",
-        "value": 24.700000762939453
-      },
       {
         "date": "2025-05-01",
         "value": 24.600000381469727
@@ -11048,46 +11008,50 @@
       },
       {
         "date": "2026-11-13",
-        "value": 18.389999389648438
+        "value": 19.299999237060547
+      },
+      {
+        "date": "2026-11-16",
+        "value": 22.90999984741211
+      },
+      {
+        "date": "2026-11-17",
+        "value": 25.459999084472656
+      },
+      {
+        "date": "2026-11-18",
+        "value": 24.559999465942383
+      },
+      {
+        "date": "2026-11-19",
+        "value": 28.440000534057617
+      },
+      {
+        "date": "2026-11-20",
+        "value": 35.88999938964844
+      },
+      {
+        "date": "2026-11-23",
+        "value": 26.6200008392334
+      },
+      {
+        "date": "2026-11-24",
+        "value": 26.360000610351562
+      },
+      {
+        "date": "2026-11-25",
+        "value": 28.290000915527344
+      },
+      {
+        "date": "2026-11-26",
+        "value": 26.799999237060547
+      },
+      {
+        "date": "2026-11-27",
+        "value": 24.59000015258789
       }
     ],
     "nikkei": [
-      {
-        "date": "2025-03-26",
-        "value": 38027.2890625
-      },
-      {
-        "date": "2025-03-27",
-        "value": 37799.96875
-      },
-      {
-        "date": "2025-03-28",
-        "value": 37120.328125
-      },
-      {
-        "date": "2025-03-31",
-        "value": 35617.55859375
-      },
-      {
-        "date": "2025-04-01",
-        "value": 35624.48046875
-      },
-      {
-        "date": "2025-04-02",
-        "value": 35725.87109375
-      },
-      {
-        "date": "2025-04-03",
-        "value": 34735.9296875
-      },
-      {
-        "date": "2025-04-04",
-        "value": 33780.578125
-      },
-      {
-        "date": "2025-04-07",
-        "value": 31136.580078125
-      },
       {
         "date": "2025-04-08",
         "value": 33012.578125
@@ -12651,49 +12615,45 @@
       {
         "date": "2026-11-13",
         "value": 61142.3515625
+      },
+      {
+        "date": "2026-11-16",
+        "value": 59662.01953125
+      },
+      {
+        "date": "2026-11-17",
+        "value": 58860.4296875
+      },
+      {
+        "date": "2026-11-18",
+        "value": 59024.28125
+      },
+      {
+        "date": "2026-11-19",
+        "value": 59444.2109375
+      },
+      {
+        "date": "2026-11-20",
+        "value": 56436.6484375
+      },
+      {
+        "date": "2026-11-24",
+        "value": 58644.62890625
+      },
+      {
+        "date": "2026-11-25",
+        "value": 57011.62109375
+      },
+      {
+        "date": "2026-11-26",
+        "value": 57499.16015625
+      },
+      {
+        "date": "2026-11-27",
+        "value": 58711.109375
       }
     ],
     "hsi": [
-      {
-        "date": "2025-04-01",
-        "value": 23206.83984375
-      },
-      {
-        "date": "2025-04-02",
-        "value": 23202.529296875
-      },
-      {
-        "date": "2025-04-03",
-        "value": 22849.810546875
-      },
-      {
-        "date": "2025-04-07",
-        "value": 19828.30078125
-      },
-      {
-        "date": "2025-04-08",
-        "value": 20127.6796875
-      },
-      {
-        "date": "2025-04-09",
-        "value": 20264.490234375
-      },
-      {
-        "date": "2025-04-10",
-        "value": 20681.779296875
-      },
-      {
-        "date": "2025-04-11",
-        "value": 20914.689453125
-      },
-      {
-        "date": "2025-04-14",
-        "value": 21417.400390625
-      },
-      {
-        "date": "2025-04-15",
-        "value": 21466.26953125
-      },
       {
         "date": "2025-04-16",
         "value": 21056.98046875
@@ -14253,49 +14213,49 @@
       {
         "date": "2026-11-13",
         "value": 23637.599609375
+      },
+      {
+        "date": "2026-11-16",
+        "value": 23753.83984375
+      },
+      {
+        "date": "2026-11-17",
+        "value": 23508.169921875
+      },
+      {
+        "date": "2026-11-18",
+        "value": 23294.75
+      },
+      {
+        "date": "2026-11-19",
+        "value": 22841.619140625
+      },
+      {
+        "date": "2026-11-20",
+        "value": 22410.80078125
+      },
+      {
+        "date": "2026-11-23",
+        "value": 22383.740234375
+      },
+      {
+        "date": "2026-11-24",
+        "value": 22219.650390625
+      },
+      {
+        "date": "2026-11-25",
+        "value": 21966.009765625
+      },
+      {
+        "date": "2026-11-26",
+        "value": 22226.880859375
+      },
+      {
+        "date": "2026-11-27",
+        "value": 22694.76953125
       }
     ],
     "gold_world": [
-      {
-        "date": "2025-04-15",
-        "value": 3218.699951171875
-      },
-      {
-        "date": "2025-04-16",
-        "value": 3326.60009765625
-      },
-      {
-        "date": "2025-04-17",
-        "value": 3308.699951171875
-      },
-      {
-        "date": "2025-04-21",
-        "value": 3406.199951171875
-      },
-      {
-        "date": "2025-04-22",
-        "value": 3400.800048828125
-      },
-      {
-        "date": "2025-04-23",
-        "value": 3276.300048828125
-      },
-      {
-        "date": "2025-04-24",
-        "value": 3332.0
-      },
-      {
-        "date": "2025-04-25",
-        "value": 3282.39990234375
-      },
-      {
-        "date": "2025-04-28",
-        "value": 3332.5
-      },
-      {
-        "date": "2025-04-29",
-        "value": 3318.800048828125
-      },
       {
         "date": "2025-04-30",
         "value": 3305.0
@@ -15854,50 +15814,50 @@
       },
       {
         "date": "2026-11-13",
-        "value": 3893.699951171875
+        "value": 3886.300048828125
+      },
+      {
+        "date": "2026-11-16",
+        "value": 3853.0
+      },
+      {
+        "date": "2026-11-17",
+        "value": 3864.199951171875
+      },
+      {
+        "date": "2026-11-18",
+        "value": 3741.89990234375
+      },
+      {
+        "date": "2026-11-19",
+        "value": 3685.5
+      },
+      {
+        "date": "2026-11-20",
+        "value": 3515.39990234375
+      },
+      {
+        "date": "2026-11-23",
+        "value": 3651.39990234375
+      },
+      {
+        "date": "2026-11-24",
+        "value": 3561.89990234375
+      },
+      {
+        "date": "2026-11-25",
+        "value": 3535.800048828125
+      },
+      {
+        "date": "2026-11-26",
+        "value": 3601.60009765625
+      },
+      {
+        "date": "2026-11-27",
+        "value": 3707.5
       }
     ],
     "brent": [
-      {
-        "date": "2025-04-15",
-        "value": 64.66999816894531
-      },
-      {
-        "date": "2025-04-16",
-        "value": 65.8499984741211
-      },
-      {
-        "date": "2025-04-17",
-        "value": 67.95999908447266
-      },
-      {
-        "date": "2025-04-21",
-        "value": 66.26000213623047
-      },
-      {
-        "date": "2025-04-22",
-        "value": 67.44000244140625
-      },
-      {
-        "date": "2025-04-23",
-        "value": 66.12000274658203
-      },
-      {
-        "date": "2025-04-24",
-        "value": 66.55000305175781
-      },
-      {
-        "date": "2025-04-25",
-        "value": 66.87000274658203
-      },
-      {
-        "date": "2025-04-28",
-        "value": 65.86000061035156
-      },
-      {
-        "date": "2025-04-29",
-        "value": 64.25
-      },
       {
         "date": "2025-04-30",
         "value": 63.119998931884766
@@ -17456,50 +17416,50 @@
       },
       {
         "date": "2026-11-13",
-        "value": 95.91000366210938
+        "value": 95.83999633789062
+      },
+      {
+        "date": "2026-11-16",
+        "value": 92.44000244140625
+      },
+      {
+        "date": "2026-11-17",
+        "value": 93.13999938964844
+      },
+      {
+        "date": "2026-11-18",
+        "value": 91.94999694824219
+      },
+      {
+        "date": "2026-11-19",
+        "value": 91.9800033569336
+      },
+      {
+        "date": "2026-11-20",
+        "value": 92.56999969482422
+      },
+      {
+        "date": "2026-11-23",
+        "value": 89.37000274658203
+      },
+      {
+        "date": "2026-11-24",
+        "value": 91.4000015258789
+      },
+      {
+        "date": "2026-11-25",
+        "value": 94.61000061035156
+      },
+      {
+        "date": "2026-11-26",
+        "value": 89.8499984741211
+      },
+      {
+        "date": "2026-11-27",
+        "value": 92.4800033569336
       }
     ],
     "usdvnd_mkt": [
-      {
-        "date": "2025-05-20",
-        "value": 25950.0
-      },
-      {
-        "date": "2025-05-21",
-        "value": 25950.0
-      },
-      {
-        "date": "2025-05-22",
-        "value": 25973.0
-      },
-      {
-        "date": "2025-05-25",
-        "value": 25946.0
-      },
-      {
-        "date": "2025-05-26",
-        "value": 25897.0
-      },
-      {
-        "date": "2025-05-27",
-        "value": 25903.0
-      },
-      {
-        "date": "2025-05-28",
-        "value": 25950.0
-      },
-      {
-        "date": "2025-05-29",
-        "value": 25996.0
-      },
-      {
-        "date": "2025-06-01",
-        "value": 26019.0
-      },
-      {
-        "date": "2025-06-02",
-        "value": 26022.0
-      },
       {
         "date": "2025-06-03",
         "value": 26038.0
@@ -19059,6 +19019,46 @@
       {
         "date": "2026-11-13",
         "value": 25674.0
+      },
+      {
+        "date": "2026-11-16",
+        "value": 25711.0
+      },
+      {
+        "date": "2026-11-17",
+        "value": 25753.0
+      },
+      {
+        "date": "2026-11-18",
+        "value": 25705.0
+      },
+      {
+        "date": "2026-11-19",
+        "value": 25690.0
+      },
+      {
+        "date": "2026-11-20",
+        "value": 25745.0
+      },
+      {
+        "date": "2026-11-23",
+        "value": 25783.0
+      },
+      {
+        "date": "2026-11-24",
+        "value": 25775.0
+      },
+      {
+        "date": "2026-11-25",
+        "value": 25775.0
+      },
+      {
+        "date": "2026-11-26",
+        "value": 25825.0
+      },
+      {
+        "date": "2026-11-27",
+        "value": 25825.0
       }
     ],
     "usdvnd_vcb": [
@@ -19345,6 +19345,42 @@
       {
         "date": "2026-11-13",
         "value": 25910.0
+      },
+      {
+        "date": "2026-11-16",
+        "value": 25950.0
+      },
+      {
+        "date": "2026-11-17",
+        "value": 25930.0
+      },
+      {
+        "date": "2026-11-18",
+        "value": 25900.0
+      },
+      {
+        "date": "2026-11-19",
+        "value": 25940.0
+      },
+      {
+        "date": "2026-11-20",
+        "value": 25980.0
+      },
+      {
+        "date": "2026-11-23",
+        "value": 25990.0
+      },
+      {
+        "date": "2026-11-25",
+        "value": 26020.0
+      },
+      {
+        "date": "2026-11-26",
+        "value": 26040.0
+      },
+      {
+        "date": "2026-11-27",
+        "value": 26030.0
       }
     ],
     "gold_sjc": [
@@ -19631,6 +19667,42 @@
       {
         "date": "2026-11-13",
         "value": 138000000.0
+      },
+      {
+        "date": "2026-11-16",
+        "value": 137500000.0
+      },
+      {
+        "date": "2026-11-17",
+        "value": 137700000.0
+      },
+      {
+        "date": "2026-11-18",
+        "value": 137200000.0
+      },
+      {
+        "date": "2026-11-19",
+        "value": 136200000.0
+      },
+      {
+        "date": "2026-11-20",
+        "value": 134200000.0
+      },
+      {
+        "date": "2026-11-23",
+        "value": 133500000.0
+      },
+      {
+        "date": "2026-11-25",
+        "value": 134100000.0
+      },
+      {
+        "date": "2026-11-26",
+        "value": 134500000.0
+      },
+      {
+        "date": "2026-11-27",
+        "value": 136000000.0
       }
     ],
     "vn_cpi_yoy": [
