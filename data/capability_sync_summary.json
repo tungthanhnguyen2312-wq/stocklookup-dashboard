@@ -1,5 +1,5 @@
 {
-  "artifact_sha256": "f0c03161408aee133e46968d1bf2b219f45e49fa21eda894b78e8270d9e8d509",
+  "artifact_sha256": "ee008eb7460569adadf654bb69591344f55afd2147b3a437460b5186ce672300",
   "as_of_session": "2026-11-27",
   "authority_boundary": {
     "is_actionable": false,
@@ -14,7 +14,7 @@
       "authority": "SCOPED_RESEARCH",
       "coverage": "24 nhóm ngành · Độ rộng toàn thị trường từ Producer",
       "domain": "Thị trường, Độ rộng & Luân chuyển ngành",
-      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "generated_at": "2026-11-28T16:15:50.173782+00:00",
       "is_producer_derived": true,
       "method": "current_market_sector_leadership_context/v1",
       "note_vi": "Trực tiếp từ Producer current_market_sector_leadership_context; mô tả độ rộng và động lượng theo nhóm ngành đúng phiên.",
@@ -27,7 +27,7 @@
       "authority": "SCOPED_RESEARCH",
       "coverage": "19 trục chế độ vĩ mô (6 trục có trạng thái, 13 trục chưa xác định)",
       "domain": "Vĩ mô & Chế độ thị trường (Macro Regime)",
-      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "generated_at": "2026-11-28T16:15:50.173782+00:00",
       "is_producer_derived": true,
       "method": "macro_market_regime_context",
       "note_vi": "Các trục vĩ mô được đánh giá độc lập từ current_decision_cockpit; trục thiếu nguồn chính thức hiển thị Chưa xác định.",
@@ -92,7 +92,7 @@
       "authority": "SCOPED_RESEARCH",
       "coverage": "327/1683 mã đạt ít nhất 1 chiến lược (7 chiến lược)",
       "domain": "Phân loại chiến lược đa hình",
-      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "generated_at": "2026-11-28T16:15:50.173782+00:00",
       "is_producer_derived": true,
       "method": "polymorphic_current_strategy_classification/v1",
       "note_vi": "Đồng bộ trực tiếp từ Producer polymorphic_current_strategy_classification; phân tách chiến lược ngắn hạn và trung/dài hạn.",
@@ -462,8 +462,8 @@
     ],
     "provenance": {
       "as_of_session": "2026-11-27",
-      "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
-      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "bundle_generated_at": "2026-11-28T16:15:50.173782+00:00",
+      "generated_at": "2026-11-28T16:15:50.173782+00:00",
       "method": "decision_card_v1",
       "reporting_period": "Phiên hoàn tất 2026-11-27",
       "source_artifact_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
@@ -485,7 +485,7 @@
     "reason": null,
     "status": "AVAILABLE"
   },
-  "generated_at": "2026-11-28T15:48:33.760881+00:00",
+  "generated_at": "2026-11-28T16:15:50.173782+00:00",
   "indicator_catalog": [
     {
       "authority_tier": "CURRENT_RESEARCH_PROXY",
@@ -938,8 +938,8 @@
       "overall_state": "INSUFFICIENT_EVIDENCE",
       "provenance": {
         "as_of_session": "2026-11-27",
-        "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
-        "generated_at": "2026-11-28T15:48:33.760881+00:00",
+        "bundle_generated_at": "2026-11-28T16:15:50.173782+00:00",
+        "generated_at": "2026-11-28T16:15:50.173782+00:00",
         "method": "macro_market_regime_decision_context/v1",
         "reporting_period": "Phiên hoàn tất 2026-11-27",
         "source_artifact_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
@@ -988,7 +988,7 @@
   },
   "provenance": {
     "as_of_session": "2026-11-27",
-    "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
+    "bundle_generated_at": "2026-11-28T16:15:50.173782+00:00",
     "generated_at": "2026-11-27T15:00:00+07:00",
     "method": "tactical_confirmation_invalidation_boundaries/v1 + market_wide_current_descriptive_research/v1 + tactical_momentum_context/v1 + current_market_sector_leadership_context/v1 + tactical_setup_tags/v1 + polymorphic_current_strategy_classification/v1 + market_structure_breakout_product_projection/v1",
     "reporting_period": "Phiên hoàn tất 2026-11-27",
@@ -1505,8 +1505,8 @@
     },
     "provenance": {
       "as_of_session": "2026-11-27",
-      "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
-      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "bundle_generated_at": "2026-11-28T16:15:50.173782+00:00",
+      "generated_at": "2026-11-28T16:15:50.173782+00:00",
       "method": "current_market_sector_leadership_context/v1",
       "reporting_period": "Phiên hoàn tất 2026-11-27",
       "source_artifact_identity": "current_market_sector_leadership_context:64cf3c63408facad660ad3b4d77e76a64a6a660ea75d15e5d32b5d683ef6155b",
@@ -1622,8 +1622,8 @@
     "any_strategy_eligible": 327,
     "provenance": {
       "as_of_session": "2026-11-27",
-      "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
-      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "bundle_generated_at": "2026-11-28T16:15:50.173782+00:00",
+      "generated_at": "2026-11-28T16:15:50.173782+00:00",
       "method": "polymorphic_current_strategy_classification/v1",
       "reporting_period": "Phiên hoàn tất 2026-11-27",
       "source_artifact_identity": "polymorphic_current_strategy_classification:38bdb99d7815a5462eb7d69776064a8e46b823760748ee60aced4ca6b3bfc3a6",
@@ -1778,7 +1778,7 @@
     "momentum_status": "AVAILABLE",
     "provenance": {
       "as_of_session": "2026-11-27",
-      "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "bundle_generated_at": "2026-11-28T16:15:50.173782+00:00",
       "generated_at": "2026-11-27T15:00:00+07:00",
       "method": "tactical_momentum_context/v1 + market_structure_breakout_product_projection/v1 + tactical_setup_tags/v1 + tactical_confirmation_invalidation_boundaries/v1",
       "reporting_period": "Phiên hoàn tất 2026-11-27",

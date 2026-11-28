@@ -134,6 +134,7 @@
     ENTITY_TYPE_NOT_SUPPORTED_THIS_MILESTONE: "Loại hình doanh nghiệp chưa được hỗ trợ",
     FEATURE_STORE_RESEARCH_PROXY: "Số liệu tham khảo tính từ dữ liệu nhà cung cấp",
     BLOCKED_BY_EVIDENCE: "Bị chặn do thiếu bằng chứng",
+    PARENT_PROFIT_NOT_QUALIFIED: "Lợi nhuận thuộc cổ đông công ty mẹ chưa đủ điều kiện",
     INDUSTRIAL_FINANCIAL_ANALYSIS: "Phân tích tài chính doanh nghiệp phi tài chính",
     OTHER_FINANCIAL_LIMITED_ANALYSIS: "Phân tích giới hạn cho tổ chức tài chính",
     UNCLASSIFIED_GENERIC_FINANCIAL_ANALYSIS: "Phân tích chung, chưa phân loại",
@@ -333,11 +334,11 @@
     if (vf) {
       if (domain && typeof vf.formatDomainState === "function") {
         const f = vf.formatDomainState(raw, domain);
-        if (f.known && !PLACEHOLDER_LABELS.has(f.label)) return { raw, label: f.label, known: true };
+        if (f.known && f.label !== raw && !PLACEHOLDER_LABELS.has(f.label)) return { raw, label: f.label, known: true };
       }
       if (typeof vf.formatKnownLabel === "function") {
         const label = vf.formatKnownLabel(raw, domain || "rule_condition");
-        if (!PLACEHOLDER_LABELS.has(label)) return { raw, label, known: true };
+        if (label !== raw && !PLACEHOLDER_LABELS.has(label)) return { raw, label, known: true };
       }
     }
     if (/^\d{4}(?:-(?:Q[1-4]|H[12]|\d{2}-\d{2}))?$/.test(raw)) return { raw, label: raw, known: true };

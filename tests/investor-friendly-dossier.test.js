@@ -95,7 +95,16 @@ test("HPG: Q1 figures are dated as Q1, and a conditional invalidation is never s
   assert.doesNotMatch(brief, /Q3/);
   assert.equal(m.conditions.fundamentalInvalidation.fired, false);
   assert.match(html, /data-condition-role="fundamental-invalidation"[^]*?data-fired="future"/);
-  assert.doesNotMatch(layer1(html), /data-watch-state="happened"/);
+  // A "happened" badge may only belong to a row the Producer reports as triggered (e.g. the reference
+  // trigger level); it must never belong to an invalidation or a conditional weakening row.
+  const top = layer1(html);
+  const roles = ["Tín hiệu xác nhận", "Mức giá kích hoạt", "Mốc giá cần xem lại", "Điều kiện vô hiệu kỹ thuật",
+    "Điều kiện về nền tảng", "Dấu hiệu suy yếu có thể xảy ra", "Dấu hiệu suy yếu đang ghi nhận"];
+  for (const hit of top.matchAll(/data-watch-state="happened"/g)) {
+    const before = top.slice(0, hit.index);
+    const role = roles.reduce((best, r) => (before.lastIndexOf(r) > before.lastIndexOf(best) ? r : best), roles[0]);
+    assert.doesNotMatch(role, /vô hiệu|nền tảng|có thể xảy ra/, `happened badge attached to ${role}`);
+  }
 });
 
 test("HPG: price trend and relative strength are explained as two different lenses", () => {

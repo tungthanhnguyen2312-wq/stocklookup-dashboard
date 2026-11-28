@@ -81,6 +81,27 @@ test("narrow market leadership has its own neutral Vietnamese label", () => {
   });
 });
 
+test("unqualified parent profit has a Vietnamese label and unknown codes keep the explicit fallback", () => {
+  assert.deepEqual(wb.codeLabel("PARENT_PROFIT_NOT_QUALIFIED"), {
+    raw: "PARENT_PROFIT_NOT_QUALIFIED", label: "Lợi nhuận thuộc cổ đông công ty mẹ chưa đủ điều kiện", known: true,
+  });
+  const raw = "UNRECOGNIZED_PRODUCER_CONDITION";
+  assert.deepEqual(wb.codeLabel(raw), {
+    raw, label: "Điều kiện dữ liệu chưa có nhãn tiếng Việt", known: false,
+  });
+  // A browser formatter may echo an unknown value; neither formatter path may expose it.
+  const vm = require("node:vm");
+  const sandbox = { window: { VSValueFormat: {
+    formatDomainState: (value) => ({ label: value, known: true }),
+    formatKnownLabel: (value) => value,
+  } } };
+  vm.runInNewContext(read("assets/js/investigation-workbench.js"), sandbox);
+  const result = sandbox.window.VSInvestigationWorkbench.codeLabel(raw, "diagnostic_reason");
+  assert.equal(result.raw, raw);
+  assert.equal(result.known, false);
+  assert.match(result.label, /chưa có nhãn tiếng Việt/);
+});
+
 test("every published ticker: adverse conditions are always in the compact overview, before any collapsed section", () => {
   for (const t of Object.keys(index.cards)) {
     const card = detail(t);
