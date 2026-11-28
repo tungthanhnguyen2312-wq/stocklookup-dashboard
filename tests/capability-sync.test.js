@@ -9,21 +9,118 @@ const cs = require("../assets/js/capability-sync.js");
 const summary = JSON.parse(fs.readFileSync(path.join(root, "data/capability_sync_summary.json"), "utf8"));
 const index = JSON.parse(fs.readFileSync(path.join(root, "data/technical_structure_index.json"), "utf8"));
 
-test("capability-sync: real 2026-11-27 summary and index load and verify session coherence", () => {
+test("capability-sync: session coherence fails closed when BUILD_INFO or session is missing", () => {
   assert.equal(summary.contract_version, "dashboard_capability_sync_summary/v1");
   assert.equal(index.contract_version, "dashboard_technical_structure_index/v1");
   assert.equal(cs.isSessionCoherent(summary, { market_session: summary.as_of_session }), true);
   assert.equal(cs.isSessionCoherent(summary, { market_session: "2026-01-01" }), false);
+  assert.equal(cs.isSessionCoherent(summary, null), false);
+  assert.equal(cs.isSessionCoherent(summary, undefined), false);
+  assert.equal(cs.isSessionCoherent(summary, {}), false);
+  assert.equal(cs.isSessionCoherent(summary, { market_session: "" }), false);
+  assert.equal(cs.isSessionCoherent({ as_of_session: "" }, { market_session: summary.as_of_session }), false);
 });
 
-test("capability-sync: missing values format as em-dash, never zero", () => {
+test("capability-sync: global search checks technical-index session coherence and mismatch list is complete", () => {
+  const validBuild = { market_session: summary.as_of_session };
+  assert.equal(cs.canMountGlobalSearch(summary, index, validBuild), true);
+  assert.equal(cs.canMountGlobalSearch(summary, index, null), false);
+  assert.equal(cs.canMountGlobalSearch(summary, { ...index, as_of_session: "2026-11-06" }, validBuild), false);
+  assert.equal(cs.canMountGlobalSearch({ ...summary, as_of_session: "2026-11-06" }, index, validBuild), false);
+  assert.equal(cs.canMountGlobalSearch(summary, null, validBuild), false);
+
+  for (const requiredId of [
+    "cs-technical-pulse",
+    "cs-sector-rotation",
+    "cs-strategy-cards",
+    "cs-dashboard-macro-regime",
+    "cs-capability-matrix",
+    "cs-macro-regime",
+    "cs-technical-workbench",
+    "cs-selected-technical-dossier",
+  ]) {
+    assert.ok(cs.MISMATCH_CONTAINER_IDS.includes(requiredId), `MISMATCH_CONTAINER_IDS must include ${requiredId}`);
+  }
+});
+
+test("capability-sync: missing values format as em-dash or Chưa có dữ liệu, never zero", () => {
   assert.equal(cs.fmtNum(null, 2), "—");
   assert.equal(cs.fmtNum(undefined, 2), "—");
   assert.equal(cs.fmtPct(null, 2), "—");
   assert.equal(cs.fmtSharePct(undefined), "—");
+  assert.equal(cs.fmtCount(null), "Chưa có dữ liệu");
+  assert.equal(cs.fmtCount(undefined), "Chưa có dữ liệu");
+  assert.equal(cs.fmtCount(0), "0");
+  assert.equal(cs.fmtPairCount(null, 100), "Chưa có dữ liệu");
+
+  const unavailableSummary = {
+    as_of_session: "2026-11-27",
+    generated_at: "2026-11-28T00:00:00+00:00",
+    contract_version: "dashboard_capability_sync_summary/v1",
+    technical_market_pulse: {
+      status: "PARTIAL",
+      momentum_status: "UNAVAILABLE",
+      structure_status: "UNAVAILABLE",
+      setups_status: "UNAVAILABLE",
+      eligible_count: null,
+      total_universe: null,
+      ma_breadth: null,
+      rsi_zones_status: "UNAVAILABLE",
+      rsi_zones: null,
+      bos_state: null,
+      macd_state: null,
+      setup_tag_counts: null,
+      boundary_readiness: {
+        status: "UNAVAILABLE",
+        reason: "FILE_NOT_FOUND",
+        confirmation_ready: null,
+        confirmation_conditional: null,
+        invalidation_ready: null,
+        invalidation_conditional: null,
+      },
+      provenance: {
+        as_of_session: null,
+        source_artifact_identity: null,
+        generated_at: "2026-11-28T00:00:00+00:00",
+        method: "tactical_momentum_context",
+        usability: "UNAVAILABLE",
+      },
+    },
+    sector_leadership: { status: "UNAVAILABLE", group_count: null, groups: [] },
+    strategy_summary: { status: "UNAVAILABLE", any_strategy_eligible: null, total_universe: null, strategies: [] },
+    market_breadth_and_regime: { macro_regime: { status: "UNAVAILABLE", axes: [] } },
+  };
+
+  const pulseHtml = cs.renderTechnicalPulseHtml(unavailableSummary);
+  assert.ok(pulseHtml.includes("Chưa có dữ liệu"));
+  assert.ok(!pulseHtml.includes("0/0"));
+  assert.ok(!pulseHtml.includes("Tích cực (50–70)"));
+  assert.ok(!pulseHtml.includes("Trung tính / Yếu (30–50)"));
+
+  const sectorHtml = cs.renderSectorRotationHtml(unavailableSummary, "all");
+  assert.ok(sectorHtml.includes("Chưa có dữ liệu"));
+
+  const stratHtml = cs.renderStrategyCardsHtml(unavailableSummary);
+  assert.ok(stratHtml.includes("Chưa có dữ liệu"));
+  assert.ok(!stratHtml.includes("0 mã"));
+
+  const macroHtml = cs.renderMacroRegimeHtml(unavailableSummary);
+  assert.ok(macroHtml.includes("Chưa có dữ liệu"));
 });
 
-test("capability-sync: filterTechnicalTickers filters by strategy, setup, RSI, MA, BOS", () => {
+test("capability-sync: filterTechnicalTickers uses Producer rsi_zone verbatim (no BULLISH/WEAK split)", () => {
+  const sample = {
+    AAA: { rsi14: 30.0, rsi_zone: "OVERSOLD" },
+    BBB: { rsi14: 55.0, rsi_zone: "NEUTRAL" },
+    CCC: { rsi14: 70.0, rsi_zone: "OVERBOUGHT" },
+    DDD: { rsi14: 45.0 },
+  };
+  assert.deepEqual(cs.filterTechnicalTickers(sample, { rsi: "OVERSOLD" }).map((r) => r.ticker), ["AAA"]);
+  assert.deepEqual(cs.filterTechnicalTickers(sample, { rsi: "NEUTRAL" }).map((r) => r.ticker), ["BBB"]);
+  assert.deepEqual(cs.filterTechnicalTickers(sample, { rsi: "OVERBOUGHT" }).map((r) => r.ticker), ["CCC"]);
+  assert.deepEqual(cs.filterTechnicalTickers(sample, { rsi: "BULLISH" }), []);
+  assert.deepEqual(cs.filterTechnicalTickers(sample, { rsi: "WEAK" }), []);
+
   const all = cs.filterTechnicalTickers(index.tickers, {});
   assert.ok(all.length > 500, "should index > 500 tickers");
 
@@ -34,8 +131,15 @@ test("capability-sync: filterTechnicalTickers filters by strategy, setup, RSI, M
   }
 
   const oversold = cs.filterTechnicalTickers(index.tickers, { rsi: "OVERSOLD" });
+  assert.ok(oversold.length > 0);
   for (const row of oversold) {
-    assert.ok(row.rsi14 < 30);
+    assert.equal(row.rsi_zone, "OVERSOLD");
+  }
+
+  const neutral = cs.filterTechnicalTickers(index.tickers, { rsi: "NEUTRAL" });
+  assert.ok(neutral.length > 0);
+  for (const row of neutral) {
+    assert.equal(row.rsi_zone, "NEUTRAL");
   }
 
   const aboveMa200 = cs.filterTechnicalTickers(index.tickers, { ma: "ABOVE_MA200" });
@@ -44,19 +148,45 @@ test("capability-sync: filterTechnicalTickers filters by strategy, setup, RSI, M
   }
 });
 
-test("capability-sync: HTML renderers produce Vietnamese output without undefined/NaN", () => {
+test("capability-sync: dashboard.html does not hardcode 24 nhóm ngành and heading uses group_count", () => {
+  const dashHtml = fs.readFileSync(path.join(root, "dashboard.html"), "utf8");
+  assert.ok(!dashHtml.includes("24 nhóm ngành"), "dashboard.html must not hardcode '24 nhóm ngành'");
+  assert.equal(
+    cs.sectorHeadingText({ sector_leadership: { status: "AVAILABLE", group_count: 19 } }),
+    "Luân chuyển & Dẫn dắt 19 nhóm ngành"
+  );
+  assert.equal(
+    cs.sectorHeadingText({ sector_leadership: { status: "UNAVAILABLE", group_count: null } }),
+    "Luân chuyển & Dẫn dắt nhóm ngành"
+  );
+});
+
+test("capability-sync: HTML renderers include provenance, Producer RSI zones, and static matrix labels", () => {
   const pulse = cs.renderTechnicalPulseHtml(summary);
   const sectors = cs.renderSectorRotationHtml(summary, "all");
   const strats = cs.renderStrategyCardsHtml(summary);
   const macro = cs.renderMacroRegimeHtml(summary);
   const matrix = cs.renderCapabilityMatrixHtml(summary);
-  const dossier = cs.renderTickerTechnicalDossierHtml("HPG", index.tickers.HPG, summary);
+  const dossier = cs.renderTickerTechnicalDossierHtml("HPG", index.tickers.HPG, summary, index);
 
   for (const html of [pulse, sectors, strats, macro, matrix, dossier]) {
     assert.ok(html.length > 100);
     assert.ok(!html.includes("undefined"), "must not contain literal undefined");
     assert.ok(!html.includes("NaN"), "must not contain literal NaN");
+    assert.ok(html.includes('data-cs-provenance="true"'), "panel must render provenance bar");
+    assert.ok(html.includes("Nguồn Producer:"), "panel must show source artifact identity");
+    assert.ok(html.includes("Thời điểm tạo:"), "panel must show generated_at");
+    assert.ok(html.includes("Phương pháp:"), "panel must show method");
+    assert.ok(html.includes("Mức sử dụng:"), "panel must show usability");
   }
+
+  assert.ok(pulse.includes("Quá mua (≥70)"));
+  assert.ok(pulse.includes("Trung tính (30–70)"));
+  assert.ok(pulse.includes("Quá bán (≤30)"));
+  assert.ok(!pulse.includes("Tích cực (50–70)"));
+  assert.ok(!pulse.includes("Trung tính / Yếu (30–50)"));
+
+  assert.ok(matrix.includes("Mô tả tĩnh (không phải số liệu Producer)"));
   assert.ok(dossier.includes("HPG"));
   assert.ok(pulse.includes("MA20"));
   assert.ok(sectors.includes("Nhóm ngành"));

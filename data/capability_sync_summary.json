@@ -1,5 +1,5 @@
 {
-  "artifact_sha256": "bbbd98881a81fd925c1c03eab077d66d4d520ffd5375f9f3eea9c7df1ca511ec",
+  "artifact_sha256": "f0c03161408aee133e46968d1bf2b219f45e49fa21eda894b78e8270d9e8d509",
   "as_of_session": "2026-11-27",
   "authority_boundary": {
     "is_actionable": false,
@@ -12,215 +12,480 @@
   "capability_coverage_matrix": [
     {
       "authority": "SCOPED_RESEARCH",
-      "coverage": "24 nhóm ngành · VN-Index & độ rộng toàn thị trường",
+      "coverage": "24 nhóm ngành · Độ rộng toàn thị trường từ Producer",
       "domain": "Thị trường, Độ rộng & Luân chuyển ngành",
-      "note_vi": "VN-Index đọc từ DNSE (không phải HOSE điều hành chỉ số); VN30/HNX-Index/UPCoM-Index chưa có chuỗi chỉ số riêng.",
+      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "is_producer_derived": true,
+      "method": "current_market_sector_leadership_context/v1",
+      "note_vi": "Trực tiếp từ Producer current_market_sector_leadership_context; mô tả độ rộng và động lượng theo nhóm ngành đúng phiên.",
       "session": "2026-11-27",
+      "source_artifact_identity": "current_market_sector_leadership_context:64cf3c63408facad660ad3b4d77e76a64a6a660ea75d15e5d32b5d683ef6155b",
+      "source_artifact_key": "sector",
       "status": "ACTIVE_CURRENT"
     },
     {
       "authority": "SCOPED_RESEARCH",
-      "coverage": "17 chỉ báo vĩ mô + phân trục chế độ vĩ mô toàn cầu/nội địa",
+      "coverage": "19 trục chế độ vĩ mô (6 trục có trạng thái, 13 trục chưa xác định)",
       "domain": "Vĩ mô & Chế độ thị trường (Macro Regime)",
-      "note_vi": "Các trục nội địa (SBV/lãi suất điều hành/tín dụng) hiển thị trung thực là Chưa xác định khi thiếu nguồn chính thức.",
+      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "is_producer_derived": true,
+      "method": "macro_market_regime_context",
+      "note_vi": "Các trục vĩ mô được đánh giá độc lập từ current_decision_cockpit; trục thiếu nguồn chính thức hiển thị Chưa xác định.",
       "session": "2026-11-27",
+      "source_artifact_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
+      "source_artifact_key": "cockpit",
       "status": "ACTIVE_CURRENT"
     },
     {
       "authority": "NON_VOTING",
       "coverage": "899/1683 mã đủ lịch sử",
       "domain": "Chỉ báo kỹ thuật (MA20/50/100/200, RSI14, MACD, Động lượng, Biến động)",
-      "note_vi": "Đồng bộ trực tiếp từ Tactical Momentum Context của Engine. ADX, OBV, CMF, Wyckoff, VSA chưa được Engine tính độc lập.",
+      "generated_at": "2026-11-27T15:00:00+07:00",
+      "is_producer_derived": true,
+      "method": "tactical_momentum_context/v1",
+      "note_vi": "Đồng bộ trực tiếp từ Producer tactical_momentum_context; giữ nguyên phân vùng RSI (OVERBOUGHT/NEUTRAL/OVERSOLD) của Producer.",
       "session": "2026-11-27",
+      "source_artifact_identity": "tactical_momentum_context:bf041ee23ea44faa27f5695e2a153f02af4c4c44e62555a979240c74ec6d030a",
+      "source_artifact_key": "momentum",
       "status": "ACTIVE_CURRENT"
     },
     {
       "authority": "NON_VOTING",
-      "coverage": "899 mã đủ điều kiện cấu trúc",
+      "coverage": "899/1683 mã đủ điều kiện cấu trúc",
       "domain": "Cấu trúc thị trường (BOS/CHoCH, Đỉnh-Đáy, Nền giá & Breakout V3)",
-      "note_vi": "Suy luận tất định từ giá đóng cửa (BOS, CHoCH, Pivot, Nền giá V3); không phải bằng chứng dòng tiền tổ chức.",
+      "generated_at": "2026-11-27T15:00:00+07:00",
+      "is_producer_derived": true,
+      "method": "market_structure_breakout_product_projection/v1",
+      "note_vi": "Suy luận tất định từ giá đóng cửa theo Producer market_structure_breakout_v3_projection; không phải bằng chứng dòng tiền tổ chức.",
       "session": "2026-11-27",
+      "source_artifact_identity": "market_structure_breakout_product_projection/v1:aecd99d47e63a715b64e027b2d342be7d3c072d01721c8276fa9c1fb568db15b",
+      "source_artifact_key": "structure",
       "status": "ACTIVE_CURRENT"
-    },
-    {
-      "authority": "SCOPED_RESEARCH",
-      "coverage": "Xác nhận sẵn sàng: 0 · Vô hiệu sẵn sàng: 0",
-      "domain": "Chiến thuật, Ngưỡng xác nhận & Vô hiệu",
-      "note_vi": "Ngưỡng kỹ thuật phục vụ kiểm chứng giả thuyết, không phải lệnh giao dịch hay điểm cắt lỗ tự động.",
-      "session": "2026-11-27",
-      "status": "ACTIVE_CURRENT"
-    },
-    {
-      "authority": "SCOPED_RESEARCH",
-      "coverage": "327 mã đạt ít nhất 1 chiến lược / 1683 mã",
-      "domain": "Phân loại chiến lược đa hình (7 chiến lược)",
-      "note_vi": "Phân tách rõ chiến lược ngắn hạn (Tích lũy, Breakout, Đảo chiều sớm) và dài hạn (Cơ bản, Giá trị).",
-      "session": "2026-11-27",
-      "status": "ACTIVE_CURRENT"
-    },
-    {
-      "authority": "SCOPED_RESEARCH",
-      "coverage": "Chi tiết trên 1.683 hồ sơ cổ phiếu (theo mức phủ BCTC từng mã)",
-      "domain": "Phân tích cơ bản (Financial V2, Biên lợi nhuận, ROE/ROA, Đòn bẩy, Dòng tiền)",
-      "note_vi": "Giữ nguyên phân biệt kỳ FY/Quý/TTM và ngữ cảnh ngân hàng/chứng khoán. ROIC chưa phát hành; BCTC chính thức đang mở rộng dần.",
-      "session": "2026-11-27",
-      "status": "RESEARCH_PROXY"
-    },
-    {
-      "authority": "SCOPED_RESEARCH",
-      "coverage": "Hiển thị trong Hồ sơ cổ phiếu & Bảng phân tích theo từng phương pháp đủ điều kiện",
-      "domain": "Định giá tương đối (P/E, P/B, P/S, EV/EBITDA, EV/Sales, Vốn hóa)",
-      "note_vi": "Không tự suy diễn giá mục tiêu; các mã thiếu mẫu số lợi nhuận/số cổ phiếu được đánh dấu bị chặn minh bạch.",
-      "session": "2026-11-27",
-      "status": "RESEARCH_PROXY"
-    },
-    {
-      "authority": "BLOCKED",
-      "coverage": "0 mã đủ điều kiện phát hành",
-      "domain": "Định giá nội tại (DCF/FCFF/DDM/Reverse Valuation)",
-      "note_vi": "Bị chặn ở tầng Engine do chưa có bộ giả định FCFF/WACC/tăng trưởng dài hạn được phê duyệt; không chế giá mục tiêu.",
-      "session": "2026-11-27",
-      "status": "BLOCKED_UPSTREAM"
-    },
-    {
-      "authority": "SCOPED_RESEARCH",
-      "coverage": "Sự kiện HOSE/HNX & bối cảnh cổ đông trong Hồ sơ cổ phiếu",
-      "domain": "Sự kiện doanh nghiệp, Cổ tức, Pha loãng & Tác động hệ số điều chỉnh (CA)",
-      "note_vi": "Chuỗi hệ số điều chỉnh giá lịch sử (CA factor chain) và PIT backtest đang bị chặn theo hợp đồng thẩm quyền.",
-      "session": "2026-11-27",
-      "status": "PARTIAL"
     },
     {
       "authority": "NON_VOTING",
-      "coverage": "Dòng ngoại theo dõi 11 mã trọng tâm · Mẫu hình nến 2026-11-06",
-      "domain": "Mẫu hình nến (Candlestick) & Dòng tiền ngoại",
-      "note_vi": "Dữ liệu mẫu hình nến/SMC cũ (2026-11-06), giữ nhãn cảnh báo cũ. Giao dịch khối ngoại toàn sàn hiện chưa có nguồn chính thức đầy đủ.",
-      "session": "2026-11-06",
-      "status": "STALE"
+      "coverage": "899/1683 mã có nhãn (14 loại nhãn)",
+      "domain": "Nhãn mẫu hình chiến thuật (Setup Tags)",
+      "generated_at": "2026-11-27T15:00:00+07:00",
+      "is_producer_derived": true,
+      "method": "tactical_setup_tags/v1",
+      "note_vi": "Đồng bộ trực tiếp từ Producer tactical_setup_tags; các nhãn kỹ thuật mang tính mô tả điều kiện đồng thời.",
+      "session": "2026-11-27",
+      "source_artifact_identity": "tactical_setup_tags:05606cc70c12270a2c5d5a51f1573019f911f07ac8e582b51c1fa10063a3aaae",
+      "source_artifact_key": "setups",
+      "status": "ACTIVE_CURRENT"
     },
     {
-      "authority": "BLOCKED",
-      "coverage": "Không phát hành",
-      "domain": "Chỉ báo tâm lý Fear & Greed & Thanh khoản thực thi lệnh",
-      "note_vi": "Fear & Greed chưa triển khai trong Engine; thanh khoản thực thi/quy mô vị thế bị chặn cho tới khi có chính sách vốn và dữ liệu đủ chuẩn.",
+      "authority": "SCOPED_RESEARCH",
+      "coverage": "Xác nhận sẵn sàng: 438 (có điều kiện: 309) · Vô hiệu sẵn sàng: 528 (có điều kiện: 234)",
+      "domain": "Chiến thuật, Ngưỡng xác nhận & Vô hiệu",
+      "generated_at": "2026-11-27T15:00:00+07:00",
+      "is_producer_derived": true,
+      "method": "tactical_confirmation_invalidation_boundaries/v1",
+      "note_vi": "Đồng bộ trực tiếp từ Producer tactical_confirmation_invalidation_boundaries; phục vụ kiểm chứng giả thuyết, không phải lệnh giao dịch.",
       "session": "2026-11-27",
-      "status": "NOT_IMPLEMENTED"
+      "source_artifact_identity": "tactical_confirmation_invalidation_boundaries:97c8c7ce7a7980447267ebf60d7dc430dae63141930bc9820723c4cd28a04427",
+      "source_artifact_key": "bounds",
+      "status": "ACTIVE_CURRENT"
+    },
+    {
+      "authority": "SCOPED_RESEARCH",
+      "coverage": "327/1683 mã đạt ít nhất 1 chiến lược (7 chiến lược)",
+      "domain": "Phân loại chiến lược đa hình",
+      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "is_producer_derived": true,
+      "method": "polymorphic_current_strategy_classification/v1",
+      "note_vi": "Đồng bộ trực tiếp từ Producer polymorphic_current_strategy_classification; phân tách chiến lược ngắn hạn và trung/dài hạn.",
+      "session": "2026-11-27",
+      "source_artifact_identity": "polymorphic_current_strategy_classification:38bdb99d7815a5462eb7d69776064a8e46b823760748ee60aced4ca6b3bfc3a6",
+      "source_artifact_key": "strategy",
+      "status": "ACTIVE_CURRENT"
+    },
+    {
+      "authority": "STATIC_DESCRIPTION",
+      "coverage": "Mô tả tĩnh (không phải số liệu Producer)",
+      "domain": "Phân tích cơ bản (BCTC, Biên lợi nhuận, ROE/ROA, Đòn bẩy, Dòng tiền)",
+      "generated_at": null,
+      "is_producer_derived": false,
+      "method": null,
+      "note_vi": "Xem trực tiếp trên Hồ sơ cổ phiếu theo từng kỳ BCTC đủ điều kiện; bảng đồng bộ này không tự tổng hợp số liệu BCTC.",
+      "session": null,
+      "source_artifact_identity": null,
+      "source_artifact_key": null,
+      "status": "STATIC_DESCRIPTION"
+    },
+    {
+      "authority": "STATIC_DESCRIPTION",
+      "coverage": "Mô tả tĩnh (không phải số liệu Producer)",
+      "domain": "Định giá tương đối (P/E, P/B, P/S, EV/EBITDA, EV/Sales, Vốn hóa)",
+      "generated_at": null,
+      "is_producer_derived": false,
+      "method": null,
+      "note_vi": "Xem trên Hồ sơ cổ phiếu và Bảng phân tích theo từng phương pháp đủ điều kiện; không tự suy diễn giá mục tiêu.",
+      "session": null,
+      "source_artifact_identity": null,
+      "source_artifact_key": null,
+      "status": "STATIC_DESCRIPTION"
+    },
+    {
+      "authority": "STATIC_DESCRIPTION",
+      "coverage": "Mô tả tĩnh (không phải số liệu Producer)",
+      "domain": "Định giá nội tại (DCF/FCFF/DDM/Reverse Valuation)",
+      "generated_at": null,
+      "is_producer_derived": false,
+      "method": null,
+      "note_vi": "Chưa phát hành ở tầng Producer do chưa có bộ giả định chiết khấu và tăng trưởng dài hạn được phê duyệt.",
+      "session": null,
+      "source_artifact_identity": null,
+      "source_artifact_key": null,
+      "status": "STATIC_DESCRIPTION"
+    },
+    {
+      "authority": "STATIC_DESCRIPTION",
+      "coverage": "Mô tả tĩnh (không phải số liệu Producer)",
+      "domain": "Sự kiện doanh nghiệp, Cổ tức, Pha loãng & Hệ số điều chỉnh (CA)",
+      "generated_at": null,
+      "is_producer_derived": false,
+      "method": null,
+      "note_vi": "Bối cảnh sự kiện và vốn cổ đông hiển thị trong Hồ sơ cổ phiếu; chuỗi hệ số điều chỉnh lịch sử và PIT chưa được cấp thẩm quyền.",
+      "session": null,
+      "source_artifact_identity": null,
+      "source_artifact_key": null,
+      "status": "STATIC_DESCRIPTION"
+    },
+    {
+      "authority": "STATIC_DESCRIPTION",
+      "coverage": "Mô tả tĩnh (không phải số liệu Producer)",
+      "domain": "Mẫu hình nến (Candlestick) & Dòng tiền ngoại",
+      "generated_at": null,
+      "is_producer_derived": false,
+      "method": null,
+      "note_vi": "Tài nguyên bổ trợ nằm ngoài gói đồng bộ này; trạng thái độ mới được kiểm tra riêng tại từng màn hình tiêu thụ.",
+      "session": null,
+      "source_artifact_identity": null,
+      "source_artifact_key": null,
+      "status": "STATIC_DESCRIPTION"
+    },
+    {
+      "authority": "STATIC_DESCRIPTION",
+      "coverage": "Mô tả tĩnh (không phải số liệu Producer)",
+      "domain": "Chỉ báo tâm lý Fear & Greed & Thanh khoản thực thi lệnh",
+      "generated_at": null,
+      "is_producer_derived": false,
+      "method": null,
+      "note_vi": "Không nằm trong phạm vi phát hành của Producer; quy mô vị thế và thực thi lệnh bị chặn theo ranh giới thẩm quyền.",
+      "session": null,
+      "source_artifact_identity": null,
+      "source_artifact_key": null,
+      "status": "STATIC_DESCRIPTION"
     }
   ],
   "contract_version": "dashboard_capability_sync_summary/v1",
-  "focus_decision_cards": [
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "EVF"
+  "focus_decision_cards": {
+    "card_count": 11,
+    "cards": [
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+        "catalyst_state": "NO_QUALIFIED_CORPORATE_EVENT",
+        "confirmation_state": "CONFIRMED",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "TECHNICAL_MARKET_RESEARCH",
+        "evidence_coherence_state": "PARTIALLY_ALIGNED",
+        "fundamental_composite_state": "INSUFFICIENT_EVIDENCE",
+        "invalidation_level": 11.5,
+        "posture_condition_class": "BEARISH_STRUCTURE_ADVERSE",
+        "research_action_policy_version": "v2",
+        "structure_state": "BREAKDOWN",
+        "tactical_phase": "BREAKDOWN",
+        "ticker": "EVF",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": 11.5,
+        "trigger_state": "TRIGGERED",
+        "trigger_type": "CONFIRMED_BOS_TRIGGER",
+        "valuation_status": "UNAVAILABLE",
+        "verdict": "AVOID",
+        "why_now": "EVF: Bearish BOS detected by the structural rule; adverse entry environment."
+      },
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+        "catalyst_state": "NO_QUALIFIED_CORPORATE_EVENT",
+        "confirmation_state": "NEUTRAL",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "PARTIAL_MULTI_FACTOR_RESEARCH",
+        "evidence_coherence_state": "MIXED",
+        "fundamental_composite_state": "FUNDAMENTALS_IMPROVING",
+        "invalidation_level": 45.8,
+        "posture_condition_class": "BEARISH_STRUCTURE_ADVERSE",
+        "research_action_policy_version": "v2",
+        "structure_state": "BREAKDOWN",
+        "tactical_phase": "BREAKDOWN",
+        "ticker": "FPT",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": null,
+        "trigger_state": "BELOW_TRIGGER",
+        "trigger_type": "NO_TRIGGER",
+        "valuation_status": "UNAVAILABLE",
+        "verdict": "AVOID",
+        "why_now": "FPT: Qualified downtrend without a breakout or fired trigger; adverse entry environment."
+      },
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "AVAILABLE",
+        "catalyst_state": "INFORMATIONAL_ONLY",
+        "confirmation_state": "NEUTRAL",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "FULL_CURRENT_RESEARCH",
+        "evidence_coherence_state": "MIXED",
+        "fundamental_composite_state": "FUNDAMENTALS_IMPROVING",
+        "invalidation_level": 21.35,
+        "posture_condition_class": "BEARISH_STRUCTURE_ADVERSE",
+        "research_action_policy_version": "v2",
+        "structure_state": "BREAKDOWN",
+        "tactical_phase": "BREAKDOWN",
+        "ticker": "HPG",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": 20.9,
+        "trigger_state": "TRIGGERED",
+        "trigger_type": "CONFIRMED_BOS_TRIGGER",
+        "valuation_status": "AVAILABLE",
+        "verdict": "AVOID",
+        "why_now": "HPG: Bearish BOS detected by the structural rule; adverse entry environment."
+      },
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+        "catalyst_state": "NO_QUALIFIED_CORPORATE_EVENT",
+        "confirmation_state": "NEUTRAL",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "FULL_CURRENT_RESEARCH",
+        "evidence_coherence_state": "MIXED",
+        "fundamental_composite_state": "FUNDAMENTALS_IMPROVING",
+        "invalidation_level": 10.3,
+        "posture_condition_class": "BEARISH_STRUCTURE_ADVERSE",
+        "research_action_policy_version": "v2",
+        "structure_state": "BREAKDOWN",
+        "tactical_phase": "BREAKDOWN",
+        "ticker": "NVL",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": 10.3,
+        "trigger_state": "TRIGGERED",
+        "trigger_type": "CONFIRMED_BOS_TRIGGER",
+        "valuation_status": "AVAILABLE",
+        "verdict": "AVOID",
+        "why_now": "NVL: Bearish BOS detected by the structural rule; adverse entry environment."
+      },
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+        "catalyst_state": "NO_QUALIFIED_CORPORATE_EVENT",
+        "confirmation_state": "NEUTRAL",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "FULL_CURRENT_RESEARCH",
+        "evidence_coherence_state": "MIXED",
+        "fundamental_composite_state": "FUNDAMENTALS_IMPROVING",
+        "invalidation_level": 16.9,
+        "posture_condition_class": "BEARISH_STRUCTURE_ADVERSE",
+        "research_action_policy_version": "v2",
+        "structure_state": "BREAKDOWN",
+        "tactical_phase": "BREAKDOWN",
+        "ticker": "PAN",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": 16.9,
+        "trigger_state": "TRIGGERED",
+        "trigger_type": "CONFIRMED_BOS_TRIGGER",
+        "valuation_status": "AVAILABLE",
+        "verdict": "AVOID",
+        "why_now": "PAN: Bearish BOS detected by the structural rule; adverse entry environment."
+      },
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+        "catalyst_state": "NO_QUALIFIED_CORPORATE_EVENT",
+        "confirmation_state": "PARTIALLY_CONFIRMED",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "FULL_CURRENT_RESEARCH",
+        "evidence_coherence_state": "MIXED",
+        "fundamental_composite_state": "FUNDAMENTALS_IMPROVING",
+        "invalidation_level": 15.15,
+        "posture_condition_class": "BEARISH_STRUCTURE_ADVERSE",
+        "research_action_policy_version": "v2",
+        "structure_state": "BREAKDOWN",
+        "tactical_phase": "BREAKDOWN",
+        "ticker": "PNJ",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": null,
+        "trigger_state": "BELOW_TRIGGER",
+        "trigger_type": "NO_TRIGGER",
+        "valuation_status": "AVAILABLE",
+        "verdict": "AVOID",
+        "why_now": "PNJ: Qualified downtrend without a breakout or fired trigger; adverse entry environment."
+      },
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+        "catalyst_state": "NO_QUALIFIED_CORPORATE_EVENT",
+        "confirmation_state": "CONFIRMED",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "FULL_CURRENT_RESEARCH",
+        "evidence_coherence_state": "PARTIALLY_ALIGNED",
+        "fundamental_composite_state": "FUNDAMENTALS_MIXED",
+        "invalidation_level": 12.35,
+        "posture_condition_class": "CONSTRUCTIVE_TREND_NO_FRESH_ENTRY",
+        "research_action_policy_version": "v2",
+        "structure_state": "TREND_CONTINUATION",
+        "tactical_phase": "TREND_CONTINUATION",
+        "ticker": "POW",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": null,
+        "trigger_state": "BELOW_TRIGGER",
+        "trigger_type": "NO_TRIGGER",
+        "valuation_status": "AVAILABLE",
+        "verdict": "WAIT_FOR_CONFIRMATION",
+        "why_now": "POW: Constructive established uptrend with no fresh entry trigger; not an entry instruction. Fundamental state MIXED; no owner position is inferred."
+      },
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+        "catalyst_state": "NO_QUALIFIED_CORPORATE_EVENT",
+        "confirmation_state": "CONFIRMED",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "FULL_CURRENT_RESEARCH",
+        "evidence_coherence_state": "CONTRADICTED",
+        "fundamental_composite_state": "FUNDAMENTALS_DETERIORATING",
+        "invalidation_level": 16.3,
+        "posture_condition_class": "DISTRIBUTION_OR_BREAKDOWN_WITH_DETERIORATION",
+        "research_action_policy_version": "v2",
+        "structure_state": "EARLY_REVERSAL",
+        "tactical_phase": "EARLY_REVERSAL",
+        "ticker": "PVD",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": 16.3,
+        "trigger_state": "TRIGGERED",
+        "trigger_type": "PIVOT_BREAKOUT_TRIGGER",
+        "valuation_status": "AVAILABLE",
+        "verdict": "AVOID",
+        "why_now": "PVD: Deteriorating fundamentals aligned with bearish structural pressure; research posture is to avoid new exposure."
+      },
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+        "catalyst_state": "NO_QUALIFIED_CORPORATE_EVENT",
+        "confirmation_state": "CONFIRMED",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "FULL_CURRENT_RESEARCH",
+        "evidence_coherence_state": "MIXED",
+        "fundamental_composite_state": "FUNDAMENTALS_MIXED",
+        "invalidation_level": 49.3,
+        "posture_condition_class": "BEARISH_STRUCTURE_ADVERSE",
+        "research_action_policy_version": "v2",
+        "structure_state": "BREAKDOWN",
+        "tactical_phase": "BREAKDOWN",
+        "ticker": "QNS",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": null,
+        "trigger_state": "BELOW_TRIGGER",
+        "trigger_type": "NO_TRIGGER",
+        "valuation_status": "AVAILABLE",
+        "verdict": "AVOID",
+        "why_now": "QNS: Qualified downtrend without a breakout or fired trigger; adverse entry environment."
+      },
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+        "catalyst_state": "NO_QUALIFIED_CORPORATE_EVENT",
+        "confirmation_state": "NEUTRAL",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "TECHNICAL_MARKET_RESEARCH",
+        "evidence_coherence_state": "PARTIALLY_ALIGNED",
+        "fundamental_composite_state": "INSUFFICIENT_EVIDENCE",
+        "invalidation_level": 20.0,
+        "posture_condition_class": "BEARISH_STRUCTURE_ADVERSE",
+        "research_action_policy_version": "v2",
+        "structure_state": "BREAKDOWN",
+        "tactical_phase": "BREAKDOWN",
+        "ticker": "SSI",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": 19.9,
+        "trigger_state": "TRIGGERED",
+        "trigger_type": "CONFIRMED_BOS_TRIGGER",
+        "valuation_status": "UNAVAILABLE",
+        "verdict": "AVOID",
+        "why_now": "SSI: Bearish BOS detected by the structural rule; adverse entry environment."
+      },
+      {
+        "active_catalyst_count": 0,
+        "active_risk_count": 0,
+        "catalyst_evidence_session": "2026-11-27",
+        "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
+        "catalyst_state": "NO_QUALIFIED_CORPORATE_EVENT",
+        "confirmation_state": "PARTIALLY_CONFIRMED",
+        "contract_version": "decision_card_v1",
+        "evidence_class": "FULL_CURRENT_RESEARCH",
+        "evidence_coherence_state": "PARTIALLY_ALIGNED",
+        "fundamental_composite_state": "FUNDAMENTALS_DETERIORATING",
+        "invalidation_level": 55.4,
+        "posture_condition_class": "BEARISH_STRUCTURE_ADVERSE",
+        "research_action_policy_version": "v2",
+        "structure_state": "BREAKDOWN",
+        "tactical_phase": "BREAKDOWN",
+        "ticker": "VNM",
+        "transition": "POSTURE_UNCHANGED",
+        "trigger_level": null,
+        "trigger_state": "BELOW_TRIGGER",
+        "trigger_type": "NO_TRIGGER",
+        "valuation_status": "AVAILABLE",
+        "verdict": "AVOID",
+        "why_now": "VNM: Qualified downtrend without a breakout or fired trigger; adverse entry environment."
+      }
+    ],
+    "provenance": {
+      "as_of_session": "2026-11-27",
+      "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "method": "decision_card_v1",
+      "reporting_period": "Phiên hoàn tất 2026-11-27",
+      "source_artifact_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
+      "source_artifacts": [
+        {
+          "artifact_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
+          "available": true,
+          "generated_at": null,
+          "key": "cockpit",
+          "method": null,
+          "reason": "OK",
+          "session": "2026-11-27",
+          "source_file": "current_decision_cockpit.json"
+        }
+      ],
+      "source_generated_at": null,
+      "usability": "SCOPED_RESEARCH_NOT_EXECUTION_INSTRUCTION"
     },
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "FPT"
-    },
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "AVAILABLE",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "HPG"
-    },
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "NVL"
-    },
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "PAN"
-    },
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "PNJ"
-    },
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "POW"
-    },
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "PVD"
-    },
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "QNS"
-    },
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "SSI"
-    },
-    {
-      "active_catalyst_count": 0,
-      "active_risk_count": 0,
-      "catalyst_fitness": "NO_QUALIFIED_CORPORATE_EVENT",
-      "posture": null,
-      "stance": null,
-      "summary": null,
-      "tactical_state": null,
-      "ticker": "VNM"
-    }
-  ],
-  "generated_at": "2026-11-28T12:51:41.783773+00:00",
+    "reason": null,
+    "status": "AVAILABLE"
+  },
+  "generated_at": "2026-11-28T15:48:33.760881+00:00",
   "indicator_catalog": [
     {
       "authority_tier": "CURRENT_RESEARCH_PROXY",
@@ -318,7 +583,7 @@
       "key": "rsi14",
       "label_vi": "RSI (14 phiên)",
       "short_vi": "RSI14",
-      "tooltip_vi": "Chỉ số sức mạnh tương đối Wilder 14 phiên (thang 0–100; >70 vùng quá mua, <30 vùng quá bán). Chỉ là phép đo, không phải tín hiệu mua/bán độc lập.",
+      "tooltip_vi": "Chỉ số sức mạnh tương đối Wilder 14 phiên (thang 0–100; ≥70 quá mua OVERBOUGHT, ≤30 quá bán OVERSOLD, giữa là trung tính NEUTRAL theo đúng phân vùng Producer). Chỉ là phép đo, không phải tín hiệu mua/bán độc lập.",
       "unit": "điểm"
     },
     {
@@ -671,6 +936,29 @@
       "domestic_outcome": "UNKNOWN_NO_RETAINED_FIRST_PARTY_METRIC",
       "meaning": "Descriptive context. Axes stay independent. No equity forecast.",
       "overall_state": "INSUFFICIENT_EVIDENCE",
+      "provenance": {
+        "as_of_session": "2026-11-27",
+        "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
+        "generated_at": "2026-11-28T15:48:33.760881+00:00",
+        "method": "macro_market_regime_decision_context/v1",
+        "reporting_period": "Phiên hoàn tất 2026-11-27",
+        "source_artifact_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
+        "source_artifacts": [
+          {
+            "artifact_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
+            "available": true,
+            "generated_at": null,
+            "key": "cockpit",
+            "method": null,
+            "reason": "OK",
+            "session": "2026-11-27",
+            "source_file": "current_decision_cockpit.json"
+          }
+        ],
+        "source_generated_at": null,
+        "usability": "SCOPED_RESEARCH_INDEPENDENT_AXES_NO_EQUITY_FORECAST"
+      },
+      "reason": null,
       "restrictive_axes": [
         "COMMODITY_CONTEXT"
       ],
@@ -697,6 +985,98 @@
       "positive_momentum_ratio": 0.2269,
       "unchanged": 201
     }
+  },
+  "provenance": {
+    "as_of_session": "2026-11-27",
+    "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
+    "generated_at": "2026-11-27T15:00:00+07:00",
+    "method": "tactical_confirmation_invalidation_boundaries/v1 + market_wide_current_descriptive_research/v1 + tactical_momentum_context/v1 + current_market_sector_leadership_context/v1 + tactical_setup_tags/v1 + polymorphic_current_strategy_classification/v1 + market_structure_breakout_product_projection/v1",
+    "reporting_period": "Phiên hoàn tất 2026-11-27",
+    "source_artifact_identity": "tactical_confirmation_invalidation_boundaries:97c8c7ce7a7980447267ebf60d7dc430dae63141930bc9820723c4cd28a04427, dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5, market_wide_current_descriptive_research:f3c4ad2b96c93cc877cc84b37f135406e22fc752b7d9749b104fe9fb10eee7f7, tactical_momentum_context:bf041ee23ea44faa27f5695e2a153f02af4c4c44e62555a979240c74ec6d030a, current_market_sector_leadership_context:64cf3c63408facad660ad3b4d77e76a64a6a660ea75d15e5d32b5d683ef6155b, tactical_setup_tags:05606cc70c12270a2c5d5a51f1573019f911f07ac8e582b51c1fa10063a3aaae, polymorphic_current_strategy_classification:38bdb99d7815a5462eb7d69776064a8e46b823760748ee60aced4ca6b3bfc3a6, market_structure_breakout_product_projection/v1:aecd99d47e63a715b64e027b2d342be7d3c072d01721c8276fa9c1fb568db15b",
+    "source_artifacts": [
+      {
+        "artifact_identity": "tactical_confirmation_invalidation_boundaries:97c8c7ce7a7980447267ebf60d7dc430dae63141930bc9820723c4cd28a04427",
+        "available": true,
+        "generated_at": "2026-11-27T15:00:00+07:00",
+        "key": "bounds",
+        "method": "tactical_confirmation_invalidation_boundaries/v1",
+        "reason": "OK",
+        "session": "2026-11-27",
+        "source_file": "tactical_confirmation_invalidation_boundaries_artifact.json"
+      },
+      {
+        "artifact_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
+        "available": true,
+        "generated_at": null,
+        "key": "cockpit",
+        "method": null,
+        "reason": "OK",
+        "session": "2026-11-27",
+        "source_file": "current_decision_cockpit.json"
+      },
+      {
+        "artifact_identity": "market_wide_current_descriptive_research:f3c4ad2b96c93cc877cc84b37f135406e22fc752b7d9749b104fe9fb10eee7f7",
+        "available": true,
+        "generated_at": null,
+        "key": "descriptive",
+        "method": "market_wide_current_descriptive_research/v1",
+        "reason": "OK",
+        "session": "2026-11-27",
+        "source_file": "market_wide_current_descriptive_research_artifact.json"
+      },
+      {
+        "artifact_identity": "tactical_momentum_context:bf041ee23ea44faa27f5695e2a153f02af4c4c44e62555a979240c74ec6d030a",
+        "available": true,
+        "generated_at": "2026-11-27T15:00:00+07:00",
+        "key": "momentum",
+        "method": "tactical_momentum_context/v1",
+        "reason": "OK",
+        "session": "2026-11-27",
+        "source_file": "tactical_momentum_context_artifact.json"
+      },
+      {
+        "artifact_identity": "current_market_sector_leadership_context:64cf3c63408facad660ad3b4d77e76a64a6a660ea75d15e5d32b5d683ef6155b",
+        "available": true,
+        "generated_at": null,
+        "key": "sector",
+        "method": "current_market_sector_leadership_context/v1",
+        "reason": "OK",
+        "session": "2026-11-27",
+        "source_file": "current_market_sector_leadership_context_artifact.json"
+      },
+      {
+        "artifact_identity": "tactical_setup_tags:05606cc70c12270a2c5d5a51f1573019f911f07ac8e582b51c1fa10063a3aaae",
+        "available": true,
+        "generated_at": "2026-11-27T15:00:00+07:00",
+        "key": "setups",
+        "method": "tactical_setup_tags/v1",
+        "reason": "OK",
+        "session": "2026-11-27",
+        "source_file": "tactical_setup_tags_artifact.json"
+      },
+      {
+        "artifact_identity": "polymorphic_current_strategy_classification:38bdb99d7815a5462eb7d69776064a8e46b823760748ee60aced4ca6b3bfc3a6",
+        "available": true,
+        "generated_at": null,
+        "key": "strategy",
+        "method": "polymorphic_current_strategy_classification/v1",
+        "reason": "OK",
+        "session": "2026-11-27",
+        "source_file": "polymorphic_current_strategy_classification_artifact.json"
+      },
+      {
+        "artifact_identity": "market_structure_breakout_product_projection/v1:aecd99d47e63a715b64e027b2d342be7d3c072d01721c8276fa9c1fb568db15b",
+        "available": true,
+        "generated_at": "2026-11-27T15:00:00+07:00",
+        "key": "structure",
+        "method": "market_structure_breakout_product_projection/v1",
+        "reason": "OK",
+        "session": "2026-11-27",
+        "source_file": "market_structure_breakout_v3_projection_artifact.json"
+      }
+    ],
+    "source_generated_at": "2026-11-27T15:00:00+07:00",
+    "usability": "NON_VOTING_DESCRIPTIVE_RESEARCH"
   },
   "schema_version": "1.0.0",
   "sector_leadership": {
@@ -1123,65 +1503,152 @@
       "positive_momentum_ratio": 0.2269,
       "unchanged": 201
     },
+    "provenance": {
+      "as_of_session": "2026-11-27",
+      "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "method": "current_market_sector_leadership_context/v1",
+      "reporting_period": "Phiên hoàn tất 2026-11-27",
+      "source_artifact_identity": "current_market_sector_leadership_context:64cf3c63408facad660ad3b4d77e76a64a6a660ea75d15e5d32b5d683ef6155b",
+      "source_artifacts": [
+        {
+          "artifact_identity": "current_market_sector_leadership_context:64cf3c63408facad660ad3b4d77e76a64a6a660ea75d15e5d32b5d683ef6155b",
+          "available": true,
+          "generated_at": null,
+          "key": "sector",
+          "method": "current_market_sector_leadership_context/v1",
+          "reason": "OK",
+          "session": "2026-11-27",
+          "source_file": "current_market_sector_leadership_context_artifact.json"
+        }
+      ],
+      "source_generated_at": null,
+      "usability": "SCOPED_RESEARCH_DESCRIPTIVE_SECTOR_BREADTH"
+    },
+    "reason": null,
     "status": "AVAILABLE"
   },
   "source_artifacts": {
     "bounds": {
       "artifact_identity": "tactical_confirmation_invalidation_boundaries:97c8c7ce7a7980447267ebf60d7dc430dae63141930bc9820723c4cd28a04427",
       "available": true,
+      "contract_version": "tactical_confirmation_invalidation_boundaries/v1",
+      "generated_at": "2026-11-27T15:00:00+07:00",
+      "method": "tactical_confirmation_invalidation_boundaries/v1",
       "reason": "OK",
-      "session": "2026-11-27"
+      "reporting_period": null,
+      "session": "2026-11-27",
+      "source_file": "tactical_confirmation_invalidation_boundaries_artifact.json"
     },
     "cockpit": {
       "artifact_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
       "available": true,
+      "contract_version": null,
+      "generated_at": null,
+      "method": null,
       "reason": "OK",
-      "session": "2026-11-27"
+      "reporting_period": null,
+      "session": "2026-11-27",
+      "source_file": "current_decision_cockpit.json"
     },
     "descriptive": {
       "artifact_identity": "market_wide_current_descriptive_research:f3c4ad2b96c93cc877cc84b37f135406e22fc752b7d9749b104fe9fb10eee7f7",
       "available": true,
+      "contract_version": "market_wide_current_descriptive_research/v1",
+      "generated_at": null,
+      "method": "market_wide_current_descriptive_research/v1",
       "reason": "OK",
-      "session": "2026-11-27"
+      "reporting_period": null,
+      "session": "2026-11-27",
+      "source_file": "market_wide_current_descriptive_research_artifact.json"
     },
     "momentum": {
       "artifact_identity": "tactical_momentum_context:bf041ee23ea44faa27f5695e2a153f02af4c4c44e62555a979240c74ec6d030a",
       "available": true,
+      "contract_version": "tactical_momentum_context/v1",
+      "generated_at": "2026-11-27T15:00:00+07:00",
+      "method": "tactical_momentum_context/v1",
       "reason": "OK",
-      "session": "2026-11-27"
+      "reporting_period": null,
+      "session": "2026-11-27",
+      "source_file": "tactical_momentum_context_artifact.json"
     },
     "sector": {
       "artifact_identity": "current_market_sector_leadership_context:64cf3c63408facad660ad3b4d77e76a64a6a660ea75d15e5d32b5d683ef6155b",
       "available": true,
+      "contract_version": "current_market_sector_leadership_context/v1",
+      "generated_at": null,
+      "method": "current_market_sector_leadership_context/v1",
       "reason": "OK",
-      "session": "2026-11-27"
+      "reporting_period": null,
+      "session": "2026-11-27",
+      "source_file": "current_market_sector_leadership_context_artifact.json"
     },
     "setups": {
       "artifact_identity": "tactical_setup_tags:05606cc70c12270a2c5d5a51f1573019f911f07ac8e582b51c1fa10063a3aaae",
       "available": true,
+      "contract_version": "tactical_setup_tags/v1",
+      "generated_at": "2026-11-27T15:00:00+07:00",
+      "method": "tactical_setup_tags/v1",
       "reason": "OK",
-      "session": "2026-11-27"
+      "reporting_period": null,
+      "session": "2026-11-27",
+      "source_file": "tactical_setup_tags_artifact.json"
     },
     "strategy": {
       "artifact_identity": "polymorphic_current_strategy_classification:38bdb99d7815a5462eb7d69776064a8e46b823760748ee60aced4ca6b3bfc3a6",
       "available": true,
+      "contract_version": "polymorphic_current_strategy_classification/v1",
+      "generated_at": null,
+      "method": "polymorphic_current_strategy_classification/v1",
       "reason": "OK",
-      "session": "2026-11-27"
+      "reporting_period": null,
+      "session": "2026-11-27",
+      "source_file": "polymorphic_current_strategy_classification_artifact.json"
     },
     "structure": {
       "artifact_identity": "market_structure_breakout_product_projection/v1:aecd99d47e63a715b64e027b2d342be7d3c072d01721c8276fa9c1fb568db15b",
       "available": true,
+      "contract_version": "market_structure_breakout_product_projection/v1",
+      "generated_at": "2026-11-27T15:00:00+07:00",
+      "method": "market_structure_breakout_product_projection/v1",
       "reason": "OK",
-      "session": "2026-11-27"
+      "reporting_period": null,
+      "session": "2026-11-27",
+      "source_file": "market_structure_breakout_v3_projection_artifact.json"
     }
   },
   "strategy_summary": {
     "any_strategy_eligible": 327,
+    "provenance": {
+      "as_of_session": "2026-11-27",
+      "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "method": "polymorphic_current_strategy_classification/v1",
+      "reporting_period": "Phiên hoàn tất 2026-11-27",
+      "source_artifact_identity": "polymorphic_current_strategy_classification:38bdb99d7815a5462eb7d69776064a8e46b823760748ee60aced4ca6b3bfc3a6",
+      "source_artifacts": [
+        {
+          "artifact_identity": "polymorphic_current_strategy_classification:38bdb99d7815a5462eb7d69776064a8e46b823760748ee60aced4ca6b3bfc3a6",
+          "available": true,
+          "generated_at": null,
+          "key": "strategy",
+          "method": "polymorphic_current_strategy_classification/v1",
+          "reason": "OK",
+          "session": "2026-11-27",
+          "source_file": "polymorphic_current_strategy_classification_artifact.json"
+        }
+      ],
+      "source_generated_at": null,
+      "usability": "SCOPED_RESEARCH_STRATEGY_CLASSIFICATION"
+    },
+    "reason": null,
     "state_counts": {
       "DATA_LIMITED": 1356,
       "MULTI_STRATEGY_ELIGIBLE": 22,
       "SINGLE_STRATEGY_ELIGIBLE": 305
     },
+    "status": "AVAILABLE",
     "strategies": [
       {
         "desc_vi": "Xu hướng tăng được duy trì với động lượng tích cực so với thị trường/ngành.",
@@ -1248,9 +1715,21 @@
     },
     "boundary_readiness": {
       "confirmation_conditional": 309,
-      "confirmation_ready": 0,
+      "confirmation_ready": 438,
+      "confirmation_status_counts": {
+        "CONDITIONAL": 309,
+        "READY": 438,
+        "UNAVAILABLE": 936
+      },
       "invalidation_conditional": 234,
-      "invalidation_ready": 0
+      "invalidation_ready": 528,
+      "invalidation_status_counts": {
+        "CONDITIONAL": 234,
+        "READY": 528,
+        "UNAVAILABLE": 921
+      },
+      "reason": null,
+      "status": "AVAILABLE"
     },
     "breakout_v3": {
       "BELOW_PIVOT": 694,
@@ -1269,18 +1748,22 @@
     "ma_breadth": {
       "ma100": {
         "above": 170,
+        "status": "AVAILABLE",
         "total": 780
       },
       "ma20": {
         "above": 203,
+        "status": "AVAILABLE",
         "total": 899
       },
       "ma200": {
         "above": 97,
+        "status": "AVAILABLE",
         "total": 624
       },
       "ma50": {
         "above": 184,
+        "status": "AVAILABLE",
         "total": 851
       }
     },
@@ -1290,17 +1773,74 @@
       "NEGATIVE": 711,
       "POSITIVE": 176
     },
+    "momentum_reason": null,
+    "momentum_record_count": 1683,
+    "momentum_status": "AVAILABLE",
+    "provenance": {
+      "as_of_session": "2026-11-27",
+      "bundle_generated_at": "2026-11-28T15:48:33.760881+00:00",
+      "generated_at": "2026-11-27T15:00:00+07:00",
+      "method": "tactical_momentum_context/v1 + market_structure_breakout_product_projection/v1 + tactical_setup_tags/v1 + tactical_confirmation_invalidation_boundaries/v1",
+      "reporting_period": "Phiên hoàn tất 2026-11-27",
+      "source_artifact_identity": "tactical_momentum_context:bf041ee23ea44faa27f5695e2a153f02af4c4c44e62555a979240c74ec6d030a, market_structure_breakout_product_projection/v1:aecd99d47e63a715b64e027b2d342be7d3c072d01721c8276fa9c1fb568db15b, tactical_setup_tags:05606cc70c12270a2c5d5a51f1573019f911f07ac8e582b51c1fa10063a3aaae, tactical_confirmation_invalidation_boundaries:97c8c7ce7a7980447267ebf60d7dc430dae63141930bc9820723c4cd28a04427",
+      "source_artifacts": [
+        {
+          "artifact_identity": "tactical_momentum_context:bf041ee23ea44faa27f5695e2a153f02af4c4c44e62555a979240c74ec6d030a",
+          "available": true,
+          "generated_at": "2026-11-27T15:00:00+07:00",
+          "key": "momentum",
+          "method": "tactical_momentum_context/v1",
+          "reason": "OK",
+          "session": "2026-11-27",
+          "source_file": "tactical_momentum_context_artifact.json"
+        },
+        {
+          "artifact_identity": "market_structure_breakout_product_projection/v1:aecd99d47e63a715b64e027b2d342be7d3c072d01721c8276fa9c1fb568db15b",
+          "available": true,
+          "generated_at": "2026-11-27T15:00:00+07:00",
+          "key": "structure",
+          "method": "market_structure_breakout_product_projection/v1",
+          "reason": "OK",
+          "session": "2026-11-27",
+          "source_file": "market_structure_breakout_v3_projection_artifact.json"
+        },
+        {
+          "artifact_identity": "tactical_setup_tags:05606cc70c12270a2c5d5a51f1573019f911f07ac8e582b51c1fa10063a3aaae",
+          "available": true,
+          "generated_at": "2026-11-27T15:00:00+07:00",
+          "key": "setups",
+          "method": "tactical_setup_tags/v1",
+          "reason": "OK",
+          "session": "2026-11-27",
+          "source_file": "tactical_setup_tags_artifact.json"
+        },
+        {
+          "artifact_identity": "tactical_confirmation_invalidation_boundaries:97c8c7ce7a7980447267ebf60d7dc430dae63141930bc9820723c4cd28a04427",
+          "available": true,
+          "generated_at": "2026-11-27T15:00:00+07:00",
+          "key": "bounds",
+          "method": "tactical_confirmation_invalidation_boundaries/v1",
+          "reason": "OK",
+          "session": "2026-11-27",
+          "source_file": "tactical_confirmation_invalidation_boundaries_artifact.json"
+        }
+      ],
+      "source_generated_at": "2026-11-27T15:00:00+07:00",
+      "usability": "NON_VOTING_DESCRIPTIVE_RESEARCH"
+    },
+    "reason": null,
     "rsi_divergence": {
       "BEARISH_DIVERGENCE_CANDIDATE": 25,
       "BOTH_BULLISH_AND_BEARISH_CANDIDATES": 1,
       "BULLISH_DIVERGENCE_CANDIDATE": 81
     },
     "rsi_zones": {
-      "BULLISH": 181,
-      "NEUTRAL_WEAK": 581,
+      "NEUTRAL": 762,
       "OVERBOUGHT": 11,
       "OVERSOLD": 126
     },
+    "rsi_zones_reason": null,
+    "rsi_zones_status": "AVAILABLE",
     "setup_tag_counts": {
       "BREAKOUT_CONFIRMED_BY_RULE": 28,
       "BREAKOUT_FAILURE": 3,
@@ -1317,7 +1857,14 @@
       "SECTOR_WEAKENING": 9,
       "TECHNICAL_DETERIORATION": 656
     },
+    "setups_active_ticker_count": 899,
+    "setups_reason": null,
+    "setups_record_count": 1683,
+    "setups_status": "AVAILABLE",
+    "status": "AVAILABLE",
     "structure_eligible_count": 899,
+    "structure_reason": null,
+    "structure_record_count": 1683,
     "structure_state": {
       "DOWNTREND": 352,
       "EARLY_BEARISH_REVERSAL": 138,
@@ -1326,6 +1873,7 @@
       "RANGE": 143,
       "UPTREND": 122
     },
+    "structure_status": "AVAILABLE",
     "total_universe": 1683
   }
 }
