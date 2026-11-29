@@ -50,6 +50,82 @@
     return null;
   }
 
+  function getValuationCoverage() {
+    if (typeof window !== "undefined" && window.VSValuationCoverage) return window.VSValuationCoverage;
+    if (typeof require === "function") {
+      try { return require("./valuation-coverage.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
+  function getSessionCoherence() {
+    if (typeof window !== "undefined" && window.VSSessionCoherence) return window.VSSessionCoherence;
+    if (typeof require === "function") {
+      try { return require("./session-coherence.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
+  const PUBLIC_STATUS_ONLY_NOTE = "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)";
+
+  function resolvePublicationSurface(explicitOrBuildInfo) {
+    const sc = getSessionCoherence();
+    if (sc && typeof sc.resolvePublicationSurface === "function") {
+      return sc.resolvePublicationSurface(explicitOrBuildInfo);
+    }
+    const pick = (candidate) => {
+      if (typeof candidate === "string") {
+        const upper = candidate.trim().toUpperCase();
+        if (upper === "LOCAL" || upper === "PUBLIC") return upper;
+        return null;
+      }
+      if (candidate && typeof candidate === "object") {
+        const nested = candidate.publicationSurface ?? candidate.publication_surface ?? candidate.surface;
+        const found = pick(nested);
+        if (found) return found;
+        if (candidate.buildInfo && typeof candidate.buildInfo === "object") return pick(candidate.buildInfo);
+      }
+      return null;
+    };
+    const direct = pick(explicitOrBuildInfo);
+    if (direct) return direct;
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    const fromGlobal = scope ? pick(scope.BUILD_INFO || scope.STOCK_LOOKUP_BUILD_INFO) : null;
+    return fromGlobal || "PUBLIC";
+  }
+
+  function isLocalSurface(options) {
+    return resolvePublicationSurface(options) === "LOCAL";
+  }
+
+  const PUBLIC_REDACTED_NUMERIC_KEYS = new Set([
+    "value", "trigger_level", "invalidation_level", "current_price", "price", "close",
+    "change_points", "change_percent", "change_pct", "current_session_volume", "volume",
+    "peer_median", "percentile", "premium_or_discount_to_peer_median",
+    "momentum_percentile_descriptive", "peer_median_momentum_20d", "ratio", "numerator",
+    "denominator", "eps", "bvps", "book_equity", "market_cap", "enterprise_value",
+    "ebitda", "revenue", "net_income", "cash", "debt", "shares", "outstanding_shares",
+    "turnover", "level", "threshold", "score", "reference_price_vnd", "illustrative_multiple",
+  ]);
+
+  function sanitizePayloadForSurface(payload, surface) {
+    if (surface === "LOCAL" || payload === null || payload === undefined || typeof payload !== "object") return payload;
+    if (Array.isArray(payload)) return payload.map((item) => sanitizePayloadForSurface(item, surface));
+    const out = {};
+    Object.keys(payload).forEach((key) => {
+      const val = payload[key];
+      if (PUBLIC_REDACTED_NUMERIC_KEYS.has(key) && typeof val === "number" && Number.isFinite(val)) {
+        out[key] = null;
+        out.value_redacted_for_public = true;
+      } else if (val && typeof val === "object") {
+        out[key] = sanitizePayloadForSurface(val, surface);
+      } else {
+        out[key] = val;
+      }
+    });
+    return out;
+  }
+
   const {
     POSITION_CONDITIONAL_POSTURES,
     CONSTRUCTIVE_POSTURES,
@@ -192,15 +268,20 @@
   const LENS_CONSTRUCTIVE_POSTURES = new Set(["INITIATE_ON_BREAKOUT", "ACCUMULATE_ON_RETEST"]);
   const LENS_TRIGGER_STATE_LABELS = Object.freeze({ TRIGGERED: "Đã kích hoạt", APPROACHING: "Đang tiến gần mức kích hoạt", BELOW_TRIGGER: "Dưới mức kích hoạt" });
   const LENS_CONDITION_LABELS = Object.freeze({ BEARISH_STRUCTURE_ADVERSE: "Cấu trúc giá giảm, bất lợi" });
-  function lensReconciliationHtml(card) {
+  function lensReconciliationHtml(card, options) {
     const c = card || {};
     const posture = c.research_action_posture;
     if (!posture || !TACTICAL_ACTIONABLE_ENTRY_READINESS.has(c.entry_action) || LENS_CONSTRUCTIVE_POSTURES.has(posture)) return "";
+    const local = isLocalSurface(options);
     const trig = c.reference_trigger || (c.tactical || {}).reference_trigger || {};
     const confirm = conditionHeadline(c.confirmation || {}).label;
     const invalid = conditionHeadline(((c.invalidation || {}).technical) || {}).label;
-    const trigText = hasRetainedValue(trig.trigger_level)
-      ? `Mức kích hoạt tham chiếu ${formatDiagnosticNumber(trig.trigger_level)} — ${LENS_TRIGGER_STATE_LABELS[trig.trigger_state] || formatWorkspaceState(trig.trigger_state || trig.status, "confirmation_state")}${trig.trigger_condition_satisfied === true ? "" : " (chưa thỏa điều kiện)"}.`
+    const hasTrig = hasRetainedValue(trig.trigger_level) || trig.value_redacted_for_public === true || trig.trigger_level_redacted_for_public === true;
+    const trigStateText = `${LENS_TRIGGER_STATE_LABELS[trig.trigger_state] || formatWorkspaceState(trig.trigger_state || trig.status, "confirmation_state")}${trig.trigger_condition_satisfied === true ? "" : " (chưa thỏa điều kiện)"}`;
+    const trigText = hasTrig
+      ? (local && hasRetainedValue(trig.trigger_level)
+        ? `Mức kích hoạt tham chiếu ${formatDiagnosticNumber(trig.trigger_level)} — ${trigStateText}.`
+        : `Mức kích hoạt tham chiếu: có dữ liệu nghiên cứu (chỉ hiện trạng thái) — ${trigStateText}. ${PUBLIC_STATUS_ONLY_NOTE}.`)
       : "Chưa có mức kích hoạt tham chiếu.";
     return `<div class="ws-lens-reconciliation cockpit-note mt-2" data-lens-conflict="${escHtml(posture)}|${escHtml(c.entry_action)}">
       <b>Hai lăng kính khác nhau — không phải tín hiệu mua.</b>
@@ -421,10 +502,11 @@
       label: formatWorkspaceState(obj.boundary_type || obj.trigger_type || "", "rule_condition"),
     };
   }
-  function conditionVisibleHtml(obj) {
+  function conditionVisibleHtml(obj, options) {
     if (!obj || typeof obj !== "object" || !Object.keys(obj).length) {
       return '<span class="cockpit-note">Chưa có dữ liệu / không có mục được giữ lại</span>';
     }
+    const surface = resolvePublicationSurface(options);
     const headline = conditionHeadline(obj);
     const operator = obj.comparison_operator ? formatWorkspaceState(obj.comparison_operator, "rule_condition") : "";
     const direction = obj.direction ? formatWorkspaceState(obj.direction, "rule_condition") : "";
@@ -433,7 +515,7 @@
     if (direction && direction !== headline.label && direction !== operator) extra.push(direction);
     return `<div class="cockpit-condition" data-condition="${escHtml(headline.raw)}" title="${escHtml(headline.raw)}"><div>${escHtml(headline.label)}</div>${
       extra.map((line) => `<div class="cockpit-note">${escHtml(line)}</div>`).join("")
-    }</div>${detailsHtml(obj, "Chi tiết kỹ thuật")}`;
+    }</div>${detailsHtml(sanitizePayloadForSurface(obj, surface), "Chi tiết kỹ thuật")}`;
   }
   function marketContextHtml(ctx) {
     if (!ctx || typeof ctx !== "object" || !Object.keys(ctx).length) {
@@ -501,10 +583,11 @@
       : (typeof value === "string" ? pill(value, domain) : escHtml(unavailableLabel(value)));
     return `<div class="cockpit-kpi"><div class="label">${escHtml(label)}</div><div class="value">${inner}</div></div>`;
   }
-  function supportingMethodsHtml(methods) {
+  function supportingMethodsHtml(methods, options) {
     if (!methods || !methods.length) return '<span class="cockpit-note">Chưa có phương pháp định giá tương đối sẵn sàng hỗ trợ nhãn này.</span>';
-    return `<table class="cockpit-table"><thead><tr><th>Phương pháp</th><th>Phân vị</th><th>Số đối sánh</th><th>Phần bù/chiết khấu so với trung vị nhóm</th></tr></thead><tbody>${
-      methods.map((m) => `<tr><td>${escHtml(m.method)}</td><td>${escHtml(m.percentile)}</td><td>${escHtml(m.peer_count)}</td><td>${escHtml(m.premium_or_discount_to_peer_median)}</td></tr>`).join("")
+    const local = isLocalSurface(options);
+    return `${!local ? `<p class="cockpit-note" data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}<table class="cockpit-table"><thead><tr><th>Phương pháp</th><th>Phân vị</th><th>Số đối sánh</th><th>Phần bù/chiết khấu so với trung vị nhóm</th></tr></thead><tbody>${
+      methods.map((m) => `<tr><td>${escHtml(m.method)}</td><td>${local ? escHtml(m.percentile) : '<span class="cockpit-note" data-public-status-only="true">Chỉ hiện trạng thái</span>'}</td><td>${escHtml(m.peer_count)}</td><td>${local ? escHtml(m.premium_or_discount_to_peer_median) : '<span class="cockpit-note" data-public-status-only="true">Chỉ hiện trạng thái</span>'}</td></tr>`).join("")
     }</tbody></table>`;
   }
 
@@ -535,9 +618,14 @@
   function diagnosticReasonHtml(raw) {
     return `<span data-state="${escHtml(raw)}" title="${escHtml(raw)}">${escHtml(diagnosticReasonLabel(raw))}</span>`;
   }
-  function diagnosticValueHtml(method) {
-    if (hasRetainedValue(method && method.value)) {
-      return `<strong class="ws-diagnostic-value" data-retained-value="true">${escHtml(formatDiagnosticNumber(method.value))}</strong>`;
+  function diagnosticValueHtml(method, options) {
+    const local = isLocalSurface(options);
+    const hasVal = hasRetainedValue(method && method.value) || Boolean(method && method.value_redacted_for_public === true);
+    if (hasVal) {
+      if (local && hasRetainedValue(method && method.value)) {
+        return `<strong class="ws-diagnostic-value" data-retained-value="true">${escHtml(formatDiagnosticNumber(method.value))}</strong>`;
+      }
+      return '<span class="cockpit-note ws-diagnostic-value" data-public-status-only="true">Có dữ liệu nghiên cứu (chỉ hiện trạng thái)</span>';
     }
     const state = (method || {}).earnings_state || ((method || {}).status === "PE_NOT_MEANINGFUL" ? "PE_NOT_MEANINGFUL" : "");
     if (state) {
@@ -594,13 +682,14 @@
     const formatted = formatWorkspaceState(value, domain || "data_fitness");
     return `<span data-state="${escHtml(value)}" title="${escHtml(value)}">${escHtml(formatted)}</span>`;
   }
-  function valuationPeerContextHtml(peer) {
+  function valuationPeerContextHtml(peer, options) {
     if (!peer || typeof peer !== "object" || !Object.keys(peer).length) return "";
+    const local = isLocalSurface(options);
     const status = peer.status;
     const details = [];
     if (peer.peer_count != null) details.push(`Số đối sánh: ${formatDiagnosticNumber(peer.peer_count)}`);
-    if (hasRetainedValue(peer.peer_median)) details.push(`Trung vị nhóm: ${formatDiagnosticNumber(peer.peer_median)}`);
-    if (hasRetainedValue(peer.premium_or_discount_to_peer_median)) details.push(`Chênh lệch so với trung vị: ${formatDiagnosticNumber(peer.premium_or_discount_to_peer_median)}`);
+    if (local && hasRetainedValue(peer.peer_median)) details.push(`Trung vị nhóm: ${formatDiagnosticNumber(peer.peer_median)}`);
+    if (local && hasRetainedValue(peer.premium_or_discount_to_peer_median)) details.push(`Chênh lệch so với trung vị: ${formatDiagnosticNumber(peer.premium_or_discount_to_peer_median)}`);
     return `<div class="cockpit-note ws-diagnostic-context">Bối cảnh đối sánh: ${status ? diagnosticReasonHtml(status) : "Chưa có dữ liệu"}${details.length ? `<br>${escHtml(details.join(" · "))}` : ""}</div>`;
   }
   const VALUATION_METHOD_LABELS = Object.freeze({
@@ -623,7 +712,8 @@
     return VALUATION_METHOD_LABELS[methodId] || methodId;
   }
 
-  function valuationMethodHtml(methodId, method) {
+  function valuationMethodHtml(methodId, method, options) {
+    const surface = resolvePublicationSurface(options);
     const detail = method || {};
     const blockers = Array.isArray(detail.blocker_reason_codes) ? detail.blocker_reason_codes : [];
     const context = [];
@@ -636,11 +726,11 @@
     }
     return `<article class="ws-valuation-method" data-method="${escHtml(methodId)}">
       <div class="ws-valuation-method-head"><strong>${escHtml(valuationMethodLabel(methodId))}</strong>${valuationAvailabilityHtml(detail)}</div>
-      <div class="ws-valuation-method-value">${diagnosticValueHtml(detail)}</div>
-      ${valuationPeerContextHtml(detail.peer_relative)}
+      <div class="ws-valuation-method-value">${diagnosticValueHtml(detail, options)}</div>
+      ${valuationPeerContextHtml(detail.peer_relative, options)}
       ${context.length ? `<div class="cockpit-note ws-diagnostic-context">${escHtml(context.join(" · "))}</div>` : ""}
       ${blockers.length ? `<div class="cockpit-note ws-diagnostic-blocker">Thiếu/giới hạn: ${blockers.slice(0, 2).map(diagnosticReasonHtml).join(" · ")}${blockers.length > 2 ? " · …" : ""}</div>` : ""}
-      ${detailsHtml(detail, "Chi tiết kỹ thuật phương pháp")}
+      ${detailsHtml(sanitizePayloadForSurface(detail, surface), "Chi tiết kỹ thuật phương pháp")}
     </article>`;
   }
   function valuationSummaryHtml(valuation) {
@@ -669,13 +759,17 @@
     }
     return '<div class="ws-valuation-summary">Chưa có phương pháp định giá có dữ liệu nghiên cứu.</div>';
   }
-  function valuationDiagnosticsHtml(valuation) {
+  function valuationDiagnosticsHtml(valuation, options) {
+    const local = isLocalSurface(options);
     const val = valuation || {};
     const diagnostics = val.method_diagnostics && typeof val.method_diagnostics === "object" ? val.method_diagnostics : {};
     const methods = Object.entries(diagnostics);
-    return `${valuationSummaryHtml(val)}${methods.length
-      ? `<div class="ws-valuation-methods" aria-label="Chi tiết phương pháp định giá">${methods.map(([id, method]) => valuationMethodHtml(id, method)).join("")}</div>`
-      : (val.supporting_methods && val.supporting_methods.length ? supportingMethodsHtml(val.supporting_methods) : "")}`;
+    const publicNote = !local && methods.length
+      ? `<p class="cockpit-note mt-2 mb-1" data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}.</p>`
+      : "";
+    return `${valuationSummaryHtml(val)}${publicNote}${methods.length
+      ? `<div class="ws-valuation-methods" aria-label="Chi tiết phương pháp định giá">${methods.map(([id, method]) => valuationMethodHtml(id, method, options)).join("")}</div>`
+      : (val.supporting_methods && val.supporting_methods.length ? supportingMethodsHtml(val.supporting_methods, options) : "")}`;
   }
   // Admitted official exact fields (audited annual / reviewed interim) carried verbatim from the
   // Producer with their own use limits. Context only: never a valuation input, TTM or annualized.
@@ -703,7 +797,8 @@
     const body = rows.map((r) => `<tr data-official-metric="${escHtml(r.canonical_metric)}" data-valuation-use="${escHtml(r.valuation_use)}"><td>${escHtml(OFFICIAL_METRIC_VI[r.canonical_metric] || r.canonical_metric)}</td><td>${escHtml(r.reporting_period)}${r.period_type === "interim" ? " (giữa niên độ)" : ""}</td><td class="text-end">${escHtml(officialAmountText(r.normalized_value, r.currency))}</td><td>${escHtml(assurance[r.audit_or_review_status] || r.audit_or_review_status || "—")} · ${escHtml(r.statement_scope === "consolidated" ? "hợp nhất" : (r.statement_scope || "—"))}</td><td><small>${escHtml(OFFICIAL_USE_VI[r.valuation_use] || r.valuation_use || "—")}</small></td></tr>`).join("");
     return `<div class="ws-official-financial-context mt-2" data-official-context-count="${rows.length}"><b>BCTC chính thức đã được chấp nhận</b><div class="cockpit-note">Số liệu nguyên văn từ báo cáo tài chính chính thức, có trích dẫn trang và mã băm tài liệu. Không tính TTM, không quy năm, không thay mẫu số của bội số định giá.</div><div class="tactical-wrap" tabindex="0" aria-label="Bảng số liệu BCTC chính thức"><table class="tactical-table"><thead><tr><th>Chỉ tiêu</th><th>Kỳ</th><th>Giá trị</th><th>Đảm bảo · phạm vi</th><th>Giới hạn sử dụng</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
-  function fundamentalDiagnosticsHtml(fundamental) {
+  function fundamentalDiagnosticsHtml(fundamental, options) {
+    const surface = resolvePublicationSurface(options);
     const data = fundamental || {};
     const warnings = Array.isArray(data.warnings_blockers) ? data.warnings_blockers : [];
     const state = data.state;
@@ -714,7 +809,7 @@
       ${fitness ? `<div class="cockpit-note">Chất lượng dữ liệu: ${pill(fitness, "data_fitness")}</div>` : ""}
       ${data.freshness_status ? `<div class="cockpit-note">Độ mới: ${pill(data.freshness_status, "freshness")}</div>` : ""}
       ${warnings.length ? `<div class="ws-diagnostic-blocker">Thiếu/giới hạn:<ul class="cockpit-list">${warnings.slice(0, 3).map((reason) => `<li>${diagnosticReasonHtml(reason)}</li>`).join("")}</ul></div>` : ""}
-      ${(data.financial_health || data.current_features || data.peer_relative) ? detailsHtml({ financial_health: data.financial_health, current_features: data.current_features, peer_relative: data.peer_relative, warnings_blockers: warnings }, "Chi tiết kỹ thuật nền tảng") : ""}
+      ${(data.financial_health || data.current_features || data.peer_relative) ? detailsHtml(sanitizePayloadForSurface({ financial_health: data.financial_health, current_features: data.current_features, peer_relative: data.peer_relative, warnings_blockers: warnings }, surface), "Chi tiết kỹ thuật nền tảng") : ""}
     </div>`;
   }
   function retainedItemLabel(item) {
@@ -742,16 +837,25 @@
       ${retainedItemsHtml("Phân loại sự kiện", data.event_classifications)}
       ${data.freshness_status ? `<div class="cockpit-note">Độ mới: ${pill(data.freshness_status, "freshness")}</div>` : ""}</div>`;
   }
-  function liquidityDiagnosticsHtml(liquidity) {
+  function liquidityDiagnosticsHtml(liquidity, options) {
+    const local = isLocalSurface(options);
     const data = liquidity || {};
+    const hasVol = hasRetainedValue(data.current_session_volume) || data.value_redacted_for_public === true;
+    const volMarkup = hasVol
+      ? (local && hasRetainedValue(data.current_session_volume)
+        ? `<div class="mt-2"><b>Khối lượng phiên hiện tại</b>: <span data-retained-value="true">${escHtml(formatDiagnosticNumber(data.current_session_volume))}</span></div>`
+        : `<div class="mt-2"><b>Khối lượng phiên hiện tại</b>: <span class="cockpit-note" data-public-status-only="true">Có dữ liệu nghiên cứu (chỉ hiện trạng thái)</span></div><div class="cockpit-note" data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}.</div>`)
+      : "";
     return `<div class="ws-axis-diagnostic"><b>Thanh khoản nghiên cứu</b> ${pill(data.readiness, "liquidity_state")}
-      ${hasRetainedValue(data.current_session_volume) ? `<div class="mt-2"><b>Khối lượng phiên hiện tại</b>: <span data-retained-value="true">${escHtml(formatDiagnosticNumber(data.current_session_volume))}</span></div>` : ""}
+      ${volMarkup}
       ${data.descriptive_research_state ? `<div class="cockpit-note">Bối cảnh phiên: ${diagnosticText(data.descriptive_research_state, "liquidity_state")}</div>` : ""}
       <div class="mt-2"><b>Năng lực thực hiện lệnh chính xác</b> ${pill(data.exact_execution_capacity_status, "liquidity_state")}</div>
       <div class="cockpit-note">Thanh khoản nghiên cứu không xác lập quy mô lệnh thực hiện.</div>
       ${data.authority_boundary ? detailsHtml(data.authority_boundary, "Chi tiết thẩm quyền thanh khoản") : ""}</div>`;
   }
-  function sectorDiagnosticHtml(market) {
+  function sectorDiagnosticHtml(market, options) {
+    const surface = resolvePublicationSurface(options);
+    const local = surface === "LOCAL";
     const data = market || {};
     const diagnostic = data.sector_diagnostic || {};
     const context = data.sector_relative_context || {};
@@ -764,28 +868,36 @@
       if (!metric || typeof metric !== "object") return;
       const parts = [];
       if (metric.status) parts.push(diagnosticReasonHtml(metric.status));
-      if (hasRetainedValue(metric.momentum_percentile_descriptive)) parts.push(`Phân vị: ${formatDiagnosticNumber(metric.momentum_percentile_descriptive)}`);
-      if (hasRetainedValue(metric.peer_median_momentum_20d)) parts.push(`Trung vị: ${formatDiagnosticNumber(metric.peer_median_momentum_20d)}`);
+      if (local && hasRetainedValue(metric.momentum_percentile_descriptive)) parts.push(`Phân vị: ${formatDiagnosticNumber(metric.momentum_percentile_descriptive)}`);
+      if (local && hasRetainedValue(metric.peer_median_momentum_20d)) parts.push(`Trung vị: ${formatDiagnosticNumber(metric.peer_median_momentum_20d)}`);
       if (parts.length) rows.push(`<div class="cockpit-note">${escHtml(label)}: ${parts.join(" · ")}</div>`);
     });
-    return `${marketContextHtml(context)}${rows.join("")}${Object.keys(diagnostic).length ? detailsHtml(diagnostic, "Chi tiết kỹ thuật thị trường/ngành") : ""}`;
+    return `${marketContextHtml(context)}${rows.join("")}${Object.keys(diagnostic).length ? detailsHtml(sanitizePayloadForSurface(diagnostic, surface), "Chi tiết kỹ thuật thị trường/ngành") : ""}`;
   }
   function booleanDiagnosticHtml(value, yes, no, key) {
     const raw = value === true ? "true" : "false";
     return `<span data-state="${raw}" data-diagnostic="${escHtml(key)}" title="${raw}">${escHtml(value ? yes : no)}</span>`;
   }
-  function referenceTriggerHtml(referenceTrigger) {
+  function referenceTriggerHtml(referenceTrigger, options) {
+    const surface = resolvePublicationSurface(options);
+    const local = surface === "LOCAL";
     const trigger = referenceTrigger || {};
-    if (!trigger.trigger_level_exists || !hasRetainedValue(trigger.trigger_level)) {
+    const hasLevel = (hasRetainedValue(trigger.trigger_level) || trigger.value_redacted_for_public === true || trigger.trigger_level_redacted_for_public === true)
+      && (trigger.trigger_level_exists !== false);
+    if (!hasLevel) {
       return '<div class="cockpit-note">Chưa có mức kích hoạt tham chiếu được giữ lại.</div>';
     }
+    const levelMarkup = local && hasRetainedValue(trigger.trigger_level)
+      ? `<strong data-retained-value="true">${escHtml(formatDiagnosticNumber(trigger.trigger_level))}</strong>`
+      : '<span class="cockpit-note" data-public-status-only="true">Có mức tham chiếu (chỉ hiện trạng thái)</span>';
     return `<div class="ws-reference-trigger" data-trigger-state="${escHtml(trigger.trigger_state || trigger.status || "")}">
-      <div><b>Mức kích hoạt tham chiếu</b>: <strong data-retained-value="true">${escHtml(formatDiagnosticNumber(trigger.trigger_level))}</strong></div>
+      <div><b>Mức kích hoạt tham chiếu</b>: ${levelMarkup}</div>
+      ${!local ? `<div class="cockpit-note" data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}.</div>` : ""}
       <div class="cockpit-note">Điều kiện kích hoạt: ${booleanDiagnosticHtml(trigger.trigger_condition_attached, "Đã gắn", "Chưa gắn", "trigger_condition_attached")}</div>
       <div class="cockpit-note">Trạng thái: ${booleanDiagnosticHtml(trigger.trigger_condition_satisfied, "Đã kích hoạt", "Chưa kích hoạt", "trigger_condition_satisfied")}</div>
       <div class="cockpit-note">Quyền mở vị thế: ${booleanDiagnosticHtml(trigger.entry_authority, "Đã được xác lập", "Chưa được xác lập", "entry_authority")}</div>
       <div class="cockpit-note">Mức tham chiếu không tự xác lập quyền mở vị thế.</div>
-      ${detailsHtml(trigger, "Chi tiết kỹ thuật mức kích hoạt")}
+      ${detailsHtml(sanitizePayloadForSurface(trigger, surface), "Chi tiết kỹ thuật mức kích hoạt")}
     </div>`;
   }
 
@@ -893,9 +1005,11 @@
   const q3SuccessorFor = (...args) => q3Research ? q3Research.q3SuccessorFor(...args) : null;
   const q3SuccessorHtml = (...args) => q3Research ? q3Research.q3SuccessorHtml(...args) : "";
 
-  function bookBasisNoteHtml(val) {
+  function bookBasisNoteHtml(val, options) {
+    const local = isLocalSurface(options);
     const d = (((val || {}).method_diagnostics) || {})["P/B_CURRENT_RESEARCH"] || {};
-    if (!hasRetainedValue(d.value)) return "";
+    const hasPb = hasRetainedValue(d.value) || d.value_redacted_for_public === true;
+    if (!hasPb) return "";
     const nci = String(d.equity_definition || "").includes("INCLUDES_NCI");
     const basis = nci
       ? "tổng vốn chủ sở hữu hợp nhất (gồm lợi ích cổ đông không kiểm soát nếu có)"
@@ -908,41 +1022,63 @@
       commonLine = ` P/B vốn cổ đông phổ thông (${escHtml(comparison.label || "COMMON_SHAREHOLDER_RESEARCH")}): chưa lập được (${escHtml((common.reason_codes || []).join(", ") || "thiếu vốn chủ cổ đông mẹ")}).`;
     } else if (common.status === "AVAILABLE") {
       const periodNote = comparison.periods_comparable ? "" : ", khác kỳ với P/B nghiên cứu đang hiển thị";
-      commonLine = ` P/B vốn cổ đông phổ thông ${escHtml(formatDiagnosticNumber(common.value))}×, kỳ ${escHtml(common.period || "chưa xác định")}${escHtml(periodNote)}.`;
+      commonLine = local && hasRetainedValue(common.value)
+        ? ` P/B vốn cổ đông phổ thông ${escHtml(formatDiagnosticNumber(common.value))}×, kỳ ${escHtml(common.period || "chưa xác định")}${escHtml(periodNote)}.`
+        : ` P/B vốn cổ đông phổ thông: có dữ liệu nghiên cứu (chỉ hiện trạng thái), kỳ ${escHtml(common.period || "chưa xác định")}${escHtml(periodNote)}.`;
     }
+    const pbHeading = local && hasRetainedValue(d.value)
+      ? `Cơ sở P/B nghiên cứu ${escHtml(formatDiagnosticNumber(d.value))}×:`
+      : "Cơ sở P/B nghiên cứu (chỉ hiện trạng thái):";
+    const publicNote = !local ? ` <span data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}.</span>` : "";
     return `<div class="ws-book-basis cockpit-note mt-1" data-equity-definition="${escHtml(d.equity_definition || "UNKNOWN")}" data-book-period="${escHtml(d.book_period || "UNKNOWN")}">
-      <b>Cơ sở P/B nghiên cứu ${escHtml(formatDiagnosticNumber(d.value))}×:</b> ${escHtml(basis)}, kỳ sổ sách ${escHtml(d.book_period || "chưa xác định")}${escHtml(lag)}; số cổ phiếu là proxy nghiên cứu.
-      Đây không phải P/B trên vốn cổ đông công ty mẹ và không so trực tiếp với P/B tính từ BCTC kỳ mới hơn. P/B thấp không tự chứng minh cổ phiếu rẻ (cần xét lợi nhuận bất thường, dòng tiền, tồn kho).${commonLine}
+      <b>${pbHeading}</b> ${escHtml(basis)}, kỳ sổ sách ${escHtml(d.book_period || "chưa xác định")}${escHtml(lag)}; số cổ phiếu là tham khảo nghiên cứu.
+      Đây không phải P/B trên vốn cổ đông công ty mẹ và không so trực tiếp với P/B tính từ BCTC kỳ mới hơn. P/B thấp không tự chứng minh cổ phiếu rẻ (cần xét lợi nhuận bất thường, dòng tiền, tồn kho).${commonLine}${publicNote}
     </div>`;
   }
-  function valuationEvidenceSummaryHtml(val) {
+  function valuationEvidenceSummaryHtml(val, options) {
+    const local = isLocalSurface(options);
     const methods = (val && val.supporting_methods) || [];
-    const method = methods.find((item) => item && hasRetainedValue(item.value));
+    const method = methods.find((item) => item && (hasRetainedValue(item.value) || item.value_redacted_for_public === true));
     const summary = (val && val.valuation_summary) || {};
     const count = Number(summary.available_method_count || (val && val.usable_relative_method_count)) || 0;
-    const value = method ? `${method.method}: ${formatDiagnosticNumber(method.value)}×` : (count ? `${count} phương pháp có dữ liệu` : "Chưa có chỉ số được giữ lại");
-    return `<div class="ws-evidence-summary-item"><div>${helpLabelHtml("Định giá")}${evidenceQualityHtml(evidenceQuality({ valuation: val }, "valuation"))}</div><strong>${escHtml(value)}</strong><p>${escHtml(formatWorkspaceState((val || {}).relative_research_state, "valuation_state"))}</p></div>`;
+    let value;
+    if (local && method && hasRetainedValue(method.value)) {
+      value = `${method.method}: ${formatDiagnosticNumber(method.value)}×`;
+    } else if (count) {
+      value = local ? `${count} phương pháp có dữ liệu` : `${count} phương pháp có dữ liệu (chỉ hiện trạng thái)`;
+    } else if (method) {
+      value = `${method.method}: có dữ liệu nghiên cứu (chỉ hiện trạng thái)`;
+    } else {
+      value = "Chưa có chỉ số được giữ lại";
+    }
+    const publicNote = !local && (count > 0 || Boolean(method))
+      ? `<p class="cockpit-note mb-0" data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}.</p>`
+      : "";
+    return `<div class="ws-evidence-summary-item"><div>${helpLabelHtml("Định giá")}${evidenceQualityHtml(evidenceQuality({ valuation: val }, "valuation"))}</div><strong>${escHtml(value)}</strong><p>${escHtml(formatWorkspaceState((val || {}).relative_research_state, "valuation_state"))}</p>${publicNote}</div>`;
   }
-  function evidenceSummaryHtml(card) {
+  function evidenceSummaryHtml(card, options) {
     const fundamental = (card && card.fundamental) || {};
     const technical = evidenceQuality(card, "tactical");
     const foundation = evidenceQuality(card, "fundamental");
     return `<section class="ws-evidence-summary" aria-label="Tóm tắt bằng chứng">
       <div class="ws-evidence-summary-item"><div>${helpLabelHtml("Nền tảng")}${evidenceQualityHtml(foundation)}</div><strong>${escHtml(formatWorkspaceState(fundamental.state, "fundamental_state"))}</strong><p>${escHtml(formatWorkspaceState(fundamental.trajectory, "fundamental_trajectory"))}</p></div>
-      ${valuationEvidenceSummaryHtml((card || {}).valuation || {})}
+      ${valuationEvidenceSummaryHtml((card || {}).valuation || {}, options)}
       <div class="ws-evidence-summary-item"><div>${helpLabelHtml("Mức độ tin cậy của bằng chứng")}${evidenceQualityHtml(technical)}</div><strong>${escHtml(formatWorkspaceState((card || {}).entry_state, "tactical_state"))}</strong><p>${escHtml(technical.why)}</p></div>
       ${signalVelocitySummaryHtml(card)}
       ${flowPriceSummaryHtml(card)}
     </section>`;
   }
-  function technicalSnapshotHtml(card) {
+  function technicalSnapshotHtml(card, options) {
+    const local = isLocalSurface(options);
     const tactical = (card || {}).tactical || {};
     const liquidity = (card || {}).liquidity || {};
     const rows = [];
     if (tactical.primary_entry_state || card.entry_state) rows.push(["Pha kỹ thuật", formatWorkspaceState(tactical.primary_entry_state || card.entry_state, "tactical_state")]);
     if (card.entry_action) rows.push(["Mức sẵn sàng kỹ thuật", formatWorkspaceState(card.entry_action, "entry_action")]);
     if (Array.isArray(card.setup_tags) && card.setup_tags.length) rows.push(["Dấu hiệu", card.setup_tags.slice(0, 2).map((item) => formatWorkspaceState(item, "setup_tag")).join(" · ")]);
-    if (hasRetainedValue(liquidity.current_session_volume)) rows.push(["Khối lượng phiên", formatDiagnosticNumber(liquidity.current_session_volume)]);
+    if (hasRetainedValue(liquidity.current_session_volume) || liquidity.value_redacted_for_public === true) {
+      rows.push(["Khối lượng phiên", local && hasRetainedValue(liquidity.current_session_volume) ? formatDiagnosticNumber(liquidity.current_session_volume) : "Có dữ liệu nghiên cứu (chỉ hiện trạng thái)"]);
+    }
     return rows.length ? `<div class="ws-technical-snapshot">${rows.map(([label, value]) => `<div><span>${helpLabelHtml(label)}</span><strong>${escHtml(value)}</strong></div>`).join("")}</div>` : '<p class="cockpit-note">Chưa có chỉ báo kỹ thuật hiện hành được giữ lại.</p>';
   }
   function selectedSignalEvidenceHtml(snapshot, ticker, session, registry, candleApi) {
@@ -1064,17 +1200,24 @@
     return published[metricId] || null;
   }
 
-  function metricSlotHtml(displayMetrics, catalog, metricId, sourceRecord) {
+  function metricSlotHtml(displayMetrics, catalog, metricId, sourceRecord, options) {
     const record = (displayMetrics || {})[metricId];
     if (!record) return "";
+    const local = isLocalSurface(options);
+    const isEnumMetric = Boolean(METRIC_VALUE_DOMAIN[metricId]);
     const label = ((catalog || {})[metricId] || {}).label || metricId;
     const sourceClassified = sourceRecord ? financialStatusLabel(sourceRecord) : { label: "", kind: "published" };
     const displayClassified = financialStatusLabel(record);
     const guard = sourceClassified.kind !== "published" ? sourceClassified : displayClassified;
     const isAvailable = record.display_state === "AVAILABLE" && guard.kind === "published";
+    const isRedacted = Boolean(record.value_redacted_for_public === true || (sourceRecord && sourceRecord.value_redacted_for_public === true));
     let valueHtml;
     if (isAvailable) {
-      valueHtml = metricValueHtml(metricId, record.value);
+      if (!isEnumMetric && (!local || isRedacted || !hasRetainedValue(record.value))) {
+        valueHtml = '<span class="cockpit-note" data-public-status-only="true">Có dữ liệu nghiên cứu (chỉ hiện trạng thái)</span>';
+      } else {
+        valueHtml = metricValueHtml(metricId, record.value);
+      }
       if (record.basis === "RESEARCH_PROXY") valueHtml += ' <span class="cockpit-note" data-metric-basis="RESEARCH_PROXY">(tham khảo nghiên cứu)</span>';
     } else if (guard.label) {
       const reason = sourceRecord && Array.isArray(sourceRecord.blocker_reason_codes) && sourceRecord.blocker_reason_codes[0]
@@ -1083,7 +1226,12 @@
       const retainedSource = sourceRecord && hasRetainedValue(sourceRecord.value) ? sourceRecord.value : null;
       const retainedDisplay = guard.kind === "proxy" && hasRetainedValue(record.value) ? record.value : null;
       const retained = retainedSource !== null ? retainedSource : retainedDisplay;
-      const retainedHtml = retained !== null ? ` · ${metricValueHtml(metricId, retained)}` : "";
+      let retainedHtml = "";
+      if (retained !== null || isRedacted) {
+        retainedHtml = local && retained !== null
+          ? ` · ${metricValueHtml(metricId, retained)}`
+          : ' <span class="cockpit-note" data-public-status-only="true">· Chỉ hiện trạng thái</span>';
+      }
       valueHtml = `<span class="cockpit-note">${escHtml(`${guard.label}${reason}`)}</span>${retainedHtml}`;
     } else {
       valueHtml = `<span class="cockpit-note">${escHtml(formatWorkspaceState(record.display_state, "metric_display_state"))}</span>`;
@@ -1102,8 +1250,12 @@
     const displayMetrics = (card || {}).display_metrics;
     const catalog = (options || {}).displayMetricCatalog;
     if (!displayMetrics || !catalog) return "";
-    const rows = metricIds.map((id) => metricSlotHtml(displayMetrics, catalog, id, sourceRecordForMetric(card, id, displayMetrics[id]))).join("");
-    return `<div class="ws-metric-group"><h6>${escHtml(groupLabel)}</h6><div class="ws-metric-grid">${rows}</div></div>`;
+    const local = isLocalSurface(options);
+    const rows = metricIds.map((id) => metricSlotHtml(displayMetrics, catalog, id, sourceRecordForMetric(card, id, displayMetrics[id]), options)).join("");
+    const publicNote = !local && rows.includes('data-public-status-only="true"')
+      ? `<p class="cockpit-note mt-1 mb-0" data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}.</p>`
+      : "";
+    return `<div class="ws-metric-group"><h6>${escHtml(groupLabel)}</h6><div class="ws-metric-grid">${rows}</div>${publicNote}</div>`;
   }
 
   function returnBalanceKind(featureId, feature) {
@@ -1133,9 +1285,10 @@
     return "";
   }
 
-  function returnBalanceMetricsHtml(fundamental) {
+  function returnBalanceMetricsHtml(fundamental, options) {
     const features = fundamental && fundamental.current_features;
     if (!features || typeof features !== "object" || Array.isArray(features)) return "";
+    const local = isLocalSurface(options);
     const preferred = [
       "roa_eop_proxy", "roe_eop_proxy", "same_provider_roa", "same_provider_roe",
       "same_provider_roa_eop_proxy", "same_provider_roe_eop_proxy",
@@ -1160,8 +1313,11 @@
         ? diagnosticReasonLabel(feature.blocker_reason_codes[0])
         : "";
       const metricId = kind.name === "ROE" ? "roe" : "roa";
-      const valueHtml = hasRetainedValue(feature.value)
-        ? `<strong class="ws-diagnostic-value" data-retained-value="true">${metricValueHtml(metricId, feature.value)}</strong>`
+      const hasVal = hasRetainedValue(feature.value) || feature.value_redacted_for_public === true;
+      const valueHtml = hasVal
+        ? (local && hasRetainedValue(feature.value)
+          ? `<strong class="ws-diagnostic-value" data-retained-value="true">${metricValueHtml(metricId, feature.value)}</strong>`
+          : '<span class="cockpit-note ws-diagnostic-value" data-public-status-only="true">Có dữ liệu nghiên cứu (chỉ hiện trạng thái)</span>')
         : `<span class="cockpit-note ws-diagnostic-value">Chưa có số liệu được công bố</span>`;
       return `<article class="ws-valuation-method ws-return-metric" data-metric-id="${escHtml(id)}" data-balance="${escHtml(kind.balance)}" data-return-name="${escHtml(kind.name)}">
         <div class="ws-valuation-method-head"><strong>${escHtml(kind.name)}</strong>${diagnosticPill(feature.status || classified.kind, statusLabel, classified.tone || "neutral")}</div>
@@ -1170,11 +1326,17 @@
         ${reason ? `<div class="cockpit-note ws-diagnostic-blocker">${escHtml(reason)}</div>` : ""}
       </article>`;
     }).join("");
-    return rows ? `<div class="ws-valuation-methods" aria-label="ROA và ROE theo phương pháp đã công bố">${rows}</div>` : "";
+    const publicNote = !local && rows.includes('data-public-status-only="true"')
+      ? `<p class="cockpit-note mt-1 mb-0" data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}.</p>`
+      : "";
+    return rows ? `<div class="ws-valuation-methods" aria-label="ROA và ROE theo phương pháp đã công bố">${rows}</div>${publicNote}` : "";
   }
 
   function decisionCardHtml(card, options) {
     const opts = options || {};
+    const surface = resolvePublicationSurface(opts);
+    const local = surface === "LOCAL";
+    const surfOpts = Object.assign({}, opts, { publicationSurface: surface });
     const ticker = String((opts.ticker || (card && card.ticker) || "")).trim().toUpperCase();
     if (!card) {
       return `<div class="cockpit-note" data-drawer-unavailable="true">Không có thẻ Cơ hội cho ${escHtml(ticker) || "UNKNOWN"}. Không chọn mã thay thế.</div>`;
@@ -1189,6 +1351,8 @@
     const referenceTrigger = card.reference_trigger || (card.tactical || {}).reference_trigger || (why.tactical_evidence || {}).reference_trigger || {};
     const sourceArtifacts = opts.sourceArtifacts || {};
     const price = retainedPrice(card);
+    const hasPrice = hasRetainedValue(price) || card.value_redacted_for_public === true || card.price_available === true;
+    const hasTrigger = hasRetainedValue(referenceTrigger.trigger_level) || referenceTrigger.value_redacted_for_public === true || referenceTrigger.trigger_level_redacted_for_public === true;
     const invalidation = ((card.invalidation || {}).technical || {});
     const technicalQuality = evidenceQuality(card, "tactical");
     const foundationQuality = evidenceQuality(card, "fundamental");
@@ -1196,20 +1360,36 @@
     // visible) detail is organized around exactly 5 investor-facing sections -- never around
     // backend engine/module names -- with every deeper diagnostic collapsed into ONE "Chi tiết
     // phân tích" disclosure below them (merging what used to be two separate <details>).
+    const priceFactHtml = hasPrice
+      ? (local && hasRetainedValue(price)
+        ? `<span>Giá hiện tại <b>${escHtml(formatDiagnosticNumber(price))}</b></span>`
+        : '<span>Giá hiện tại <b data-public-status-only="true">Có dữ liệu (chỉ hiện trạng thái)</b></span>')
+      : "";
+    const triggerFactHtml = hasTrigger
+      ? (local && hasRetainedValue(referenceTrigger.trigger_level)
+        ? `<span>Kích hoạt tham chiếu <b>${escHtml(formatDiagnosticNumber(referenceTrigger.trigger_level))}</b></span>`
+        : '<span>Kích hoạt tham chiếu <b data-public-status-only="true">Có mức tham chiếu (chỉ hiện trạng thái)</b></span>')
+      : "";
+    const scenarioTriggerValue = hasTrigger
+      ? (local && hasRetainedValue(referenceTrigger.trigger_level)
+        ? formatDiagnosticNumber(referenceTrigger.trigger_level)
+        : "Có mức tham chiếu (chỉ hiện trạng thái)")
+      : "Chưa có dữ liệu";
     return `
-          <section class="ws-drawer-overview" aria-label="Tóm tắt quyết định" data-decision-ticker="${escHtml(ticker)}">
+          <section class="ws-drawer-overview" aria-label="Tóm tắt quyết định" data-decision-ticker="${escHtml(ticker)}" data-publication-surface="${escHtml(surface)}">
             <div class="ws-drawer-overview-head"><div><div class="section-eyebrow">Tóm tắt nghiên cứu</div><h4>${escHtml(ticker)} <span>${sectorDisplayHtml(card.sector)}</span></h4></div>${actionPostureHtml(card)}</div>
             <div class="ws-drawer-keyline">${evidenceCurrencyHtml(card.evidence_currency)} · ${opportunityPriorityHtml(card)}</div>
             <div class="ws-drawer-keyline">${pill(card.entry_state, "tactical_state")} · ${pill(card.research_stance_readiness, "research_readiness")} · ${pill(card.entry_action, "entry_action")} · ${researchScreenHtml(card)}</div>
-            ${lensReconciliationHtml(card)}
-            <div class="ws-drawer-facts">${hasRetainedValue(price) ? `<span>Giá hiện tại <b>${escHtml(formatDiagnosticNumber(price))}</b></span>` : ""}${hasRetainedValue(referenceTrigger.trigger_level) ? `<span>Kích hoạt tham chiếu <b>${escHtml(formatDiagnosticNumber(referenceTrigger.trigger_level))}</b></span>` : ""}${invalidation.boundary_type ? `<span>Vô hiệu <b>${escHtml(conditionHeadline(invalidation).label)}</b></span>` : ""}</div>
+            ${lensReconciliationHtml(card, surfOpts)}
+            <div class="ws-drawer-facts">${priceFactHtml}${triggerFactHtml}${invalidation.boundary_type ? `<span>Vô hiệu <b>${escHtml(conditionHeadline(invalidation).label)}</b></span>` : ""}</div>
+            ${!local && (hasPrice || hasTrigger) ? `<p class="cockpit-note mb-1" data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}
             <p>${escHtml(`Quyết định hành động: ${actionPostureLabel(card)} (${evidenceCurrencyLabel(card.evidence_currency)}).`)}</p>
             <ul>${compactReasons(card, 3).map((reason) => `<li>${escHtml(reason)}</li>`).join("")}</ul>
           </section>
 
           <section class="ws-section" aria-labelledby="ws-section-price-${escHtml(ticker)}">
             <h5 id="ws-section-price-${escHtml(ticker)}" class="ws-section-title">Giá &amp; xu hướng</h5>
-            ${technicalSnapshotHtml(card)}
+            ${technicalSnapshotHtml(card, surfOpts)}
             <div class="ws-evidence-summary-item"><div>${helpLabelHtml("Mức độ tin cậy của bằng chứng")}${evidenceQualityHtml(technicalQuality)}</div><strong>${escHtml(formatWorkspaceState(card.entry_state, "tactical_state"))}</strong><p>${escHtml(technicalQuality.why)}</p></div>
             <div class="ws-selected-signal" data-selected-signal-for="${escHtml(ticker)}"><p class="cockpit-note">Đang kiểm tra mẫu hình nến và cấu trúc dòng tiền (SMC)…</p></div>
           </section>
@@ -1222,25 +1402,25 @@
           <section class="ws-section" aria-labelledby="ws-section-flow-${escHtml(ticker)}">
             <h5 id="ws-section-flow-${escHtml(ticker)}" class="ws-section-title">Dòng tiền</h5>
             ${flowPriceSummaryHtml(card)}
-            ${investorMetricsGridHtml(card, opts, ["foreign_flow_state", "flow_price_relationship", "flow_persistence_5session"], "Chi tiết")}
+            ${investorMetricsGridHtml(card, surfOpts, ["foreign_flow_state", "flow_price_relationship", "flow_persistence_5session"], "Chi tiết")}
           </section>
 
           <section class="ws-section" aria-labelledby="ws-section-fundamentals-${escHtml(ticker)}">
             <h5 id="ws-section-fundamentals-${escHtml(ticker)}" class="ws-section-title">Cơ bản &amp; định giá</h5>
             <div class="ws-evidence-summary-item"><div>${helpLabelHtml("Nền tảng")}${evidenceQualityHtml(foundationQuality)}</div><strong>${escHtml(formatWorkspaceState(fundamental.state, "fundamental_state"))}</strong><p>${escHtml(formatWorkspaceState(fundamental.trajectory, "fundamental_trajectory"))}</p></div>
             ${financialPeriodHtml(card)}
-            ${valuationEvidenceSummaryHtml(val)}
-            ${bookBasisNoteHtml(val)}
-            ${q3SuccessorHtml(q3SuccessorFor(opts, ticker))}
-            ${investorMetricsGridHtml(card, opts, ["gross_margin", "net_margin", "revenue_growth_yoy", "net_income_growth_yoy", "operating_cash_flow_sign", "roe", "roa", "debt_to_equity", "ebitda"], "Cơ bản")}
-            ${returnBalanceMetricsHtml(fundamental)}
-            ${investorMetricsGridHtml(card, opts, ["pe_ttm", "pb", "ps_ttm", "ev_sales", "ev_ebitda"], "Định giá")}
+            ${valuationEvidenceSummaryHtml(val, surfOpts)}
+            ${bookBasisNoteHtml(val, surfOpts)}
+            ${q3SuccessorHtml(q3SuccessorFor(opts, ticker), surfOpts)}
+            ${investorMetricsGridHtml(card, surfOpts, ["gross_margin", "net_margin", "revenue_growth_yoy", "net_income_growth_yoy", "operating_cash_flow_sign", "roe", "roa", "debt_to_equity", "ebitda"], "Cơ bản")}
+            ${returnBalanceMetricsHtml(fundamental, surfOpts)}
+            ${investorMetricsGridHtml(card, surfOpts, ["pe_ttm", "pb", "ps_ttm", "ev_sales", "ev_ebitda"], "Định giá")}
           </section>
 
           <section class="ws-section" aria-labelledby="ws-section-scenario-${escHtml(ticker)}">
             <h5 id="ws-section-scenario-${escHtml(ticker)}" class="ws-section-title">Kịch bản &amp; mốc quan trọng</h5>
             <div class="cockpit-grid mb-2">
-              ${kpiHtml("Mức kích hoạt tham chiếu", hasRetainedValue(referenceTrigger.trigger_level) ? formatDiagnosticNumber(referenceTrigger.trigger_level) : "Chưa có dữ liệu")}
+              ${kpiHtml("Mức kích hoạt tham chiếu", scenarioTriggerValue)}
               ${kpiHtml("Trạng thái kích hoạt", pill(referenceTrigger.trigger_state || referenceTrigger.status, "confirmation_state"))}
             </div>
             <div class="mt-1"><b>Vô hiệu kỹ thuật</b> ${pill(((card.invalidation || {}).technical || {}).status, "invalidation_state")}</div>
@@ -1259,7 +1439,7 @@
               <div class="mt-1"><b>Quyết định hành động</b> ${actionPostureHtml(card)} ${evidenceCurrencyHtml(card.evidence_currency)} <span class="cockpit-note">(quyết định chính, từ Quyết định tích hợp)</span></div>
               <div class="mt-1"><b>Vị thế</b> ${pill(((card.position_context || {}).position_state) || "UNKNOWN_POSITION_NOT_SUPPLIED", "position_context")} · ${opportunityPriorityHtml(card)}</div>
               <div class="mt-1"><b>Sàng lọc nghiên cứu (phụ)</b> ${researchScreenLabel(card) === formatWorkspaceState(card.research_stance, "research_stance") ? pill(card.research_stance, "research_stance") : researchScreenHtml(card)} <span class="cockpit-note">(bối cảnh sàng lọc/ứng viên, không phải quyết định hành động)</span></div>
-              <div class="mt-1"><b>Mức sẵn sàng kỹ thuật</b> ${pill(card.entry_action, "entry_action")} <span class="cockpit-note">thiết lập kỹ thuật: ${pill(card.entry_state, "tactical_state")}</span>${VETO_RESEARCH_STANCES.has(card.research_stance) || lensReconciliationHtml(card) ? ' <span class="cockpit-state blocked">Không phải tín hiệu mua</span>' : ""}</div>
+              <div class="mt-1"><b>Mức sẵn sàng kỹ thuật</b> ${pill(card.entry_action, "entry_action")} <span class="cockpit-note">thiết lập kỹ thuật: ${pill(card.entry_state, "tactical_state")}</span>${VETO_RESEARCH_STANCES.has(card.research_stance) || lensReconciliationHtml(card, surfOpts) ? ' <span class="cockpit-state blocked">Không phải tín hiệu mua</span>' : ""}</div>
               ${stanceEntryGuidance(card.research_stance, card.entry_action) ? `<div class="cockpit-note mt-2">${escHtml(stanceEntryGuidance(card.research_stance, card.entry_action))}</div>` : ""}
               <div class="mt-2"><b>Lý do xác định (bằng chứng ủng hộ)</b>${listHtml(why.deterministic_reasons, "rule_condition")}</div>
               <div class="mt-2"><b>Bối cảnh đối trọng</b>${listHtml(why.counterbalancing_context, "rule_condition")}</div>
@@ -1269,17 +1449,23 @@
               <div class="mt-2 cockpit-note">kết quả phía trước: ${pill((card.prospective_case || {}).forward_outcome_status, "prospective_case")}</div>
             </div></div>
             <div class="card"><div class="card-header"><h6>Doanh nghiệp</h6></div><div class="card-body">
-              ${fundamentalDiagnosticsHtml(fundamental)}
+              ${fundamentalDiagnosticsHtml(fundamental, surfOpts)}
               ${officialFinancialContextHtml(val.official_financial_context)}
             </div></div>
             <div class="card"><div class="card-header"><h6>Định giá</h6></div><div class="card-body">
               <div class="mb-2"><b>Trạng thái định giá tương đối</b> ${pill(val.relative_research_state, "valuation_state")}</div>
-              ${valuationDiagnosticsHtml(val)}
+              ${valuationDiagnosticsHtml(val, surfOpts)}
+              ${(() => {
+                const vc = getValuationCoverage();
+                const methods = vc && vc.extractValuationMethods(val);
+                if (!methods || !Object.keys(methods).length) return "";
+                return `<div class="mt-3">${vc.renderTickerValuationMethodsHtml(ticker, methods, { session: card.as_of_session, publicationSurface: surface })}</div>`;
+              })()}
             </div></div>
             <div class="card"><div class="card-header"><h6>Kỹ thuật</h6></div><div class="card-body">
               <b>Kỹ thuật</b> ${pill((why.tactical_evidence || {}).primary_entry_state, "tactical_state")}<br>
               <div class="mt-2"><b>Nhãn thiết lập</b>${listHtml(card.setup_tags, "setup_tag")}</div>
-              <div class="mt-2"><b>Thị trường/ngành</b> ${sectorDiagnosticHtml(marketSector)}</div>
+              <div class="mt-2"><b>Thị trường/ngành</b> ${sectorDiagnosticHtml(marketSector, surfOpts)}</div>
               <div class="mt-2"><a class="tactical-link" data-candle-link href="investment-workspace.html?view=technical&amp;ticker=${encodeURIComponent(card.ticker || "")}">Mẫu hình nến &amp; chỉ báo kỹ thuật phiên này →</a></div>
             </div></div>
             <div class="card"><div class="card-header"><h6>Xu hướng tín hiệu</h6></div><div class="card-body">
@@ -1288,22 +1474,22 @@
             <div class="card"><div class="card-header"><h6>Kích hoạt / Vô hiệu</h6></div><div class="card-body">
               <div class="cockpit-grid mb-2">${kpiHtml("Trạng thái biên", pill((card.confirmation || {}).status, "confirmation_state"))}${kpiHtml("Trạng thái kích hoạt thực tế", pill((card.confirmation || {}).confirmation_trigger_state, "confirmation_state"))}</div>
               <div class="cockpit-note mb-2">Trạng thái biên cho biết điều kiện kích hoạt đã được gắn (có giá trị/toán tử cơ sở) — không phải bằng chứng điều kiện đã kích hoạt. Chỉ trạng thái đã kích hoạt mới có thể nâng trạng thái hành động lên ứng viên mở vị thế.</div>
-              ${conditionVisibleHtml(card.confirmation || {})}
+              ${conditionVisibleHtml(card.confirmation || {}, surfOpts)}
               <hr class="my-3">
               <b>Mức kích hoạt tham chiếu</b>
-              ${referenceTriggerHtml(referenceTrigger)}
+              ${referenceTriggerHtml(referenceTrigger, surfOpts)}
               <hr class="my-3">
               <b>${((card.invalidation || {}).technical || {}).semantic === "STANCE_RECONSIDERATION_WATCH" ? "Điều gì sẽ làm trạng thái này đáng xem xét lại" : "Kỹ thuật (vô hiệu luận điểm)"}</b> ${pill(((card.invalidation || {}).technical || {}).status, "invalidation_state")}
               ${((card.invalidation || {}).technical || {}).semantic === "STANCE_RECONSIDERATION_WATCH" ? '<div class="cockpit-note mb-1">Tư thế này là điều kiện cấm mở vị thế mới, không có luận điểm dài hạn để vô hiệu — biên này cho biết khi nào lệnh cấm đáng được xem xét lại, không phải điều kiện vô hiệu luận điểm.</div>' : ""}
-              ${conditionVisibleHtml((card.invalidation || {}).technical || {})}
+              ${conditionVisibleHtml((card.invalidation || {}).technical || {}, surfOpts)}
               <b>Nền tảng doanh nghiệp</b> ${pill(((card.invalidation || {}).fundamental || {}).status, "invalidation_state")}
-              ${conditionVisibleHtml((card.invalidation || {}).fundamental || {})}
+              ${conditionVisibleHtml((card.invalidation || {}).fundamental || {}, surfOpts)}
             </div></div>
             <div class="card"><div class="card-header"><h6>Chất xúc tác</h6></div><div class="card-body">
               ${catalystDiagnosticsHtml(catalyst)}
             </div></div>
             <div class="card"><div class="card-header"><h6>Thanh khoản</h6></div><div class="card-body">
-              ${liquidityDiagnosticsHtml(liquidity)}
+              ${liquidityDiagnosticsHtml(liquidity, surfOpts)}
             </div></div>
             <div class="card"><div class="card-header"><h6>Quan hệ dòng ngoại – giá</h6></div><div class="card-body">
               ${flowPriceDeepHtml(card)}
@@ -1393,19 +1579,28 @@
 
       function renderRow(ticker) {
         const card = WORKSPACE.cards[ticker];
+        const local = isLocalSurface();
         const isSelected = ticker === SELECTED_TICKER;
         const trigger = card.reference_trigger || (card.tactical || {}).reference_trigger || {};
         const invalidation = ((card.invalidation || {}).technical || {});
         const price = retainedPrice(card);
+        const hasPrice = hasRetainedValue(price) || card.value_redacted_for_public === true || card.price_available === true;
+        const hasTrigger = hasRetainedValue(trigger.trigger_level) || trigger.value_redacted_for_public === true || trigger.trigger_level_redacted_for_public === true;
+        const priceCell = hasPrice
+          ? (local && hasRetainedValue(price) ? `<b>${esc(formatDiagnosticNumber(price))}</b>` : '<span class="cockpit-note" data-public-status-only="true">Có giá</span>')
+          : '<span class="cockpit-note">—</span>';
+        const triggerCell = hasTrigger
+          ? (local && hasRetainedValue(trigger.trigger_level) ? esc(formatDiagnosticNumber(trigger.trigger_level)) : '<span class="cockpit-note" data-public-status-only="true">Có mức tham chiếu</span>')
+          : '<span class="cockpit-note">Chưa có mức kích hoạt</span>';
         return `<tr data-row-ticker="${esc(ticker)}" class="${isSelected ? "ws-row-selected" : ""}" style="cursor: pointer;">
           <td class="sticky-col">
             <button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${esc(ticker)}" aria-label="Xem chi tiết ${esc(ticker)}">${esc(ticker)}</button>
           </td>
           <td>${pill(card.entry_state, "tactical_state")}<div class="cockpit-note">${sectorDisplayHtml(card.sector)}</div></td>
-          <td>${hasRetainedValue(price) ? `<b>${esc(formatDiagnosticNumber(price))}</b>` : '<span class="cockpit-note">—</span>'}</td>
+          <td>${priceCell}</td>
           <td>${rowSignalVelocityHtml(card)}</td>
           <td>${rowFlowPriceHtml(card)}</td>
-          <td data-label="Kích hoạt tham chiếu">${hasRetainedValue(trigger.trigger_level) ? esc(formatDiagnosticNumber(trigger.trigger_level)) : '<span class="cockpit-note">Chưa có mức kích hoạt</span>'}</td>
+          <td data-label="Kích hoạt tham chiếu">${triggerCell}</td>
           <td data-label="Vô hiệu">${invalidation.boundary_type ? esc(conditionHeadline(invalidation).label) : '<span class="cockpit-note">Chưa đủ dữ liệu vô hiệu</span>'}</td>
           <td>${actionPostureHtml(card)}<div>${evidenceCurrencyHtml(card.evidence_currency)}</div></td>
           <td class="cockpit-note" data-label="Điểm cần xem">${esc(compactReasons(card, 1)[0])}</td>
@@ -1668,6 +1863,12 @@
           renderDecisionCardSurfaces(card, [drawerEl, inPageEl], cardOpts);
           if (drawerBadge) drawerBadge.innerHTML = actionPostureHtml(card);
           renderSelectedSignalEvidence(ticker);
+          const vc = getValuationCoverage();
+          if (vc && typeof vc.renderTickerPanelInto === "function") {
+            vc.renderTickerPanelInto("ws-ticker-valuation-coverage", ticker, card, {
+              session: card.as_of_session || (WORKSPACE && WORKSPACE.as_of_session),
+            });
+          }
         });
       }
 
@@ -2105,6 +2306,7 @@
     analysisRecord, analysisRows, analysisRowHtml, analysisEvidenceHtml,
     rowSignalVelocityHtml, rowFlowPriceHtml,
     metricSlotHtml, investorMetricsGridHtml, metricValueHtml, unavailableText,
+    PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface,
     officialFinancialContextHtml, lensReconciliationHtml, financialPeriodHtml, bookBasisNoteHtml, q3SuccessorHtml, q3SuccessorFor,
   };
 });

@@ -9,6 +9,46 @@
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+  const PUBLIC_STATUS_ONLY_NOTE = "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)";
+
+  function getSessionCoherence() {
+    if (typeof window !== "undefined" && window.VSSessionCoherence) return window.VSSessionCoherence;
+    if (typeof require === "function") {
+      try { return require("./session-coherence.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
+  function resolvePublicationSurface(explicitOrBuildInfo) {
+    const sc = getSessionCoherence();
+    if (sc && typeof sc.resolvePublicationSurface === "function") {
+      return sc.resolvePublicationSurface(explicitOrBuildInfo);
+    }
+    const pick = (candidate) => {
+      if (typeof candidate === "string") {
+        const upper = candidate.trim().toUpperCase();
+        if (upper === "LOCAL" || upper === "PUBLIC") return upper;
+        return null;
+      }
+      if (candidate && typeof candidate === "object") {
+        const nested = candidate.publicationSurface ?? candidate.publication_surface ?? candidate.surface;
+        const found = pick(nested);
+        if (found) return found;
+        if (candidate.buildInfo && typeof candidate.buildInfo === "object") return pick(candidate.buildInfo);
+      }
+      return null;
+    };
+    const direct = pick(explicitOrBuildInfo);
+    if (direct) return direct;
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    const fromGlobal = scope ? pick(scope.BUILD_INFO || scope.STOCK_LOOKUP_BUILD_INFO) : null;
+    return fromGlobal || "PUBLIC";
+  }
+
+  function isLocalSurface(options) {
+    return resolvePublicationSurface(options) === "LOCAL";
+  }
+
   const CLAIM_LABEL = {
     FACT: "Việc đã đọc",
     DERIVATION: "Suy từ số đã đọc",
@@ -175,12 +215,13 @@
     return (artifact.issuers || {})[String(ticker || "").toUpperCase()] || null;
   }
 
-  function q3ObservationHtml(record) {
+  function q3ObservationHtml(record, options) {
     const observations = record.observations;
     const book = record.book_sensitivity || {};
     if (!Array.isArray(observations) || !observations.length || record.official_fact_admitted !== false
         || record.valuation_use !== "CLOSED" || record.session_binding !== "NOT_A_SEALED_SESSION_FACT"
         || book.kind !== "CROSS_DATE_ILLUSTRATION" || record.common_shareholder_pb !== "UNAVAILABLE") return "";
+    const local = isLocalSurface(options);
     const label = {
       ...Q3_METRIC_LABELS,
       total_equity: "Tổng vốn chủ sở hữu",
@@ -211,12 +252,22 @@
         : (row.statement_scope === "consolidated_segment" ? " · thuyết minh bộ phận" : "");
       return `<li>${label[row.metric]} · ${escHtml(period)} · ${number(row.value)} ${unit} (trang PDF ${row.pdf_page}${scope})</li>`;
     });
-    if (!lines.length || ![book.illustrative_multiple, book.reference_price_vnd, book.derived_equity_excluding_nci_vnd,
+    const hasProviderBookNumbers = Number.isFinite(book.illustrative_multiple) && Number.isFinite(book.reference_price_vnd);
+    const hasRedactedBook = book.value_redacted_for_public === true;
+    if (!lines.length || (!hasProviderBookNumbers && !hasRedactedBook) || ![book.derived_equity_excluding_nci_vnd,
       book.quarter_end_shares, record.revenue_yoy_pct, record.parent_profit_yoy_pct].every(Number.isFinite)) return "";
     const url = String(record.source_url || "");
     const source = /^https:\/\/staticfile\.hsx\.vn\/Uploads\/UploadDocuments\/[0-9]+\/[A-Za-z0-9%._-]+\.pdf$/.test(url)
       ? `<a href="${escHtml(url)}">PDF công bố qua HOSE</a>` : "PDF công bố qua HOSE";
-    return `<div class="ws-q3-successor cockpit-note mt-1" data-official-fact="false" data-session-binding="NOT_A_SEALED_SESSION_FACT" data-valuation-use="CLOSED">
+    const bookSensitivityParagraph = local && hasProviderBookNumbers
+      ? `<p><b>P/B minh họa khác ngày ${number(book.illustrative_multiple)}×.</b> Giá tham chiếu đã điều chỉnh hồi tố
+        ${number(book.reference_price_vnd)} đồng ngày ${escHtml(book.reference_price_session)} và ${number(book.quarter_end_shares)} cổ phiếu cuối kỳ.
+        Vốn chủ quy về cổ đông mẹ ${number(book.derived_equity_excluding_nci_vnd)} đồng bằng tổng vốn chủ trừ lợi ích không kiểm soát tại ${escHtml(book.book_date)}.
+        P/B cổ đông phổ thông chưa đủ điều kiện do chưa xác minh biến động cổ phiếu đến phiên giá, giá gốc và phương pháp vốn chủ.</p>`
+      : `<p><b>P/B minh họa khác ngày (chỉ hiện trạng thái).</b> Đã có đối chiếu theo phiên giá tham chiếu ngày ${escHtml(book.reference_price_session || "—")} và ${number(book.quarter_end_shares)} cổ phiếu cuối kỳ; <span data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}</span>.
+        Vốn chủ quy về cổ đông mẹ ${number(book.derived_equity_excluding_nci_vnd)} đồng bằng tổng vốn chủ trừ lợi ích không kiểm soát tại ${escHtml(book.book_date)}.
+        P/B cổ đông phổ thông chưa đủ điều kiện do chưa xác minh biến động cổ phiếu đến phiên giá, giá gốc và phương pháp vốn chủ.</p>`;
+    return `<div class="ws-q3-successor cockpit-note mt-1" data-official-fact="false" data-session-binding="NOT_A_SEALED_SESSION_FACT" data-valuation-use="CLOSED" data-publication-surface="${escHtml(local ? "LOCAL" : "PUBLIC")}">
       <b>BCTC hợp nhất Q3/2026 · Nghiên cứu sau Daily</b>
       <p>Doanh thu thuần ${number(record.revenue_yoy_pct)}% và lợi nhuận cổ đông công ty mẹ ${number(record.parent_profit_yoy_pct)}% so với cùng kỳ.
         Dòng tiền kinh doanh 9 tháng âm, trong khi phải thu và tồn kho hút tiền. Lãi thanh lý công ty con trước thuế là khoản bất thường của 9 tháng.
@@ -224,10 +275,7 @@
         Nợ vay ngắn hạn công ty mẹ chưa được phát hành vì chữ số OCR còn mơ hồ. Cột lợi nhuận 9 tháng vẫn bị loại vì lệch 1 đồng.
         Phần đọc bên dưới tách việc đã đọc, suy ra, nhận định và chỗ chưa có chứng cứ. EPS chuẩn hóa chưa được tính.</p>
       ${claimList(panDurabilityClaims(record, number))}
-      <p><b>P/B minh họa khác ngày ${number(book.illustrative_multiple)}×.</b> Giá tham chiếu đã điều chỉnh hồi tố
-        ${number(book.reference_price_vnd)} đồng ngày ${escHtml(book.reference_price_session)} và ${number(book.quarter_end_shares)} cổ phiếu cuối kỳ.
-        Vốn chủ quy về cổ đông mẹ ${number(book.derived_equity_excluding_nci_vnd)} đồng bằng tổng vốn chủ trừ lợi ích không kiểm soát tại ${escHtml(book.book_date)}.
-        P/B cổ đông phổ thông chưa đủ điều kiện do chưa xác minh biến động cổ phiếu đến phiên giá, giá gốc và phương pháp vốn chủ.</p>
+      ${bookSensitivityParagraph}
       <details><summary>Đối chiếu số liệu và nguồn</summary><ul>${lines.join("")}</ul>
         ${record.rejected_income_columns && record.rejected_income_columns["2026-9M"] ? "<p>Cột kết quả kinh doanh 9 tháng không qua kiểm tra cộng ngang.</p>" : ""}
         ${source} · công bố ${escHtml(record.issuer_disclosure_date || "")} · chưa soát xét · SHA-256 ${escHtml(record.sha256 || "")}.
@@ -386,12 +434,12 @@
     </div>`;
   }
 
-  function q3SuccessorHtml(record) {
+  function q3SuccessorHtml(record, options) {
     if (!record) return "";
     if (record.research_kind === "UNREVIEWED_CONSOLIDATED_SECURITIES") return q3SecuritiesHtml(record);
     if (record.research_kind === "REVIEWED_NINE_MONTH_FINANCE_COMPANY") return q3FinanceCompanyHtml(record);
     if (record.research_kind === "COMPARATIVE_INCOME_AND_OPERATING_CASH_FLOW") return q3IndependentObservationHtml(record);
-    if (Array.isArray(record.observations)) return q3ObservationHtml(record);
+    if (Array.isArray(record.observations)) return q3ObservationHtml(record, options);
     if (Array.isArray(record.shadow_rows) && record.official_fact_admitted === false) {
       const lines = record.shadow_rows.map((row) => {
         const period = row.reporting_period === "2026-9M" ? "9 tháng 2026 (không phải quý riêng)" : row.reporting_period;
@@ -426,5 +474,5 @@
     return artifactPromise;
   }
 
-  return { q3SuccessorFor, q3SuccessorHtml, load };
+  return { q3SuccessorFor, q3SuccessorHtml, load, PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface };
 });

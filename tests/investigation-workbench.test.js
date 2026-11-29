@@ -408,3 +408,42 @@ test("selecting a ticker without opening its details does not fetch a detail sha
   // The read model shares one in-flight/settled request per shard, so repeat opens never refetch.
   assert.match(read("assets/js/workspace-read-model.js"), /if \(!shardCache\.has\(shardKey\)\)/);
 });
+
+test("workbench dossier, comparison, and export hide provider numbers on PUBLIC/missing flag and show them on LOCAL", () => {
+  const hpg = wb.buildDossier(detail("HPG"), ctx("HPG"));
+  const pubDossier = wb.dossierHtml(hpg);
+  assert.match(pubDossier, /data-publication-surface="PUBLIC"/);
+  assert.match(pubDossier, new RegExp(wb.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  // Every numeric valuation multiple on HPG must be hidden in PUBLIC HTML
+  for (const est of hpg.valuation.establishes) {
+    if (est.value) assert.ok(!pubDossier.includes(`<b>${est.value}</b>`), `PUBLIC dossier leaked ${est.raw}: ${est.value}`);
+  }
+  const localDossier = wb.dossierHtml(hpg, { publicationSurface: "LOCAL" });
+  assert.match(localDossier, /data-publication-surface="LOCAL"/);
+  const firstVal = hpg.valuation.establishes.find((e) => e.raw !== "market_cap" && e.value);
+  assert.ok(firstVal && localDossier.includes(firstVal.value), "LOCAL dossier must display full valuation multiple");
+
+  // Comparison hides numeric values on PUBLIC and shows them on LOCAL
+  const cmp = comparison(["HPG", "FPT"]);
+  const pubCmp = wb.comparisonHtml(cmp);
+  assert.match(pubCmp, /data-publication-surface="PUBLIC"/);
+  assert.match(pubCmp, new RegExp(wb.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  const firstCell = cmp.comparable.flatMap((r) => r.cells).find((c) => c.value !== undefined && c.display);
+  if (firstCell) {
+    assert.ok(!pubCmp.includes(`<strong>${firstCell.display}</strong>`), "PUBLIC comparison must not render numeric cell");
+    const localCmp = wb.comparisonHtml(cmp, { publicationSurface: "LOCAL" });
+    assert.ok(localCmp.includes(`<strong>${firstCell.display}</strong>`), "LOCAL comparison must render numeric cell");
+  }
+
+  // Export defaults to PUBLIC (redacts numeric values) and preserves them on LOCAL
+  const pubExport = wb.buildDossierExport({ dossiers: [hpg], comparison: cmp, indexDoc: index });
+  assert.equal(pubExport.publication_surface, "PUBLIC");
+  assert.equal(pubExport.data_rights_note, wb.PUBLIC_STATUS_ONLY_NOTE);
+  for (const row of pubExport.dossiers[0].valuation.establishes) {
+    assert.equal(row.value, undefined, "PUBLIC export must omit provider numeric valuation value");
+    assert.equal(row.value_status, "PUBLIC_STATUS_ONLY");
+  }
+  const localExport = wb.buildDossierExport({ dossiers: [hpg], comparison: cmp, indexDoc: index, publicationSurface: "LOCAL" });
+  assert.equal(localExport.publication_surface, "LOCAL");
+  assert.ok(localExport.dossiers[0].valuation.establishes.some((r) => r.value), "LOCAL export keeps valuation values");
+});

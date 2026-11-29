@@ -48,12 +48,20 @@ test("screener primary source is the master projection with JS fallback only", (
   assert.match(html, /decision-drawer/);
 });
 
-test("percent formatting uses fraction * 100 once", () => {
-  assert.equal(sm.formatSessionPercent(0.0135).text, "+1.35%");
-  assert.equal(sm.formatSessionPercent(-0.0123).text, "-1.23%");
-  assert.equal(sm.formatSessionPercent(0).text, "0.00%");
-  assert.notEqual(sm.formatSessionPercent(0.0135).text, "0.01");
-  assert.notEqual(sm.formatSessionPercent(0.0135).text, "+135%");
+test("percent and price formatting use fraction * 100 once on LOCAL and render status-only on PUBLIC/missing flag", () => {
+  // Default / PUBLIC hides provider price and percent numbers
+  assert.equal(sm.formatSessionPercent(0.0135).text, "Có dữ liệu (chỉ hiện trạng thái)");
+  assert.equal(sm.formatSessionPercent(0.0135).redacted, true);
+  assert.equal(sm.formatPrice(22.2, "PRICE_AVAILABLE").text, "Có giá (chỉ hiện trạng thái)");
+  assert.equal(sm.formatPrice(null, "PRICE_UNAVAILABLE").text, "Chưa có giá");
+
+  // LOCAL renders full formatted percent and price
+  assert.equal(sm.formatSessionPercent(0.0135, { publicationSurface: "LOCAL" }).text, "+1.35%");
+  assert.equal(sm.formatSessionPercent(-0.0123, { publicationSurface: "LOCAL" }).text, "-1.23%");
+  assert.equal(sm.formatSessionPercent(0, { publicationSurface: "LOCAL" }).text, "0.00%");
+  assert.notEqual(sm.formatSessionPercent(0.0135, { publicationSurface: "LOCAL" }).text, "0.01");
+  assert.notEqual(sm.formatSessionPercent(0.0135, { publicationSurface: "LOCAL" }).text, "+135%");
+  assert.equal(sm.formatPrice(22.2, "PRICE_AVAILABLE", { publicationSurface: "LOCAL" }).text, "22,2");
 });
 
 test("HNX_LISTED display mapping is consumed as HNX not DELISTED", () => {

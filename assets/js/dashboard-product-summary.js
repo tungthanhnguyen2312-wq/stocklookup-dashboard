@@ -13,6 +13,42 @@
     return null;
   }
 
+  function getValuationCoverage() {
+    if (typeof window !== "undefined" && window.VSValuationCoverage) return window.VSValuationCoverage;
+    if (typeof require === "function") {
+      try { return require("./valuation-coverage.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
+  const PUBLIC_STATUS_ONLY_NOTE = "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)";
+
+  function resolvePublicationSurface(explicitOrBuildInfo) {
+    const sc = getSessionCoherence();
+    if (sc && typeof sc.resolvePublicationSurface === "function") {
+      return sc.resolvePublicationSurface(explicitOrBuildInfo);
+    }
+    const pick = (candidate) => {
+      if (typeof candidate === "string") {
+        const upper = candidate.trim().toUpperCase();
+        if (upper === "LOCAL" || upper === "PUBLIC") return upper;
+        return null;
+      }
+      if (candidate && typeof candidate === "object") {
+        const nested = candidate.publicationSurface ?? candidate.publication_surface ?? candidate.surface;
+        const found = pick(nested);
+        if (found) return found;
+        if (candidate.buildInfo && typeof candidate.buildInfo === "object") return pick(candidate.buildInfo);
+      }
+      return null;
+    };
+    const direct = pick(explicitOrBuildInfo);
+    if (direct) return direct;
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    const fromGlobal = scope ? pick(scope.BUILD_INFO || scope.STOCK_LOOKUP_BUILD_INFO) : null;
+    return fromGlobal || "PUBLIC";
+  }
+
   const SCREENER_URL = "data/screener_master_projection.json";
   const SCREENER_CONTRACT = "screener_master_projection/v1";
   // DASHBOARD_HOME_SUMMARY_AND_CACHE_BUSTING_V1: Home's aggregate boot fetches this
@@ -654,9 +690,9 @@
         if (!buildInfoSession || !validateHomeSummary(summary, buildInfoSession)) throw new Error("invalid or session-incoherent dashboard home summary");
         summaryHost.innerHTML = renderDecisionSummaryHtml(summary);
         renderMarketOverview(summary);
-        renderInvestorHome(summary);
+        renderInvestorHome(summary, buildInfo);
         renderPostureEntry(summary);
-        renderCurrentResearch();
+        renderCurrentResearch(buildInfo);
       })
       .catch((error) => {
         if (typeof console !== "undefined" && console.debug) console.debug("dashboard summary unavailable:", error);
@@ -698,45 +734,65 @@
     return "một nguồn dữ liệu chính thức khác";
   }
 
-  function currentResearchHtml(payload) {
+  function currentResearchHtml(payload, options) {
     if (!payload || payload.contract_version !== CURRENT_RESEARCH_CONTRACT || payload.session_binding !== "NOT_WRITTEN_INTO_SEALED_DAILY") return "";
     const bench = payload.posthoc_benchmark || {};
     if (bench.status !== "POSTHOC_CURRENT_RESEARCH" || bench.seal_time_knowledge !== "NOT_CLAIMED") {
       return '<p class="cockpit-note">Chưa có quan sát sau niêm phong đủ điều kiện. Không suy chỉ số từ giá từng mã.</p>';
     }
+    const surface = resolvePublicationSurface(options);
+    const hideNumbers = surface !== "LOCAL" || bench.value_redacted_for_public === true || bench.close == null;
     const sign = Number(bench.change_points) > 0 ? "+" : "";
-    const indexLine = `VN-Index phiên ${bench.session}: ${Number(bench.close).toLocaleString("vi-VN")} điểm (${sign}${Number(bench.change_points).toLocaleString("vi-VN")} điểm, ${sign}${Number(bench.change_percent).toLocaleString("vi-VN")}%).`;
+    const indexLine = hideNumbers
+      ? `VN-Index phiên ${bench.session}: đã ghi nhận sau niêm phong (chỉ hiện trạng thái).`
+      : `VN-Index phiên ${bench.session}: ${Number(bench.close).toLocaleString("vi-VN")} điểm (${sign}${Number(bench.change_points).toLocaleString("vi-VN")} điểm, ${sign}${Number(bench.change_percent).toLocaleString("vi-VN")}%).`;
+    const publicNoteHtml = hideNumbers
+      ? `<p class="cockpit-note" data-public-status-note="true">${esc(PUBLIC_STATUS_ONLY_NOTE)}.</p>`
+      : "";
     const whenLine = `Số liệu được đọc lúc ${bench.knowledge_available_at}, sau Daily đã niêm phong, từ một nguồn tái công bố (không phải HOSE). Vì biết sau thời điểm chốt báo cáo phiên, con số này không được ghép với độ rộng thị trường ở trên để rút ra một kết luận chung.`;
     const missing = (payload.source_closures || []).map((row) => closureLabel(row.source));
     const closures = (payload.source_closures || []).map((row) => `${row.source}: đóng vì ${row.reason}`);
     const compatibility = (payload.compatibility || {}).reason || "NOT_JOINED";
-    return `<p class="mb-1" data-posthoc-session="${esc(bench.session)}" data-knowledge-at="${esc(bench.knowledge_available_at)}"><strong>${esc(indexLine)}</strong></p><p class="cockpit-note">${esc(whenLine)}</p>${missing.length ? `<p class="cockpit-note">Chưa có số liệu chính thức cho: ${esc(missing.join("; "))}.</p>` : ""}<details class="ws-tech home-tech"><summary>Chi tiết kỹ thuật về nguồn</summary><p class="cockpit-note">Nguồn chỉ số: ${esc(bench.authority || "chưa gắn")}.</p><p class="cockpit-note">${esc(closures.join("; ") || "Không có nguồn nào được đóng trong lần này.")}</p><p class="cockpit-note">Lý do không ghép: ${esc(compatibility)}.</p></details>`;
+    return `<p class="mb-1" data-posthoc-session="${esc(bench.session)}" data-knowledge-at="${esc(bench.knowledge_available_at)}" data-publication-surface="${esc(surface)}"><strong>${esc(indexLine)}</strong></p>${publicNoteHtml}<p class="cockpit-note">${esc(whenLine)}</p>${missing.length ? `<p class="cockpit-note">Chưa có số liệu chính thức cho: ${esc(missing.join("; "))}.</p>` : ""}<details class="ws-tech home-tech"><summary>Chi tiết kỹ thuật về nguồn</summary><p class="cockpit-note">Nguồn chỉ số: ${esc(bench.authority || "chưa gắn")}.</p><p class="cockpit-note">${esc(closures.join("; ") || "Không có nguồn nào được đóng trong lần này.")}</p><p class="cockpit-note">Lý do không ghép: ${esc(compatibility)}.</p></details>`;
   }
 
-  function renderCurrentResearch() {
+  function renderCurrentResearch(buildInfo) {
     const host = typeof document !== "undefined" ? document.getElementById("home-current-research") : null;
     if (!host || typeof fetch !== "function") return;
     fetch(CURRENT_RESEARCH_URL, { cache: "no-store" })
       .then((response) => { if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.json(); })
       .then((payload) => {
-        const html = currentResearchHtml(payload);
+        const html = currentResearchHtml(payload, buildInfo);
         if (html) host.innerHTML = html;
       })
       .catch(() => {});
   }
 
-  function marketCloseHtml(summary) {
+  function turnoverProxyHtml(block, session, options) {
+    const vc = getValuationCoverage();
+    if (!vc || typeof vc.renderTurnoverProxyHtml !== "function") return "";
+    return vc.renderTurnoverProxyHtml(block, session, options);
+  }
+
+  function marketCloseHtml(summary, options) {
     const block = summary && summary.market_close;
     if (!block || block.contract_version !== "market_close_intelligence/v1" || block.session !== summary.as_of_session) {
       return '<p class="cockpit-note">Chưa có bản tin đóng cửa cùng phiên. Không suy chỉ số từ giá từng mã.</p>';
     }
+    const surface = resolvePublicationSurface(options);
     const index = block.benchmark_index || {};
     const breadth = block.breadth || {};
     const sectors = block.sectors || {};
+    const hideIndexNumbers = surface !== "LOCAL" || index.value_redacted_for_public === true || index.close == null;
     const sign = Number(index.change_points) > 0 ? "+" : "";
     const indexLine = index.status === "AVAILABLE"
-      ? `VN-Index ${Number(index.close).toLocaleString("vi-VN")} điểm (${sign}${Number(index.change_points).toLocaleString("vi-VN")} điểm, ${sign}${Number(index.change_percent).toLocaleString("vi-VN")}%). Không phải số liệu HOSE điều hành chỉ số; xem nguồn ở phần chi tiết kỹ thuật.`
+      ? (hideIndexNumbers
+        ? "VN-Index: có dữ liệu đóng cửa cùng phiên (chỉ hiện trạng thái). Không phải số liệu HOSE điều hành chỉ số; xem nguồn ở phần chi tiết kỹ thuật."
+        : `VN-Index ${Number(index.close).toLocaleString("vi-VN")} điểm (${sign}${Number(index.change_points).toLocaleString("vi-VN")} điểm, ${sign}${Number(index.change_percent).toLocaleString("vi-VN")}%). Không phải số liệu HOSE điều hành chỉ số; xem nguồn ở phần chi tiết kỹ thuật.`)
       : "VN-Index: chưa có mức chỉ số đủ điều kiện. Trang không tự tính chỉ số từ giá từng mã.";
+    const indexPublicNote = index.status === "AVAILABLE" && hideIndexNumbers
+      ? `<p class="cockpit-note" data-public-status-note="true">${esc(PUBLIC_STATUS_ONLY_NOTE)}.</p>`
+      : "";
     const breadthLine = breadth.status === "AVAILABLE"
       ? `Trong ${Number(breadth.denominator || 0).toLocaleString("vi-VN")} mã có dữ liệu kỹ thuật cùng phiên: ${Number(breadth.advancing || 0).toLocaleString("vi-VN")} mã tăng, ${Number(breadth.declining || 0).toLocaleString("vi-VN")} mã giảm, ${Number(breadth.unchanged || 0).toLocaleString("vi-VN")} mã đứng giá. Đây không phải toàn sàn.`
       : "Số mã tăng/giảm: chưa có.";
@@ -744,12 +800,13 @@
       ? `Theo cách phân ngành của nhà cung cấp dữ liệu: ${Number(sectors.groups_with_more_decliners_than_advancers || 0).toLocaleString("vi-VN")} nhóm có số mã giảm nhiều hơn số mã tăng. Nhóm đang suy yếu: ${(sectors.weakening || []).join(", ") || "không có"}.`
       : "Nhóm ngành: chưa có.";
     const has = (status) => (status === "AVAILABLE" ? "có" : "chưa có");
-    return `<p>${esc(indexLine)}</p><p>${esc(breadthLine)}</p><p>${esc(sectorLine)}</p><p class="cockpit-note">Thanh khoản toàn sàn: ${esc(has(block.liquidity_status))} · Giao dịch khối ngoại toàn sàn: ${esc(has(block.foreign_flow_status))}.</p><details class="ws-tech home-tech"><summary>Chi tiết kỹ thuật về nguồn</summary><p class="cockpit-note">Nguồn chỉ số: ${esc(index.authority || "chưa gắn")}${(index.reason_codes || []).length ? ` · lý do: ${esc(index.reason_codes.join(", "))}` : ""}.</p><p class="cockpit-note">Thanh khoản sàn: ${esc(block.liquidity_status || "UNAVAILABLE")}. Dòng ngoại toàn sàn: ${esc(block.foreign_flow_status || "UNAVAILABLE")}. Trục vĩ mô dùng được: ${esc((block.macro_usable_axes || []).join(", ") || "không có")}.</p></details>`;
+    const proxySection = turnoverProxyHtml(block, summary.as_of_session, { publicationSurface: surface });
+    return `<p data-publication-surface="${esc(surface)}">${esc(indexLine)}</p>${indexPublicNote}<p>${esc(breadthLine)}</p><p>${esc(sectorLine)}</p><p class="cockpit-note">Thanh khoản toàn sàn: ${esc(has(block.liquidity_status))} · Giao dịch khối ngoại toàn sàn: ${esc(has(block.foreign_flow_status))}.</p>${proxySection}<details class="ws-tech home-tech"><summary>Chi tiết kỹ thuật về nguồn</summary><p class="cockpit-note">Nguồn chỉ số: ${esc(index.authority || "chưa gắn")}${(index.reason_codes || []).length ? ` · lý do: ${esc(index.reason_codes.join(", "))}` : ""}.</p><p class="cockpit-note">Thanh khoản sàn: ${esc(block.liquidity_status || "UNAVAILABLE")}. Dòng ngoại toàn sàn: ${esc(block.foreign_flow_status || "UNAVAILABLE")}. Trục vĩ mô dùng được: ${esc((block.macro_usable_axes || []).join(", ") || "không có")}.</p></details>`;
   }
 
-  function renderInvestorHome(summary) {
+  function renderInvestorHome(summary, buildInfo) {
     const closeHost = document.getElementById("home-market-close");
-    if (closeHost) closeHost.innerHTML = marketCloseHtml(summary);
+    if (closeHost) closeHost.innerHTML = marketCloseHtml(summary, buildInfo);
     const sectorHost = document.getElementById("home-sectors");
     if (sectorHost) sectorHost.innerHTML = summary.sector.available
       ? `<p class="cockpit-note">Các nhóm có nhiều mã trong phạm vi dữ liệu; chưa có cơ sở xác định ngành dẫn dắt.</p><div class="home-sector-list">${(summary.sector.rows || []).slice(0, 4).map((row) => `<div><span>${esc(row.label)}</span><strong>${esc(row.count.toLocaleString("vi-VN"))} mã</strong></div>`).join("")}</div>`
@@ -760,19 +817,26 @@
     fillText("market-last-updated", `Phiên ${summary.as_of_session}`);
   }
 
-  function opportunityArticleHtml(ticker, card, workspaceApi) {
+  function opportunityArticleHtml(ticker, card, workspaceApi, options) {
+    const surface = resolvePublicationSurface(options);
     const trigger = card.reference_trigger || (card.tactical || {}).reference_trigger || {};
     const warning = ((card.counter_thesis || {}).key_counter_thesis || [])[0];
-    return `<article class="home-opportunity" data-focus-ticker="${esc(ticker)}"><h3><a href="investment-workspace.html?ticker=${encodeURIComponent(ticker)}">${esc(ticker)}</a></h3><p>${esc(formatLabel(card.entry_state, "tactical_state"))}</p><div>${workspaceApi.actionPostureHtml(card)} ${workspaceApi.evidenceCurrencyHtml(card.evidence_currency)}</div><p>${esc(workspaceApi.compactReasons(card, 1)[0])}</p><p class="cockpit-note">${trigger.trigger_level != null ? `Mức tham chiếu: ${esc(trigger.trigger_level)} — cần xác nhận, chưa phải điểm mua.` : "Chưa có mức kích hoạt được xác lập."}</p><p class="cockpit-note">Lưu ý: ${esc(warning ? formatLabel(warning, "setup_tag") : "Cần kiểm tra điều kiện vô hiệu và dữ liệu còn thiếu.")}</p></article>`;
+    const hasTrigger = trigger.trigger_level != null || trigger.value_redacted_for_public === true;
+    const triggerText = hasTrigger
+      ? (surface !== "LOCAL" || trigger.value_redacted_for_public === true || trigger.trigger_level == null
+        ? `Mức tham chiếu: có dữ liệu nghiên cứu (chỉ hiện trạng thái) — cần xác nhận, chưa phải điểm mua. ${PUBLIC_STATUS_ONLY_NOTE}.`
+        : `Mức tham chiếu: ${trigger.trigger_level} — cần xác nhận, chưa phải điểm mua.`)
+      : "Chưa có mức kích hoạt được xác lập.";
+    return `<article class="home-opportunity" data-focus-ticker="${esc(ticker)}" data-publication-surface="${esc(surface)}"><h3><a href="investment-workspace.html?ticker=${encodeURIComponent(ticker)}">${esc(ticker)}</a></h3><p>${esc(formatLabel(card.entry_state, "tactical_state"))}</p><div>${workspaceApi.actionPostureHtml(card)} ${workspaceApi.evidenceCurrencyHtml(card.evidence_currency)}</div><p>${esc(workspaceApi.compactReasons(card, 1)[0])}</p><p class="cockpit-note">${esc(triggerText)}</p><p class="cockpit-note">Lưu ý: ${esc(warning ? formatLabel(warning, "setup_tag") : "Cần kiểm tra điều kiện vô hiệu và dữ liệu còn thiếu.")}</p></article>`;
   }
 
-  function homeOpportunitiesHtml(index, session, workspaceApi) {
+  function homeOpportunitiesHtml(index, session, workspaceApi, options) {
     if (!index || index.as_of_session !== session || index.contract_version !== WORKSPACE_INDEX_CONTRACT || !index.cards) return '<p class="cockpit-note">Chưa có dữ liệu cổ phiếu cùng phiên. Không dùng dữ liệu cũ thay thế.</p>';
-    return workspaceApi.notableTickers(index.cards).map((ticker) => opportunityArticleHtml(ticker, index.cards[ticker], workspaceApi)).join("") || '<p class="cockpit-note">Chưa có mã đáng chú ý theo trạng thái hiện tại.</p>';
+    return workspaceApi.notableTickers(index.cards).map((ticker) => opportunityArticleHtml(ticker, index.cards[ticker], workspaceApi, options)).join("") || '<p class="cockpit-note">Chưa có mã đáng chú ý theo trạng thái hiện tại.</p>';
   }
 
-  function publishedNotableHtml(block, workspaceApi) {
-    return block.cards.map((card) => opportunityArticleHtml(card.ticker, card, workspaceApi)).join("") || '<p class="cockpit-note">Chưa có mã đáng chú ý theo trạng thái hiện tại.</p>';
+  function publishedNotableHtml(block, workspaceApi, options) {
+    return block.cards.map((card) => opportunityArticleHtml(card.ticker, card, workspaceApi, options)).join("") || '<p class="cockpit-note">Chưa có mã đáng chú ý theo trạng thái hiện tại.</p>';
   }
 
   // GLASSY_SHELL_V1: Home no longer shows four "notable" tickers. That selection was the first
@@ -819,7 +883,7 @@
     const published = qualifiedNotableCards(summary, session, buildInfo);
     if (published) {
       try {
-        host.innerHTML = publishedNotableHtml(published, presentationApi());
+        host.innerHTML = publishedNotableHtml(published, presentationApi(), buildInfo);
       } catch (error) {
         if (typeof console !== "undefined" && console.debug) console.debug("Home opportunities unavailable", error);
         host.textContent = "Chưa có dữ liệu cổ phiếu để xem xét.";
@@ -830,7 +894,7 @@
       if (!response.ok) throw new Error("workspace index unavailable");
       return response.json();
     }).then((index) => {
-      host.innerHTML = homeOpportunitiesHtml(index, session, presentationApi());
+      host.innerHTML = homeOpportunitiesHtml(index, session, presentationApi(), buildInfo);
     })
       .catch((error) => { console.debug("Home opportunities unavailable", error); host.textContent = "Chưa có dữ liệu cổ phiếu để xem xét."; });
   }
@@ -876,6 +940,8 @@
     renderMarketOverview,
     validateProjection,
     validateHomeSummary,
-    investorRiskHtml, homeOpportunitiesHtml, marketCloseHtml, currentResearchHtml,
+    PUBLIC_STATUS_ONLY_NOTE,
+    resolvePublicationSurface,
+    investorRiskHtml, homeOpportunitiesHtml, marketCloseHtml, turnoverProxyHtml, currentResearchHtml,
   };
 });

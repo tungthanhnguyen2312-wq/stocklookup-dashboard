@@ -192,4 +192,27 @@ test("capability-sync: HTML renderers include provenance, Producer RSI zones, an
   assert.ok(sectors.includes("Nhóm ngành"));
   assert.ok(strats.includes("Ngắn hạn"));
   assert.ok(macro.includes("Trạng thái tổng hợp"));
+
+  // PUBLIC (default) hides provider technical price/indicator numbers and shows data-rights status note; LOCAL displays them
+  const sampleRec = {
+    close: 27.5, ret1d: 0.0185, mom20d: 0.062, vol20d: 0.21,
+    ma20: 26.8, above_ma20: true, ma50: 25.9, above_ma50: true, ma100: 25.0, above_ma100: true, ma200: 24.1, above_ma200: true,
+    ma_order: "BULLISH_STACK", rsi14: 61.4, rsi_zone: "NEUTRAL", rsi_dir: "RISING",
+    macd: 0.451, macd_sig: 0.312, macd_hist: 0.139, macd_cross: "BULLISH_CROSS",
+    rel_vol: 1.45, mkt_rel_mom: 0.72, sec_rel_mom: 0.68,
+    bos_state: "BULLISH_BOS_DETECTED_BY_RULE", bos_dist_pct: 0.032, choch_state: "NO_CHOCH",
+    base_status: "IN_BASE", breakout_v3: "NEAR_PIVOT", pivot: 28.2, confirm_val: 28.5, inval_val: 25.4,
+    strategies: ["BREAKOUT"], setups: ["NEAR_RESISTANCE"],
+  };
+  const pubDossier = cs.renderTickerTechnicalDossierHtml("HPG", sampleRec, summary, index);
+  assert.match(pubDossier, /data-publication-surface="PUBLIC"/);
+  assert.match(pubDossier, new RegExp(cs.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.doesNotMatch(pubDossier, /27,50|61,4|28,50|25,40/);
+  assert.match(pubDossier, /BOS Tăng/);
+  assert.match(pubDossier, /Trung tính \(30–70\)/);
+  const localDossier = cs.renderTickerTechnicalDossierHtml("HPG", sampleRec, summary, index, { publicationSurface: "LOCAL" });
+  assert.match(localDossier, /data-publication-surface="LOCAL"/);
+  assert.match(localDossier, /27,50/);
+  assert.match(localDossier, /61,4/);
+  assert.match(localDossier, /28,50/);
 });

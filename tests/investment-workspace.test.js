@@ -502,18 +502,24 @@ function diagnosticCard(overrides) {
   }, overrides || {}));
 }
 
-test("method diagnostics show qualified and reference-only retained multiples without promoting authority", () => {
-  const html = ws.decisionCardHtml(diagnosticCard(), { ticker: "AAA" });
-  const visible = primaryVisibleText(html);
-  assert.match(html, /data-method="P\/E TTM"/);
-  assert.match(html, /data-method="P\/B"/);
-  assert.match(html, /11,2/);
-  assert.match(visible, /Tham khảo/);
-  assert.match(visible, /Đủ điều kiện nghiên cứu/);
-  assert.match(visible, /Chưa đủ số đối sánh cùng cơ sở/);
-  assert.match(html, /data-state="AVAILABLE_REFERENCE_ONLY"/);
-  assert.match(html, /data-state="AVAILABLE_QUALIFIED"/);
-  assert.doesNotMatch(visible, /AVAILABLE_REFERENCE_ONLY|AVAILABLE_QUALIFIED/);
+test("method diagnostics show qualified and reference-only retained multiples on LOCAL and status-only on PUBLIC without promoting authority", () => {
+  // Default / PUBLIC hides provider numeric multiple 11,2 and shows status note
+  const htmlPublic = ws.decisionCardHtml(diagnosticCard(), { ticker: "AAA" });
+  const visiblePublic = primaryVisibleText(htmlPublic);
+  assert.match(htmlPublic, /data-method="P\/E TTM"/);
+  assert.match(htmlPublic, /data-method="P\/B"/);
+  assert.doesNotMatch(htmlPublic, /11,2/);
+  assert.match(htmlPublic, new RegExp(ws.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(visiblePublic, /Tham khảo/);
+  assert.match(visiblePublic, /Đủ điều kiện nghiên cứu/);
+  assert.match(visiblePublic, /Chưa đủ số đối sánh cùng cơ sở/);
+  assert.match(htmlPublic, /data-state="AVAILABLE_REFERENCE_ONLY"/);
+  assert.match(htmlPublic, /data-state="AVAILABLE_QUALIFIED"/);
+  assert.doesNotMatch(visiblePublic, /AVAILABLE_REFERENCE_ONLY|AVAILABLE_QUALIFIED/);
+
+  // LOCAL displays full numeric multiple
+  const htmlLocal = ws.decisionCardHtml(diagnosticCard(), { ticker: "AAA", publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /11,2/);
 });
 
 test("blocked and unavailable valuation methods never fabricate a value", () => {
@@ -535,33 +541,45 @@ test("valuation summary uses Producer counts and never calls research multiples 
 });
 
 test("reference trigger level stays separate from trigger activation and entry authority", () => {
-  const html = ws.decisionCardHtml(diagnosticCard(), { ticker: "AAA" });
-  const visible = primaryVisibleText(html);
-  assert.match(visible, /Mức kích hoạt tham chiếu/);
-  assert.match(visible, /27\.500/);
-  assert.match(visible, /Điều kiện kích hoạt: Đã gắn/);
-  assert.match(visible, /Trạng thái: Chưa kích hoạt/);
-  assert.match(visible, /Quyền mở vị thế: Chưa được xác lập/);
-  assert.doesNotMatch(visible, /Điểm mua|mua đã xác nhận/i);
-  assert.match(html, /data-diagnostic="trigger_condition_satisfied"/);
-  assert.match(html, /data-diagnostic="entry_authority"/);
+  // Default / PUBLIC hides provider numeric level 27.500 and displays status-only + note
+  const htmlPublic = ws.decisionCardHtml(diagnosticCard(), { ticker: "AAA" });
+  const visiblePublic = primaryVisibleText(htmlPublic);
+  assert.match(visiblePublic, /Mức kích hoạt tham chiếu/);
+  assert.doesNotMatch(htmlPublic, /27\.500/);
+  assert.match(htmlPublic, new RegExp(ws.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(visiblePublic, /Điều kiện kích hoạt: Đã gắn/);
+  assert.match(visiblePublic, /Trạng thái: Chưa kích hoạt/);
+  assert.match(visiblePublic, /Quyền mở vị thế: Chưa được xác lập/);
+  assert.doesNotMatch(visiblePublic, /Điểm mua|mua đã xác nhận/i);
+  assert.match(htmlPublic, /data-diagnostic="trigger_condition_satisfied"/);
+  assert.match(htmlPublic, /data-diagnostic="entry_authority"/);
+
+  // LOCAL displays full trigger level
+  const htmlLocal = ws.decisionCardHtml(diagnosticCard(), { ticker: "AAA", publicationSurface: "LOCAL" });
+  assert.match(primaryVisibleText(htmlLocal), /27\.500/);
 });
 
 test("fundamental partial state, retained catalyst/liquidity diagnostics, and market states are readable", () => {
-  const html = ws.decisionCardHtml(diagnosticCard(), { ticker: "AAA" });
-  const visible = html.replace(/<[^>]+>/g, " ");
-  const primary = primaryVisibleText(html);
+  // Default / PUBLIC hides provider session volume 1.234.567 and shows status-only + note
+  const htmlPublic = ws.decisionCardHtml(diagnosticCard(), { ticker: "AAA" });
+  const visible = htmlPublic.replace(/<[^>]+>/g, " ");
+  const primary = primaryVisibleText(htmlPublic);
   assert.match(visible, /Có lợi nhuận/);
   assert.match(visible, /Xu hướng lợi nhuận:\s*Chưa đủ dữ liệu/);
   assert.match(visible, /Thiếu dữ liệu nợ hoặc tiền mặt đủ điều kiện/);
   assert.match(visible, /Sự kiện đang theo dõi/);
   assert.match(visible, /Sự kiện bất lợi được giữ lại/);
-  assert.match(visible, /Khối lượng phiên hiện tại\s*:\s*1\.234\.567/);
+  assert.doesNotMatch(htmlPublic, /1\.234\.567/);
+  assert.match(visible, /Khối lượng phiên hiện tại\s*:\s*Có dữ liệu nghiên cứu \(chỉ hiện trạng thái\)/);
   assert.match(visible, /Thanh khoản nghiên cứu không xác lập quy mô lệnh thực hiện/);
   assert.match(visible, /Dẫn dắt ngành:\s*Dẫn dắt/);
   assert.match(visible, /Động lượng so với thị trường:\s*Trên trung bình/);
   // Raw identity codes remain available only in collapsed diagnostic detail.
   assert.doesNotMatch(primary, /LEADING|UPPER_MIDDLE|MISSING_DEBT_OR_CASH_INPUTS/);
+
+  // LOCAL shows full session volume
+  const htmlLocal = ws.decisionCardHtml(diagnosticCard(), { ticker: "AAA", publicationSurface: "LOCAL" });
+  assert.match(htmlLocal.replace(/<[^>]+>/g, " "), /Khối lượng phiên hiện tại\s*:\s*1\.234\.567/);
 });
 
 test("selected candlestick and SMC evidence is exact-session only and uses centralized labels", () => {
@@ -661,7 +679,19 @@ test("H1 ending-assets ROA stays distinct from annualized and average-assets ROA
   assert.match(annualized[0], /data-balance="annualized"/);
   assert.match(annualized[0], /đã quy năm/);
   assert.doesNotMatch(annualized[0], /cuối kỳ|bình quân/);
-  assert.match(ending[0], /4,2%/);
+  // Default / PUBLIC hides provider ROA percentage and displays status note
+  assert.doesNotMatch(ending[0], /4,2%/);
+  assert.match(html, new RegExp(ws.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  // LOCAL displays full ROA percentage
+  const htmlLocal = ws.returnBalanceMetricsHtml({
+    current_features: {
+      roa_eop_proxy: {
+        status: "READY_RESEARCH_PROXY", value: 0.042, method: "ENDING_BALANCE_PROXY=earnings/ending_balance",
+        input_periods: ["2026-H1"],
+      },
+    },
+  }, { publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /4,2%/);
   assert.equal(ws.returnBalanceMetricsHtml({ current_features: {} }), "");
   assert.equal(ws.returnBalanceMetricsHtml({}), "");
 });

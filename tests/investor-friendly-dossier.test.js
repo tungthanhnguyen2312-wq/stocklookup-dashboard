@@ -134,13 +134,34 @@ function frozenDossier(name) {
 }
 
 test("PAN: an avoid posture is the first caution, and the two P/B figures are not presented as one", () => {
-  const { f, html } = frozenDossier("PAN_2026-11-09_avoid");
+  const { f, m, html } = frozenDossier("PAN_2026-11-09_avoid");
   assert.equal(f.card.research_action_posture, "AVOID");
   const l1 = layer1(html);
   assert.match(l1, /class="wb-adverse"[^>]*data-severity="serious"/);
   assert.ok(l1.indexOf('data-severity="serious"') < l1.indexOf('class="wb-brief"'), "serious cautions sit above the cards");
   assert.match(visible(l1), /P\/B có hai giá trị vì dùng số liệu ở hai thời điểm khác nhau/);
   assert.match(visible(l1), /Chưa đủ căn cứ để xác định giá trị hợp lý/);
+  // Default / PUBLIC surface hides provider-derived "P/B · nghiên cứu hiện tại" multiple and shows data-rights status note
+  const pbRaw = f.card.valuation.method_diagnostics["P/B_CURRENT_RESEARCH"].value;
+  const pbFormatted = `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(pbRaw)}×`;
+  assert.match(l1, /data-publication-surface="PUBLIC"/);
+  assert.match(visible(l1), /P\/B · nghiên cứu hiện tại/);
+  assert.ok(!visible(html).includes(pbFormatted), `PUBLIC dossier must hide ${pbFormatted}`);
+  assert.match(visible(l1), new RegExp(wb.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  // LOCAL surface renders full provider-derived multiple
+  const localHtml = wb.dossierHtml(m, { publicationSurface: "LOCAL" });
+  assert.match(localHtml, /data-publication-surface="LOCAL"/);
+  assert.ok(visible(layer1(localHtml)).includes(`P/B · nghiên cứu hiện tại ${pbFormatted}`), `LOCAL dossier must show ${pbFormatted}`);
+
+  // Explicit check for the exact "P/B · nghiên cứu hiện tại 0,4×" example (PUBLIC vs LOCAL vs missing BUILD_INFO flag)
+  const pan04Card = JSON.parse(JSON.stringify(f.card));
+  pan04Card.valuation.method_diagnostics["P/B_CURRENT_RESEARCH"].value = 0.4;
+  const pan04Model = wb.buildDossier(pan04Card, { ticker: "PAN", session: f.as_of_session });
+  const pan04Public = wb.dossierHtml(pan04Model);
+  assert.doesNotMatch(visible(pan04Public), /0,4×/);
+  assert.match(visible(layer1(pan04Public)), new RegExp(wb.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  const pan04Local = wb.dossierHtml(pan04Model, { publicationSurface: "LOCAL" });
+  assert.match(visible(layer1(pan04Local)), /P\/B · nghiên cứu hiện tại\s+0,4×/);
 });
 
 test("SSI / EVF: financial issuers explain their own yardsticks and do not count not-applicable methods as missing data", () => {

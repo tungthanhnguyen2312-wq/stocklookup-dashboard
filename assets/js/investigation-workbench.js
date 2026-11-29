@@ -37,6 +37,45 @@
     }
     return null;
   }
+  function getSessionCoherence() {
+    if (typeof window !== "undefined" && window.VSSessionCoherence) return window.VSSessionCoherence;
+    if (typeof require === "function") {
+      try { return require("./session-coherence.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
+  const PUBLIC_STATUS_ONLY_NOTE = "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)";
+
+  function resolvePublicationSurface(explicitOrBuildInfo) {
+    const sc = getSessionCoherence();
+    if (sc && typeof sc.resolvePublicationSurface === "function") {
+      return sc.resolvePublicationSurface(explicitOrBuildInfo);
+    }
+    const pick = (candidate) => {
+      if (typeof candidate === "string") {
+        const upper = candidate.trim().toUpperCase();
+        if (upper === "LOCAL" || upper === "PUBLIC") return upper;
+        return null;
+      }
+      if (candidate && typeof candidate === "object") {
+        const nested = candidate.publicationSurface ?? candidate.publication_surface ?? candidate.surface;
+        const found = pick(nested);
+        if (found) return found;
+        if (candidate.buildInfo && typeof candidate.buildInfo === "object") return pick(candidate.buildInfo);
+      }
+      return null;
+    };
+    const direct = pick(explicitOrBuildInfo);
+    if (direct) return direct;
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    const fromGlobal = scope ? pick(scope.BUILD_INFO || scope.STOCK_LOOKUP_BUILD_INFO) : null;
+    return fromGlobal || "PUBLIC";
+  }
+
+  function isLocalSurface(opts) {
+    return resolvePublicationSurface(opts) === "LOCAL";
+  }
 
   function h(value) {
     return String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -592,17 +631,20 @@
     const liq = obj(c.liquidity);
     const ref = obj(c.reference_trigger);
     const price = [c.current_price, c.price, obj(c.tactical).current_price].find(hasValue);
+    const priceRedacted = Boolean(c.value_redacted_for_public === true || obj(c.tactical).value_redacted_for_public === true || c.price_available === true);
     return {
       entryState: c.entry_state || null,
       entryAction: c.entry_action || null,
       setupTags: arr(c.setup_tags).filter((t) => typeof t === "string"),
       price: hasValue(price) ? price : null,
+      priceRedacted,
       priceUnit: "giá nghiên cứu chưa kiểm chứng",
       signalVelocity: { state: sv.overall_transition_state || null, quality: sv.evidence_quality || null, reason: sv.reason_code ? codeLabel(sv.reason_code) : null, observations: typeof sv.valid_observation_count === "number" ? sv.valid_observation_count : null },
       flow: { relationship: fp.relationship || null, cohort: fp.cohort_membership || null, foreignFlow: fp.foreign_flow_state || null, persistence: fp.flow_persistence || null, latestSession: str(fp.latest_qualified_flow_session) || null },
       market: { breadth: ms.breadth_regime || null, leadership: src.leadership_state || null, marketBucket: src.market_relative_momentum_bucket || null, sectorBucket: src.sector_relative_momentum_bucket || null },
-      liquidity: { readiness: liq.readiness || null, volume: hasValue(liq.current_session_volume) ? liq.current_session_volume : null, session: str(liq.source_session) || null, execution: liq.exact_execution_capacity_status || null },
+      liquidity: { readiness: liq.readiness || null, volume: hasValue(liq.current_session_volume) ? liq.current_session_volume : null, volumeRedacted: Boolean(liq.value_redacted_for_public === true), session: str(liq.source_session) || null, execution: liq.exact_execution_capacity_status || null },
       referenceLevel: hasValue(ref.trigger_level) ? ref.trigger_level : null,
+      referenceLevelRedacted: Boolean(ref.value_redacted_for_public === true || ref.trigger_level_redacted_for_public === true),
     };
   }
 
@@ -612,14 +654,15 @@
     const fitness = str(f.fitness);
     const reasons = arr(f.reason_codes).filter((r) => typeof r === "string");
     const value = typeof ctx.value === "number" ? ctx.value : (typeof f.value === "number" ? f.value : null);
+    const redacted = Boolean(ctx.value_redacted_for_public === true || f.value_redacted_for_public === true);
     const providers = Array.from(new Set(arr(ctx.source_fact_refs).map((r) => str(obj(r).provider)).filter(Boolean)));
     const periods = Array.from(new Set(arr(ctx.period_identity).filter((p) => typeof p === "string")));
     return {
-      id, label: featureLabel(id), fitness, reasons, value, valueText: featureValueText(id, value),
+      id, label: featureLabel(id), fitness, reasons, value, redacted, valueText: featureValueText(id, value),
       periods, asOf: str(f.as_of_period), scope: arr(ctx.scope).filter((s) => typeof s === "string"), method: str(ctx.method),
       providers, factRefCount: arr(ctx.source_fact_refs).length, notApplicable: fitness === "NOT_APPLICABLE",
-      ready: /^READY/.test(fitness) && value !== null,
-      blocked: /BLOCKED/.test(fitness) || (!/^READY/.test(fitness) && fitness !== "NOT_APPLICABLE" && value === null),
+      ready: /^READY/.test(fitness) && (value !== null || redacted),
+      blocked: /BLOCKED/.test(fitness) || (!/^READY/.test(fitness) && fitness !== "NOT_APPLICABLE" && value === null && !redacted),
       mixedProvider: /^mixed_provider/.test(id) || providers.length > 1,
     };
   }
@@ -645,7 +688,7 @@
       if (f.notApplicable) { notApplicableCount++; return; }
       if (f.ready) {
         establishes.push(item("RESEARCH_ONLY", "business", f.label, {
-          raw: f.id, value: f.valueText, period: f.periods.join(" → ") || f.asOf, source: f.providers.length ? `Tính từ dữ liệu nhà cung cấp ${f.providers.join(", ")}` : "Tính từ dữ liệu nhà cung cấp",
+          raw: f.id, value: f.valueText, valueRedacted: f.redacted, period: f.periods.join(" → ") || f.asOf, source: f.providers.length ? `Tính từ dữ liệu nhà cung cấp ${f.providers.join(", ")}` : "Tính từ dữ liệu nhà cung cấp",
           detail: f.mixedProvider ? "Kết hợp nhiều nguồn" : "", factRefCount: f.factRefCount, numeric: true,
         }));
       } else if (f.blocked) {
@@ -697,9 +740,12 @@
       const m = obj(methods[id]);
       const peer = obj(m.peer_relative);
       const citation = citationOf(m.source_fact);
-      if (hasValue(m.value) && m.availability_state !== "NOT_AVAILABLE") {
+      const isRedacted = m.value_redacted_for_public === true;
+      if ((hasValue(m.value) || isRedacted) && m.availability_state !== "NOT_AVAILABLE" && !/BLOCK/.test(str(m.status))) {
         establishes.push(item("RESEARCH_ONLY", "valuation", methodLabel(id), {
-          raw: id, value: typeof m.value === "number" ? (id === "market_cap" ? `${formatNumber(m.value, 0)} đồng` : `${formatNumber(m.value, 2)}×`) : String(m.value),
+          raw: id,
+          value: hasValue(m.value) ? (typeof m.value === "number" ? (id === "market_cap" ? `${formatNumber(m.value, 0)} đồng` : `${formatNumber(m.value, 2)}×`) : String(m.value)) : "",
+          valueRedacted: isRedacted,
           availability: codeLabel(m.availability_state, "availability_state"), period: str(m.period_basis) ? codeLabel(m.period_basis).label : "",
           shareBasis: str(m.share_basis) ? codeLabel(m.share_basis).label : "",
           peer: peer.status ? { status: codeLabel(peer.status, "diagnostic_reason"), count: typeof peer.peer_count === "number" ? peer.peer_count : null, percentile: typeof peer.percentile === "number" ? peer.percentile : null } : null,
@@ -747,6 +793,7 @@
       operator: operator ? codeLabel(operator) : null,
       direction: c.direction ? codeLabel(c.direction) : null,
       level: hasValue(c.value) ? c.value : null,
+      levelRedacted: Boolean(c.value_redacted_for_public === true),
       unit: str(c.unit) ? codeLabel(c.unit).label : "",
       baselineSession: str(c.baseline_period_session) || null,
       semantic: str(c.semantic) || null,
@@ -769,6 +816,7 @@
     const confirmation = [conditionRecord(c.confirmation, "confirmation")];
     const reference = ref.status ? {
       level: hasValue(ref.trigger_level) ? ref.trigger_level : null,
+      levelRedacted: Boolean(ref.value_redacted_for_public === true || ref.trigger_level_redacted_for_public === true),
       state: ref.trigger_state ? codeLabel(ref.trigger_state, "confirmation_state") : null,
       stateRaw: str(ref.trigger_state) || null,
       type: ref.trigger_type ? codeLabel(ref.trigger_type) : null,
@@ -776,6 +824,7 @@
       attached: ref.trigger_condition_attached === true,
       entryAuthority: ref.entry_authority === true,
       invalidationLevel: hasValue(ref.invalidation_level) ? ref.invalidation_level : null,
+      invalidationLevelRedacted: Boolean(ref.invalidation_level_redacted_for_public === true || ref.value_redacted_for_public === true),
       invalidationMethod: ref.invalidation_method ? codeLabel(ref.invalidation_method) : null,
     } : null;
     const weakening = [];
@@ -1064,7 +1113,8 @@
   }
   const DIMENSION_TAGS = Object.freeze({ technical: "Kỹ thuật", market: "Thị trường & ngành", business: "Tài chính", valuation: "Định giá", catalyst: "Sự kiện", other: "" });
 
-  function plainBrief(m) {
+  function plainBrief(m, opts) {
+    const local = isLocalSurface(opts);
     const p = m.posture;
     const raw = String(p.raw || "");
     const noCurrent = p.evidenceCurrencyClass === "NO_CURRENT_EVIDENCE";
@@ -1094,8 +1144,18 @@
     const watch = [];
     const conf = c.confirmation[0];
     if (conf && conf.available) watch.push({ role: "Tín hiệu xác nhận", text: conf.boundary ? conf.boundary.label : conf.status.label, state: conf.fired === "PRODUCER_REPORTED_TRIGGERED" ? "happened" : "pending" });
-    if (c.reference && c.reference.level !== null) watch.push({ role: "Mức giá kích hoạt", text: `${formatNumber(c.reference.level, 4)} — mốc tham chiếu, không phải điểm mua`, state: c.reference.satisfied ? "happened" : "pending" });
-    if (c.reference && c.reference.invalidationLevel !== null) watch.push({ role: "Mốc giá cần xem lại", text: `${formatNumber(c.reference.invalidationLevel, 4)}${c.reference.invalidationMethod ? ` — ${c.reference.invalidationMethod.label}` : ""}`, state: "reference" });
+    if (c.reference && (c.reference.level !== null || c.reference.levelRedacted)) {
+      const levelText = local && c.reference.level !== null
+        ? `${formatNumber(c.reference.level, 4)} — mốc tham chiếu, không phải điểm mua`
+        : "Có mức tham chiếu (chỉ hiện trạng thái) — mốc tham chiếu, không phải điểm mua";
+      watch.push({ role: "Mức giá kích hoạt", text: levelText, state: c.reference.satisfied ? "happened" : "pending" });
+    }
+    if (c.reference && (c.reference.invalidationLevel !== null || c.reference.invalidationLevelRedacted)) {
+      const invText = local && c.reference.invalidationLevel !== null
+        ? `${formatNumber(c.reference.invalidationLevel, 4)}${c.reference.invalidationMethod ? ` — ${c.reference.invalidationMethod.label}` : ""}`
+        : `Có mốc cần xem lại (chỉ hiện trạng thái)${c.reference.invalidationMethod ? ` — ${c.reference.invalidationMethod.label}` : ""}`;
+      watch.push({ role: "Mốc giá cần xem lại", text: invText, state: "reference" });
+    }
     const inv = c.invalidation[0];
     if (inv && inv.available) watch.push({ role: "Điều kiện vô hiệu kỹ thuật", text: inv.boundary ? inv.boundary.label : inv.status.label, state: inv.fired === "PRODUCER_REPORTED_TRIGGERED" ? "happened" : "pending" });
     const fi = c.fundamentalInvalidation;
@@ -1129,7 +1189,11 @@
   function itemHtml(it, opts) {
     const o = opts || {};
     const meta = [];
-    if (it.value) meta.push(`<strong class="wb-item-value">${h(it.value)}</strong>`);
+    if (it.numeric && (o.hideNumericValue || it.valueRedacted || !it.value)) {
+      meta.push('<span class="cockpit-note" data-public-status-only="true">Có dữ liệu nghiên cứu (chỉ hiện trạng thái)</span>');
+    } else if (it.value) {
+      meta.push(`<strong class="wb-item-value">${h(it.value)}</strong>`);
+    }
     if (it.detail) meta.push(`<span>${h(it.detail)}</span>`);
     if (it.period) meta.push(`<span>${/^\d/.test(String(it.period)) ? `Kỳ ${h(it.period)}` : `Cơ sở kỳ: ${h(it.period)}`}</span>`);
     if (it.source && !o.hideSource) meta.push(`<span>${h(it.source)}</span>`);
@@ -1151,7 +1215,7 @@
     const uniformSource = sources.size === 1 && items[0].source;
     const head = uniformKind || uniformSource ? `<div class="wb-list-kind">${uniformKind ? kindBadgeHtml(items[0].kind) : ""}${uniformSource ? `<span class="cockpit-note">${h(items[0].source)}</span>` : ""}</div>` : "";
     const limit = o.limit || items.length;
-    const render = (list) => `<ul class="wb-items">${list.map((it) => itemHtml(it, { hideKind: uniformKind, hideSource: Boolean(uniformSource) })).join("")}</ul>`;
+    const render = (list) => `<ul class="wb-items">${list.map((it) => itemHtml(it, { hideKind: uniformKind, hideSource: Boolean(uniformSource), hideNumericValue: Boolean(o.hideNumericValue) })).join("")}</ul>`;
     return `${head}${render(items.slice(0, limit))}${items.length > limit ? `<details class="wb-more"><summary>Xem thêm ${items.length - limit} mục</summary>${render(items.slice(limit))}</details>` : ""}`;
   }
   function itemsByDimensionHtml(items, emptyText) {
@@ -1170,7 +1234,8 @@
       <details class="wb-tech"><summary>Định danh trích dẫn</summary><div class="wb-mono">${h(cit.citationId)}</div><div class="wb-mono">tài liệu ${h(cit.documentSha256)}</div></details>
     </div>`;
   }
-  function conditionHtml(cond) {
+  function conditionHtml(cond, opts) {
+    const local = isLocalSurface(opts);
     if (!cond.available && !cond.reasonCode) return '<p class="cockpit-note mb-0">Chưa có điều kiện này cho phiên hiện tại.</p>';
     const fired = !cond.available ? "" : cond.fired === "PRODUCER_REPORTED_TRIGGERED"
       ? '<span class="cockpit-state tone-watch" data-fired="producer-reported">Dữ liệu ghi nhận đã xảy ra</span>'
@@ -1179,7 +1244,14 @@
     if (cond.boundary) parts.push(`<div><b>Điều cần xảy ra</b> ${h(cond.boundary.label)}</div>`);
     if (cond.operator) parts.push(`<div><b>So sánh</b> ${h(cond.operator.label)}</div>`);
     if (cond.direction) parts.push(`<div><b>Chiều</b> ${h(cond.direction.label)}</div>`);
-    if (cond.level !== null) parts.push(`<div><b>Mức tham chiếu</b> ${h(formatNumber(cond.level, 4))}${cond.unit ? ` <span class="cockpit-note">(${h(cond.unit)})</span>` : ""}${cond.baselineSession ? ` <span class="cockpit-note">từ phiên ${h(cond.baselineSession)}</span>` : ""}</div>`);
+    if (cond.level !== null || cond.levelRedacted) {
+      if (local && cond.level !== null) {
+        parts.push(`<div><b>Mức tham chiếu</b> ${h(formatNumber(cond.level, 4))}${cond.unit ? ` <span class="cockpit-note">(${h(cond.unit)})</span>` : ""}${cond.baselineSession ? ` <span class="cockpit-note">từ phiên ${h(cond.baselineSession)}</span>` : ""}</div>`);
+      } else {
+        parts.push(`<div><b>Mức tham chiếu</b> <span class="cockpit-note" data-public-status-only="true">Có mức tham chiếu (chỉ hiện trạng thái)</span>${cond.baselineSession ? ` <span class="cockpit-note">từ phiên ${h(cond.baselineSession)}</span>` : ""}</div>`);
+        parts.push(`<div class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</div>`);
+      }
+    }
     if (cond.semantic === "STANCE_RECONSIDERATION_WATCH") parts.push('<div class="cockpit-note">Biên này cho biết khi nào lệnh cấm mở vị thế mới đáng được xem xét lại — không phải tín hiệu mua.</div>');
     if (cond.reasonCode) parts.push(`<div class="cockpit-note">${h(cond.reasonCode.label)}</div>`);
     cond.warnings.forEach((w) => parts.push(`<div class="cockpit-note">${h(w)}</div>`));
@@ -1189,16 +1261,33 @@
       ${cond.sourceText ? `<details class="wb-tech"><summary>Mô tả gốc (tiếng Anh)</summary><p lang="en">${h(cond.sourceText)}</p></details>` : ""}
     </div>`;
   }
-  function referenceHtml(ref) {
+  function referenceHtml(ref, opts) {
     if (!ref) return "";
+    const local = isLocalSurface(opts);
+    const hasLevel = ref.level !== null || ref.levelRedacted;
+    const hasInv = ref.invalidationLevel !== null || ref.invalidationLevelRedacted;
+    const levelMarkup = hasLevel
+      ? (local && ref.level !== null
+        ? `<strong>${h(formatNumber(ref.level, 4))}</strong>`
+        : '<span class="cockpit-note" data-public-status-only="true">Có mức tham chiếu (chỉ hiện trạng thái)</span>')
+      : '<span class="cockpit-note">chưa có mức</span>';
+    const invMarkup = hasInv
+      ? (local && ref.invalidationLevel !== null
+        ? `<div><b>Mốc giá cần xem lại</b> ${h(formatNumber(ref.invalidationLevel, 4))}${ref.invalidationMethod ? ` <span class="cockpit-note">${h(ref.invalidationMethod.label)}</span>` : ""}</div>`
+        : `<div><b>Mốc giá cần xem lại</b> <span class="cockpit-note" data-public-status-only="true">Có mốc cần xem lại (chỉ hiện trạng thái)</span>${ref.invalidationMethod ? ` <span class="cockpit-note">${h(ref.invalidationMethod.label)}</span>` : ""}</div>`)
+      : "";
+    const publicNote = !local && (hasLevel || hasInv)
+      ? `<div class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</div>`
+      : "";
     const fired = ref.satisfied
       ? '<span class="cockpit-state tone-watch" data-fired="producer-reported">Dữ liệu ghi nhận đã chạm mức tham chiếu</span>'
       : '<span class="cockpit-state tone-neutral" data-fired="not-reported">Chưa chạm mức tham chiếu</span>';
     return `<div class="wb-condition" data-condition-role="reference">
-      <div class="wb-condition-head"><b>Mức giá kích hoạt tham chiếu</b> ${ref.level !== null ? `<strong>${h(formatNumber(ref.level, 4))}</strong>` : '<span class="cockpit-note">chưa có mức</span>'} ${fired}</div>
+      <div class="wb-condition-head"><b>Mức giá kích hoạt tham chiếu</b> ${levelMarkup} ${fired}</div>
       ${ref.type ? `<div><b>Loại</b> ${h(ref.type.label)}</div>` : ""}
       ${ref.state ? `<div><b>Trạng thái hiện tại</b> ${h(ref.state.label)}</div>` : ""}
-      ${ref.invalidationLevel !== null ? `<div><b>Mốc giá cần xem lại</b> ${h(formatNumber(ref.invalidationLevel, 4))}${ref.invalidationMethod ? ` <span class="cockpit-note">${h(ref.invalidationMethod.label)}</span>` : ""}</div>` : ""}
+      ${invMarkup}
+      ${publicNote}
       <div class="cockpit-note">Quyền mở vị thế: ${ref.entryAuthority ? "đã được xác lập" : "chưa được xác lập"}. Mức tham chiếu không phải điểm mua và không tự thay đổi trạng thái hành động.</div>
     </div>`;
   }
@@ -1237,10 +1326,12 @@
   function tagHtml(text) { return text ? `<span class="wb-tag">${h(text)}</span>` : ""; }
 
   function overviewHtml(m, opts) {
+    const surface = resolvePublicationSurface(opts);
+    const local = surface === "LOCAL";
     const saved = Boolean(opts && opts.saved);
     const inCompare = Boolean(opts && opts.inCompare);
     const p = m.posture;
-    const b = plainBrief(m);
+    const b = plainBrief(m, { publicationSurface: surface });
     const businessTag = (it) => (it.dimension === "business" && it.period ? `Tài chính kỳ ${it.period}` : DIMENSION_TAGS[it.dimension] || "");
     const cautionList = b.cautions.filter((a) => a.raw !== p.raw || !b.serious);
     const cautionRows = cautionList.map((a) => `<li${a.verbatim ? ' lang="en"' : ""} data-code="${h(a.raw)}">${h(a.label)} ${tagHtml(DIMENSION_TAGS[a.dimension] || "")}</li>`);
@@ -1254,15 +1345,23 @@
       b.positives.length
         ? `${briefListHtml(b.positives.map((it) => `<li data-code="${h(it.raw || "")}"${it.verbatim ? ' lang="en"' : ""}>${h(it.label)} ${posTagOnce ? "" : tagHtml(businessTag(it))}</li>`), 4, "#wb-sec-evidence", "điểm")}${posTagOnce ? `<p class="wb-brief-foot">Nhóm: ${h(posTagOnce.charAt(0).toLowerCase() + posTagOnce.slice(1))}.</p>` : ""}`
         : '<p class="wb-brief-empty">Chưa có điểm tích cực nào được dữ liệu xác lập ở phiên này.</p>');
+    const hasWatchNumeric = Boolean(m.conditions.reference && (m.conditions.reference.level !== null || m.conditions.reference.invalidationLevel !== null || m.conditions.reference.levelRedacted || m.conditions.reference.invalidationLevelRedacted));
     const watch = briefCard("wb-brief-watch", "Điều cần theo dõi",
       b.watch.length
-        ? `${briefListHtml(b.watch.map((w) => `<li data-watch-role="${h(w.role)}"><span class="wb-watch-role">${h(w.role)}</span> ${h(w.text)} ${WATCH_STATE[w.state]}</li>`), 4, "#wb-sec-conditions", "điều kiện")}<p class="wb-brief-foot">Điều kiện "chưa xảy ra" chỉ là mốc để theo dõi, không phải dự báo.</p>`
+        ? `${briefListHtml(b.watch.map((w) => `<li data-watch-role="${h(w.role)}"><span class="wb-watch-role">${h(w.role)}</span> ${h(w.text)} ${WATCH_STATE[w.state]}</li>`), 4, "#wb-sec-conditions", "điều kiện")}${!local && hasWatchNumeric ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}<p class="wb-brief-foot">Điều kiện "chưa xảy ra" chỉ là mốc để theo dõi, không phải dự báo.</p>`
         : '<p class="wb-brief-empty">Chưa có điều kiện xác nhận hay vô hiệu nào được công bố cho mã này.</p>');
     const val = b.valuation;
+    const renderValFigure = (e) => {
+      const valueMarkup = local && e.value && !e.valueRedacted
+        ? `<b>${h(e.value)}</b>`
+        : '<span class="cockpit-note" data-public-status-only="true">Có dữ liệu nghiên cứu (chỉ hiện trạng thái)</span>';
+      return `<li data-code="${h(e.raw)}"><span>${h(e.label)}</span> ${valueMarkup} <span class="cockpit-note">${h(e.period ? (/^\d/.test(e.period) ? `kỳ ${e.period}` : `theo ${e.period.toLowerCase()}`) : "")}</span></li>`;
+    };
     const valuation = briefCard("wb-brief-valuation", "Định giá cho biết gì?",
       `<p class="wb-brief-strong">${h(val.fairValue)}</p>
       ${val.relative ? `<p>So với nhóm doanh nghiệp tương tự: <b>${h(val.relative)}</b> <span class="cockpit-note">(chỉ để tham khảo)</span></p>` : ""}
-      ${val.usable.length ? `<ul class="wb-brief-list wb-brief-figures">${val.usable.slice(0, 4).map((e) => `<li data-code="${h(e.raw)}"><span>${h(e.label)}</span> <b>${h(e.value)}</b> <span class="cockpit-note">${h(e.period ? (/^\d/.test(e.period) ? `kỳ ${e.period}` : `theo ${e.period.toLowerCase()}`) : "")}</span></li>`).join("")}</ul>` : '<p class="wb-brief-empty">Chưa có chỉ số định giá nào tính được.</p>'}
+      ${val.usable.length ? `<ul class="wb-brief-list wb-brief-figures">${val.usable.slice(0, 4).map(renderValFigure).join("")}</ul>` : '<p class="wb-brief-empty">Chưa có chỉ số định giá nào tính được.</p>'}
+      ${!local && val.usable.length ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}
       ${val.sameMethodDifferentBasis ? `<p class="cockpit-note">${h(val.sameMethodDifferentBasis)} có hai giá trị vì dùng số liệu ở hai thời điểm khác nhau; không so trực tiếp hai con số này.</p>` : ""}
       ${val.blocked.length ? `<p class="cockpit-note">Chưa tính được ${val.blocked.length} chỉ số: ${h(val.blocked.slice(0, 4).map((x) => x.label).join(", "))}${val.blocked.length > 4 ? ` và ${val.blocked.length - 4} chỉ số khác` : ""}.</p>` : ""}
       <p class="wb-brief-foot">Các chỉ số là số liệu tham khảo, không phải giá trị hợp lý. Trang không đưa ra giá mục tiêu.</p>`);
@@ -1279,7 +1378,7 @@
         ${b.trend.rs ? `<li><span class="wb-watch-role">So với thị trường</span> <b>${h(b.trend.rs)}</b></li>` : ""}
         ${b.trend.leadership ? `<li><span class="wb-watch-role">Vị thế của ngành</span> <b>${h(b.trend.leadership)}</b></li>` : ""}</ul>
       ${b.trend.differ ? '<p class="wb-brief-foot" data-two-lenses="true">Đây là hai cách nhìn khác nhau: xu hướng nói về đường đi của chính giá cổ phiếu, còn "so với thị trường" là sức mạnh tương đối so với các mã khác trong cùng thời gian. Hai kết quả có thể khác nhau và không gộp thành một kết luận.</p>' : ""}`);
-    return `<section class="wb-overview" aria-labelledby="wb-dossier-heading" data-dossier-ticker="${h(m.ticker)}">
+    return `<section class="wb-overview" aria-labelledby="wb-dossier-heading" data-dossier-ticker="${h(m.ticker)}" data-publication-surface="${h(surface)}">
       <div class="wb-overview-head">
         <div><div class="section-eyebrow">Hồ sơ cổ phiếu · phiên ${h(m.session || "—")}</div>
           <h2 id="wb-dossier-heading" class="wb-dossier-title" tabindex="-1">${h(m.ticker)} <span>${h(m.sector.label)}</span></h2></div>
@@ -1337,22 +1436,36 @@
       <div class="cockpit-note">Giá mục tiêu: ${h(codeLabel(s.targetPriceStatus).label)} · Xác suất: ${h(codeLabel(s.probabilityStatus).label)}${p.policyVersion ? ` · Phiên bản quy tắc: ${h(p.policyVersion)}` : ""}</div>`;
   }
 
-  function technicalHtml(m) {
+  function technicalHtml(m, opts) {
+    const local = isLocalSurface(opts);
     const t = m.technical;
     const differ = t.market.marketBucket && trendTone(t.entryState) !== bucketTone(t.market.marketBucket);
+    const hasPrice = t.price !== null || t.priceRedacted;
+    const hasVolume = t.liquidity.volume !== null || t.liquidity.volumeRedacted;
+    const priceCell = hasPrice
+      ? (local && t.price !== null
+        ? `${h(formatNumber(t.price, 4))} <span class="cockpit-note">(${h(t.priceUnit)})</span>`
+        : '<span class="cockpit-note" data-public-status-only="true">Có dữ liệu giá nghiên cứu (chỉ hiện trạng thái)</span>')
+      : '<span class="cockpit-note">Chưa có giá được giữ lại</span>';
+    const volumeCell = hasVolume
+      ? (local && t.liquidity.volume !== null
+        ? ` · ${h(formatNumber(t.liquidity.volume, 0))} cổ phiếu${t.liquidity.session ? ` (phiên ${h(t.liquidity.session)})` : ""}`
+        : ` · <span class="cockpit-note" data-public-status-only="true">Có dữ liệu khối lượng (chỉ hiện trạng thái)${t.liquidity.session ? ` (phiên ${h(t.liquidity.session)})` : ""}</span>`)
+      : "";
     const rows = [
       ["Xu hướng giá", pillHtml(t.entryState, "tactical_state")],
       ["Mức sẵn sàng kỹ thuật", pillHtml(t.entryAction, "entry_action")],
-      ["Giá hiện tại", t.price !== null ? `${h(formatNumber(t.price, 4))} <span class="cockpit-note">(${h(t.priceUnit)})</span>` : '<span class="cockpit-note">Chưa có giá được giữ lại</span>'],
+      ["Giá hiện tại", priceCell],
       ["Diễn biến tín hiệu qua nhiều phiên", `${pillHtml(t.signalVelocity.state, "signal_velocity_state")}${t.signalVelocity.reason ? ` <span class="cockpit-note">${h(t.signalVelocity.reason.label)}</span>` : ""}`],
       ["Dòng vốn ngoại và giá", t.flow.cohort === "OUTSIDE_CURRENT_FLOW_RESEARCH_COHORT" ? '<span class="cockpit-note">Chưa thuộc nhóm theo dõi dòng ngoại</span>' : `${pillHtml(t.flow.relationship, "flow_price_relationship")} ${t.flow.foreignFlow ? pillHtml(t.flow.foreignFlow, "foreign_flow_state") : ""}${t.flow.latestSession ? ` <span class="cockpit-note">phiên ${h(t.flow.latestSession)}</span>` : ""}`],
       ["Độ rộng thị trường", pillHtml(t.market.breadth, "data_fitness", "neutral")],
       ["Vị thế của ngành", pillHtml(t.market.leadership, "data_fitness", "neutral")],
       ["Sức mạnh so với thị trường / trong ngành", `${pillHtml(t.market.marketBucket, "data_fitness", "neutral")} / ${pillHtml(t.market.sectorBucket, "data_fitness", "neutral")}`],
-      ["Khối lượng giao dịch", `${pillHtml(t.liquidity.readiness, "liquidity_state")}${t.liquidity.volume !== null ? ` · ${h(formatNumber(t.liquidity.volume, 0))} cổ phiếu${t.liquidity.session ? ` (phiên ${h(t.liquidity.session)})` : ""}` : ""}`],
+      ["Khối lượng giao dịch", `${pillHtml(t.liquidity.readiness, "liquidity_state")}${volumeCell}`],
     ];
     return `<div class="wb-dim-caveat">${h(DIMENSIONS.technical.caveat)} Thiết lập kỹ thuật vẫn được hiển thị đầy đủ dù dữ liệu tài chính thiếu.</div>
       <dl class="wb-dl">${rows.map(([k, v]) => `<div><dt>${h(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>
+      ${!local && (hasPrice || hasVolume) ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}
       ${differ ? '<p class="cockpit-note" data-two-lenses="true">Xu hướng giá và sức mạnh tương đối là hai phép đo khác nhau: một mã có thể đi ngang nhưng vẫn mạnh hơn phần lớn thị trường trong cùng thời gian, hoặc ngược lại.</p>' : ""}
       <div class="cockpit-note">Khả năng khớp lệnh khối lượng lớn: ${h(codeLabel(t.liquidity.execution, "liquidity_state").label)}. Khối lượng giao dịch chỉ để tham khảo, không cho biết quy mô lệnh phù hợp.</div>`;
   }
@@ -1365,7 +1478,8 @@
     </details>`;
   }
 
-  function fundamentalsHtml(m) {
+  function fundamentalsHtml(m, opts) {
+    const local = isLocalSurface(opts);
     const f = m.fundamentals;
     const inference = f.establishes.filter((e) => e.kind !== "RESEARCH_ONLY");
     const figures = f.establishes.filter((e) => e.kind === "RESEARCH_ONLY");
@@ -1380,7 +1494,8 @@
       <h6>Đánh giá tổng hợp từ báo cáo tài chính</h6>
       ${itemListHtml(inference) || '<p class="cockpit-note">Chưa có đánh giá tổng hợp nào cho kỳ này.</p>'}
       <h6 class="mt-3">Các con số tham khảo</h6>
-      ${itemListHtml(figures, { limit: 6 }) || '<p class="cockpit-note">Dữ liệu tài chính hiện chưa xác lập được con số nào cho mã này.</p>'}
+      ${!local && figures.length ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}
+      ${itemListHtml(figures, { limit: 6, hideNumericValue: !local }) || '<p class="cockpit-note">Dữ liệu tài chính hiện chưa xác lập được con số nào cho mã này.</p>'}
       <h6 class="mt-3">Chỉ tiêu chưa dùng được <span class="cockpit-note">(${fundamentalUnavailable})</span></h6>
       ${groups.length ? `<p class="cockpit-note">Nhóm theo chủ đề; mỗi lý do chung chỉ nêu một lần. Mở từng nhóm để xem đủ danh sách.</p>${groups.map(unknownThemeHtml).join("")}` : '<p class="cockpit-note">Không có chỉ tiêu bị thiếu được ghi nhận.</p>'}
       ${naRows.length ? `<p class="cockpit-note" data-reason-category="NOT_APPLICABLE">Không áp dụng cho loại hình doanh nghiệp này (không phải thiếu dữ liệu): ${naRows.map((x) => `<span data-code="${h(x.raw)}" title="${h(x.reasonRaw)}">${h(x.label)}</span>`).join(", ")}.</p>` : ""}
@@ -1388,26 +1503,28 @@
       ${f.notApplicableCount ? `<p class="cockpit-note">${f.notApplicableCount} chỉ tiêu không áp dụng cho loại hình doanh nghiệp này (không tính là thiếu).</p>` : ""}`;
   }
 
-  function valuationHtml(m) {
+  function valuationHtml(m, opts) {
+    const local = isLocalSurface(opts);
     const v = m.valuation;
     const g = unknownGroups(m).find((x) => x.theme === "valuation");
     const valEst = v.establishes.length ? itemListHtml(v.establishes.map((e) => Object.assign({}, e, {
       detail: [e.availability ? e.availability.label : "", e.shareBasis, e.peer ? `So với nhóm tương tự: ${e.peer.status.label}${e.peer.count !== null ? ` · ${e.peer.count} mã` : ""}` : ""].filter(Boolean).join(" · "),
-    }))) : '<p class="cockpit-note">Chưa có phương pháp định giá nào có giá trị được giữ lại.</p>';
+    })), { hideNumericValue: !local }) : '<p class="cockpit-note">Chưa có phương pháp định giá nào có giá trị được giữ lại.</p>';
     return `<div class="wb-keyline">${pillHtml(v.relativeState, "valuation_state")} ${v.displayState ? `<span class="cockpit-note">${h(v.displayState.label)}</span>` : ""} ${v.shareBasis ? `<span class="cockpit-note">${h(v.shareBasis.label)}</span>` : ""}</div>
       <div class="wb-dim-caveat">${h(DIMENSIONS.valuation.caveat)} Giá trị hợp lý: ${v.intrinsic ? `${h(v.intrinsic.readiness.label)} — ${h(v.intrinsic.reason.label)}` : "chưa được công bố"}. Giá mục tiêu: ${h(v.targetPrice.label)}.</div>
-      <h6>Chỉ số tính được (để tham khảo)</h6>${valEst}
+      <h6>Chỉ số tính được (để tham khảo)</h6>
+      ${!local && v.establishes.length ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}${valEst}
       <h6 class="mt-3">Chỉ số chưa tính được</h6>${g && g.items.length ? unknownThemeHtml(g) : '<p class="cockpit-note">Không có phương pháp nào bị thiếu.</p>'}
       ${g && g.notApplicable.length ? `<p class="cockpit-note" data-reason-category="NOT_APPLICABLE">Không áp dụng cho loại hình doanh nghiệp này (không phải thiếu dữ liệu): ${g.notApplicable.map((x) => `<span data-code="${h(x.raw)}" title="${h(x.reasonRaw)}">${h(x.label)}</span>`).join(", ")}.</p>` : ""}`;
   }
 
-  function conditionsHtml(m) {
+  function conditionsHtml(m, opts) {
     const c = m.conditions;
     return `<p class="cockpit-note">Các mốc để biết khi nào nhận định được xác nhận, yếu đi hoặc cần xem lại. Điều kiện cho phiên tương lai không bao giờ được hiển thị như đã xảy ra.</p>
-      <h6>Xác nhận</h6>${c.confirmation.map(conditionHtml).join("")}${referenceHtml(c.reference)}
+      <h6>Xác nhận</h6>${c.confirmation.map((cond) => conditionHtml(cond, opts)).join("")}${referenceHtml(c.reference, opts)}
       ${c.bull ? `<div class="cockpit-note">Kịch bản tích cực — ${h(c.bull.status.label)}${c.bull.reason ? `: ${h(c.bull.reason.label)}` : ""}</div>` : ""}
       <h6 class="mt-3">Suy yếu</h6>${c.weakening.length ? `<ul class="wb-items">${c.weakening.map((w) => `<li class="wb-item">${kindBadgeHtml(w.kind)} <span class="wb-item-label">${h(w.label)}</span>${w.detail ? `<div class="wb-item-meta">${h(w.detail)}</div>` : ""}</li>`).join("")}</ul>` : '<p class="cockpit-note">Chưa có điều kiện suy yếu riêng.</p>'}
-      <h6 class="mt-3">Vô hiệu / xem xét lại</h6>${c.invalidation.map(conditionHtml).join("")}
+      <h6 class="mt-3">Vô hiệu / xem xét lại</h6>${c.invalidation.map((cond) => conditionHtml(cond, opts)).join("")}
       ${c.fundamentalInvalidation ? `<div class="wb-condition" data-condition-role="fundamental-invalidation"><div class="wb-condition-head"><b>Điều kiện về nền tảng</b> ${pillHtml(c.fundamentalInvalidation.statusRaw, "invalidation_state")} ${c.fundamentalInvalidation.fired ? '<span class="cockpit-state tone-adverse" data-fired="producer-reported">Dữ liệu ghi nhận đã xảy ra</span>' : '<span class="cockpit-state tone-neutral" data-fired="future">Chưa xảy ra — điều kiện cho kỳ báo cáo tới</span>'}</div>
         ${c.fundamentalInvalidation.dimension ? `<div><b>Khía cạnh</b> ${h(c.fundamentalInvalidation.dimension)}${c.fundamentalInvalidation.baseline ? ` · hiện tại ${h(c.fundamentalInvalidation.baseline)}` : ""}${c.fundamentalInvalidation.watch ? ` · cần xem lại nếu chuyển sang ${h(c.fundamentalInvalidation.watch)}` : ""}</div>` : ""}
         ${c.fundamentalInvalidation.asOf ? `<div class="cockpit-note">Kỳ cơ sở ${h(c.fundamentalInvalidation.asOf)}</div>` : ""}</div>` : ""}`;
@@ -1489,18 +1606,20 @@
   function dossierHtml(m, opts) {
     const o = opts || {};
     if (!m) return '<div class="cockpit-note" data-dossier-unavailable="true">Chưa có dữ liệu để lập hồ sơ cho mã này.</div>';
+    const surface = resolvePublicationSurface(o);
+    const surfOpts = { publicationSurface: surface };
     const entry = o.journalEntry || null;
     const ev = m.evidence;
     const fundUnavailable = m.fundamentals.unavailable.length;
-    return `${overviewHtml(m, { saved: Boolean(entry), inCompare: o.inCompare })}
+    return `${overviewHtml(m, { saved: Boolean(entry), inCompare: o.inCompare, publicationSurface: surface })}
       <div class="wb-deep-head"><h3 class="wb-deep-title">Tìm hiểu sâu hơn</h3><p class="cockpit-note mb-0">Mở từng phần để xem đầy đủ con số, bằng chứng, kỳ báo cáo và lý do gốc.</p></div>
       ${sectionHtml("wb-sec-notes", "Ghi chú của bạn", entry ? `${entry.questions.filter((q) => q.status === "open").length} câu hỏi đang mở` : "chưa lưu", notesHtml(m, entry, o.stale), Boolean(entry))}
       ${sectionHtml("wb-sec-evidence", "Toàn bộ điểm tích cực và điểm cần thận trọng", `${ev.support.length} tích cực · ${ev.counter.length} cần thận trọng`, `<p class="cockpit-note">Mỗi điểm được xếp theo chiều của chính dữ liệu (tích cực hay bất lợi) và nhóm theo khía cạnh. Số lượng mỗi bên không cho biết bên nào đúng hơn.</p><div class="wb-two-col"><div><h6>Điểm tích cực</h6>${itemsByDimensionHtml(ev.support, "Chưa có điểm tích cực nào được ghi nhận cho phiên này.")}</div><div><h6>Điểm cần thận trọng</h6>${itemsByDimensionHtml(ev.counter, "Chưa có điểm bất lợi nào được ghi nhận cho phiên này.")}</div></div>${ev.neutral.length ? `<h6 class="mt-3">Đang chờ / trung tính</h6>${itemsByDimensionHtml(ev.neutral, "")}` : ""}`, false)}
-      ${sectionHtml("wb-sec-conditions", "Điều kiện xác nhận, suy yếu và xem xét lại", "", conditionsHtml(m), false)}
+      ${sectionHtml("wb-sec-conditions", "Điều kiện xác nhận, suy yếu và xem xét lại", "", conditionsHtml(m, surfOpts), false)}
       ${sectionHtml("wb-sec-posture", "Trạng thái hành động và các kịch bản", "", strategyHtml(m), false)}
-      ${sectionHtml("wb-sec-technical", "Giá, kỹ thuật và thị trường", "", technicalHtml(m), false)}
-      ${sectionHtml("wb-sec-fundamentals", "Số liệu tài chính", `${m.fundamentals.establishes.length} có số liệu · ${fundUnavailable} chưa dùng được`, fundamentalsHtml(m), false)}
-      ${sectionHtml("wb-sec-valuation", "Định giá chi tiết", `${m.valuation.establishes.length} tính được · ${m.valuation.unavailable.length} chưa tính được`, valuationHtml(m), false)}
+      ${sectionHtml("wb-sec-technical", "Giá, kỹ thuật và thị trường", "", technicalHtml(m, surfOpts), false)}
+      ${sectionHtml("wb-sec-fundamentals", "Số liệu tài chính", `${m.fundamentals.establishes.length} có số liệu · ${fundUnavailable} chưa dùng được`, fundamentalsHtml(m, surfOpts), false)}
+      ${sectionHtml("wb-sec-valuation", "Định giá chi tiết", `${m.valuation.establishes.length} tính được · ${m.valuation.unavailable.length} chưa tính được`, valuationHtml(m, surfOpts), false)}
       ${sectionHtml("wb-sec-questions", "Câu hỏi cần kiểm chứng", `${m.gaps.length} câu hỏi`, questionsHtml(m, entry), false)}
       ${sectionHtml("wb-sec-freshness", "Độ mới của dữ liệu", `${m.freshness.currentAxes}/${m.freshness.axes.length} nhóm thuộc phiên hiện tại`, freshnessHtml(m), false)}
       ${sectionHtml("wb-sec-history", "Lịch sử công khai", "", o.historyHtml || historyPlaceholderHtml(), false)}
@@ -1604,6 +1723,9 @@
         if (!Object.keys(md).length) return { ticker: m.ticker, reason: "VALUE_MISSING" };
         const base = { ticker: m.ticker, period: str(md.period_basis), shareBasis: str(md.share_basis), entityClass: m.entityClass, status: str(md.status) };
         if (md.availability_state === "NOT_AVAILABLE" || /BLOCK/.test(str(md.status))) return Object.assign(base, { reason: "METHOD_BLOCKED", detail: codeLabel(arr(md.blocker_reason_codes)[0] || md.status, "diagnostic_reason").label });
+        if (!hasValue(md.value) && md.value_redacted_for_public === true) {
+          return Object.assign(base, { value: null, valueRedacted: true, display: "Có dữ liệu nghiên cứu (chỉ hiện trạng thái)", availability: codeLabel(md.availability_state, "availability_state").label });
+        }
         if (!hasValue(md.value)) return Object.assign(base, { reason: "VALUE_MISSING" });
         return Object.assign(base, { value: md.value, display: `${formatNumber(md.value, 2)}×`, availability: codeLabel(md.availability_state, "availability_state").label });
       });
@@ -1618,7 +1740,7 @@
         const base = { ticker: m.ticker, period: f.periods.join("→") || f.asOf, method: f.method, scope: f.scope.join(","), entityClass: m.entityClass };
         if (f.notApplicable) return Object.assign(base, { reason: "NOT_APPLICABLE" });
         if (!f.ready) return Object.assign(base, { reason: f.blocked ? "METHOD_BLOCKED" : "VALUE_MISSING", detail: f.reasons[0] ? codeLabel(f.reasons[0]).label : "" });
-        return Object.assign(base, { value: f.value, display: f.valueText, provider: f.providers.join(", ") });
+        return Object.assign(base, { value: f.value, valueRedacted: f.redacted, display: f.valueText || "Có dữ liệu nghiên cứu (chỉ hiện trạng thái)", provider: f.providers.join(", ") });
       });
       return compareRow("fundamental", id, featureLabel(id), cells);
     }).filter((row) => row.cells.some((cl) => cl.value !== undefined));
@@ -1656,22 +1778,32 @@
     const raw = String(period || "");
     return /^\d{4}/.test(raw) ? raw : codeLabel(raw).label;
   }
-  function compareCellHtml(cell) {
-    if (cell.value !== undefined) return `<strong>${h(cell.display)}</strong>${cell.period ? `<div class="cockpit-note">${h(periodText(cell.period))}</div>` : ""}`;
+  function compareCellHtml(cell, opts) {
+    const local = isLocalSurface(opts);
+    if (cell.value !== undefined) {
+      if (local && cell.value !== null && !cell.valueRedacted) {
+        return `<strong>${h(cell.display)}</strong>${cell.period ? `<div class="cockpit-note">${h(periodText(cell.period))}</div>` : ""}`;
+      }
+      return `<span class="cockpit-note" data-public-status-only="true">Có dữ liệu nghiên cứu (chỉ hiện trạng thái)</span>${cell.period ? `<div class="cockpit-note">${h(periodText(cell.period))}</div>` : ""}`;
+    }
     return `<span class="cockpit-note">${h(NC_REASONS[cell.reason] || "Chưa có dữ liệu")}${cell.detail ? ` · ${h(cell.detail)}` : ""}</span>${cell.period ? `<div class="cockpit-note">${h(periodText(cell.period))}</div>` : ""}`;
   }
-  function compareTableHtml(rows, tickers, mode) {
+  function compareTableHtml(rows, tickers, mode, opts) {
     if (!rows.length) return `<p class="cockpit-note">${mode === "comparable" ? "Không có chỉ tiêu nào cùng phương pháp, cùng kỳ và cùng cơ sở cho các mã đã chọn." : "Không có hàng nào bị loại."}</p>`;
-    return `<div class="table-responsive"><table class="cockpit-table wb-table wb-compare-table"><thead><tr><th>Chỉ tiêu</th>${tickers.map((t) => `<th>${h(t)}</th>`).join("")}${mode === "comparable" ? "" : "<th>Lý do không so sánh</th>"}</tr></thead><tbody>${rows.map((r) => `<tr data-compare-row="${h(r.id)}" data-comparable="${r.comparable ? "true" : "false"}"><th scope="row">${h(r.label)}${mode === "comparable" ? "" : ' <span class="cockpit-state tone-watch">KHÔNG SO SÁNH ĐƯỢC</span>'}</th>${r.cells.map((cl) => `<td>${compareCellHtml(cl)}</td>`).join("")}${mode === "comparable" ? "" : `<td>${h(r.reasons.map((x) => x.label).join(" · "))}</td>`}</tr>`).join("")}</tbody></table></div>`;
+    return `<div class="table-responsive"><table class="cockpit-table wb-table wb-compare-table"><thead><tr><th>Chỉ tiêu</th>${tickers.map((t) => `<th>${h(t)}</th>`).join("")}${mode === "comparable" ? "" : "<th>Lý do không so sánh</th>"}</tr></thead><tbody>${rows.map((r) => `<tr data-compare-row="${h(r.id)}" data-comparable="${r.comparable ? "true" : "false"}"><th scope="row">${h(r.label)}${mode === "comparable" ? "" : ' <span class="cockpit-state tone-watch">KHÔNG SO SÁNH ĐƯỢC</span>'}</th>${r.cells.map((cl) => `<td>${compareCellHtml(cl, opts)}</td>`).join("")}${mode === "comparable" ? "" : `<td>${h(r.reasons.map((x) => x.label).join(" · "))}</td>`}</tr>`).join("")}</tbody></table></div>`;
   }
 
   function comparisonHtml(cmp, opts) {
     const o = opts || {};
     if (!cmp) return "";
+    const surface = resolvePublicationSurface(o);
+    const local = surface === "LOCAL";
+    const surfOpts = { publicationSurface: surface };
     const t = cmp.tickers;
-    return `<section class="wb-compare-result" aria-labelledby="wb-compare-heading">
+    return `<section class="wb-compare-result" aria-labelledby="wb-compare-heading" data-publication-surface="${h(surface)}">
       <h2 id="wb-compare-heading" class="h5" tabindex="-1">So sánh ${h(t.join(", "))} · phiên ${h(cmp.session || "—")}</h2>
       <p class="cockpit-note">Thứ tự giữ nguyên như bạn chọn. Không có điểm, xếp hạng hay mã "thắng". Mỗi tư thế là của Producer cho từng mã.</p>
+      ${!local ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}
       <div class="wb-actions" role="group" aria-label="Thao tác với so sánh">
         <button type="button" class="btn btn-sm ${o.saved ? "btn-outline-warning" : "btn-outline-light"}" data-wb-action="${o.saved ? "compare-unsave" : "compare-save"}" aria-pressed="${o.saved ? "true" : "false"}">${o.saved ? "Bỏ khỏi sổ nghiên cứu" : "Lưu so sánh vào sổ"}</button>
         <button type="button" class="btn btn-sm btn-outline-light" data-wb-action="compare-export-json">Xuất so sánh (JSON)</button>
@@ -1683,7 +1815,7 @@
       ${cmp.bankMix ? '<div class="wb-bank-note" role="note"><b>Ngân hàng và doanh nghiệp phi ngân hàng</b>: mô hình kinh tế khác nhau (thu nhập lãi, nợ xấu, đòn bẩy theo quy định). Các chỉ số như P/E, P/S, EV/Doanh thu hay biên lợi nhuận được đánh dấu không so sánh được giữa hai nhóm.</div>' : ""}
       <h3 class="h6 mt-3">Số liệu cùng phương pháp, cùng kỳ, cùng cơ sở</h3>
       <p class="cockpit-note">Chỉ đặt cạnh nhau. Không tính chênh lệch, trung bình hay thứ hạng.</p>
-      ${compareTableHtml(cmp.comparable, t, "comparable")}
+      ${compareTableHtml(cmp.comparable, t, "comparable", surfOpts)}
       <h3 class="h6 mt-3">Thống kê liên mã</h3>
       <p class="cockpit-note">${cmp.permittedStatistics.length ? `Hợp đồng dữ liệu cho phép: ${h(cmp.permittedStatistics.join(", "))}.` : "Hợp đồng dữ liệu đã công bố không cho phép phép tính liên mã nào, nên trang không tính."}${cmp.blockedOutputs.length ? ` Đầu ra bị chặn: ${h(cmp.blockedOutputs.map((b) => `${b.label} (${b.state})`).join(" · "))}.` : ""}</p>
       <h3 class="h6 mt-3">Bối cảnh cùng ngành</h3>
@@ -1696,7 +1828,7 @@
       }).join("")}</tbody></table></div>
       <h3 class="h6 mt-3">So sánh không đủ điều kiện</h3>
       <p class="cockpit-note">Các chỉ tiêu dưới đây được hiển thị cạnh nhau nhưng KHÔNG so sánh được, kèm lý do.</p>
-      ${compareTableHtml(cmp.notComparable, t, "not")}
+      ${compareTableHtml(cmp.notComparable, t, "not", surfOpts)}
     </section>`;
   }
 
@@ -1971,33 +2103,41 @@
   // ---------------------------------------------------------------------------------------
   // Export: JSON + printable HTML
   // ---------------------------------------------------------------------------------------
-  function exportItem(it) {
+  function exportItem(it, local) {
     const out = { evidence_kind: it.kind, dimension: it.dimension, label: it.label };
-    ["raw", "value", "detail", "period", "source"].forEach((k) => { if (hasValue(it[k])) out[k === "raw" ? "producer_code" : k] = it[k]; });
+    const hideVal = !local && Boolean(it.numeric);
+    ["raw", "value", "detail", "period", "source"].forEach((k) => {
+      if (k === "value" && hideVal) {
+        out.value_status = "PUBLIC_STATUS_ONLY";
+        return;
+      }
+      if (hasValue(it[k])) out[k === "raw" ? "producer_code" : k] = it[k];
+    });
     if (it.citation) out.citation = it.citation;
     return out;
   }
-  function dossierExportRecord(m) {
+  function dossierExportRecord(m, local) {
+    const mapItem = (it) => exportItem(it, local);
     return {
       ticker: m.ticker, session: m.session, sector: m.sector.label, entity_class: m.entityClass,
       producer_state: {
         research_action_posture: m.posture.raw, posture_label: m.posture.label, evidence_currency: m.posture.evidenceCurrencyRaw,
         posture_condition_class: m.posture.conditionClass ? m.posture.conditionClass.raw : null,
         entry_state: m.strategy.entryState, entry_action: m.strategy.entryAction, policy_version: m.posture.policyVersion,
-        producer_reasons: m.posture.reasons.map(exportItem),
+        producer_reasons: m.posture.reasons.map(mapItem),
         scenarios: m.strategy.scenarios.map((s) => ({ case: s.case, status: s.status.raw, reason: s.reason ? s.reason.raw : null, probability: s.probability.raw })),
       },
       adverse_conditions: m.adverse.map((a) => ({ label: a.label, producer_code: a.raw || null })),
-      evidence_for: m.evidence.support.map(exportItem),
-      evidence_against: m.evidence.counter.map(exportItem),
-      evidence_neutral: m.evidence.neutral.map(exportItem),
-      fundamentals: { period: m.fundamentals.period, freshness: m.fundamentals.freshness, establishes: m.fundamentals.establishes.map(exportItem), unavailable: m.fundamentals.unavailable.map(exportItem), limitations: m.fundamentals.limitations },
-      valuation: { relative_research_state: m.valuation.relativeState, establishes: m.valuation.establishes.map(exportItem), unavailable: m.valuation.unavailable.map(exportItem), target_price: "NOT_EMITTED", probability: "NOT_EMITTED" },
+      evidence_for: m.evidence.support.map(mapItem),
+      evidence_against: m.evidence.counter.map(mapItem),
+      evidence_neutral: m.evidence.neutral.map(mapItem),
+      fundamentals: { period: m.fundamentals.period, freshness: m.fundamentals.freshness, establishes: m.fundamentals.establishes.map(mapItem), unavailable: m.fundamentals.unavailable.map(mapItem), limitations: m.fundamentals.limitations },
+      valuation: { relative_research_state: m.valuation.relativeState, establishes: m.valuation.establishes.map(mapItem), unavailable: m.valuation.unavailable.map(mapItem), target_price: "NOT_EMITTED", probability: "NOT_EMITTED" },
       conditions: {
-        confirmation: m.conditions.confirmation.map((c) => ({ status: c.statusRaw, boundary: c.boundary ? c.boundary.raw : null, operator: c.operator ? c.operator.raw : null, level: c.level, is_future_condition: c.isFuture, fired: c.fired })),
-        reference_trigger: m.conditions.reference ? { level: m.conditions.reference.level, producer_state: m.conditions.reference.stateRaw, satisfied_per_producer: m.conditions.reference.satisfied, entry_authority: m.conditions.reference.entryAuthority } : null,
+        confirmation: m.conditions.confirmation.map((c) => ({ status: c.statusRaw, boundary: c.boundary ? c.boundary.raw : null, operator: c.operator ? c.operator.raw : null, level: local ? c.level : null, is_future_condition: c.isFuture, fired: c.fired })),
+        reference_trigger: m.conditions.reference ? { level: local ? m.conditions.reference.level : null, producer_state: m.conditions.reference.stateRaw, satisfied_per_producer: m.conditions.reference.satisfied, entry_authority: m.conditions.reference.entryAuthority } : null,
         weakening: m.conditions.weakening.map((w) => ({ label: w.label, detail: w.detail })),
-        invalidation: m.conditions.invalidation.map((c) => ({ status: c.statusRaw, boundary: c.boundary ? c.boundary.raw : null, operator: c.operator ? c.operator.raw : null, level: c.level, semantic: c.semantic, fired: c.fired })),
+        invalidation: m.conditions.invalidation.map((c) => ({ status: c.statusRaw, boundary: c.boundary ? c.boundary.raw : null, operator: c.operator ? c.operator.raw : null, level: local ? c.level : null, semantic: c.semantic, fired: c.fired })),
         fundamental_invalidation: m.conditions.fundamentalInvalidation ? { status: m.conditions.fundamentalInvalidation.statusRaw, dimension: m.conditions.fundamentalInvalidation.dimension, fired: m.conditions.fundamentalInvalidation.fired } : null,
       },
       gaps: m.gaps.map((g) => ({ kind: g.kind, axis: g.axis, label: g.label, detail: g.detail, verification_question: g.question.text })),
@@ -2005,9 +2145,9 @@
       provenance: m.provenance,
     };
   }
-  function comparisonExportRecord(cmp) {
+  function comparisonExportRecord(cmp, local) {
     if (!cmp) return null;
-    const row = (r) => ({ id: r.id, label: r.label, comparable: r.comparable, not_comparable_reasons: r.reasons.map((x) => x.code), cells: r.cells.map((cl) => ({ ticker: cl.ticker, value: cl.value === undefined ? null : cl.value, period: cl.period || null, reason: cl.reason || null })) });
+    const row = (r) => ({ id: r.id, label: r.label, comparable: r.comparable, not_comparable_reasons: r.reasons.map((x) => x.code), cells: r.cells.map((cl) => ({ ticker: cl.ticker, value: local ? (cl.value === undefined ? null : cl.value) : null, value_status: !local && cl.value !== undefined ? "PUBLIC_STATUS_ONLY" : undefined, period: cl.period || null, reason: cl.reason || null })) });
     return {
       tickers: cmp.tickers, session: cmp.session, bank_non_bank_mix: cmp.bankMix,
       producer_state: cmp.producerState.map((p) => ({ ticker: p.ticker, research_action_posture: p.postureRaw, entity_class: p.entityClass })),
@@ -2018,12 +2158,16 @@
   }
   function buildDossierExport(input) {
     const i = obj(input);
+    const surface = resolvePublicationSurface(i);
+    const local = surface === "LOCAL";
     const dossiers = arr(i.dossiers).filter(Boolean);
     const indexDoc = obj(i.indexDoc);
     const notes = arr(i.journalEntries).filter(Boolean);
     return {
       schema_version: EXPORT_SCHEMA,
       export_kind: "USER_RESEARCH_DOSSIER",
+      publication_surface: surface,
+      data_rights_note: local ? null : PUBLIC_STATUS_ONLY_NOTE,
       exported_at: nowIso(i.now),
       disclaimer: DISCLAIMER,
       not_a_sealed_producer_packet: true,
@@ -2037,8 +2181,8 @@
         primary_action_decision_source: str(obj(indexDoc.decision_authority).primary_action_decision_source) || null,
         rendered_by: "Dashboard investigation workbench (client-side regrouping of published fields)",
       },
-      dossiers: dossiers.map(dossierExportRecord),
-      comparison: comparisonExportRecord(i.comparison),
+      dossiers: dossiers.map((m) => dossierExportRecord(m, local)),
+      comparison: comparisonExportRecord(i.comparison, local),
       user_notes: {
         label: "Ghi chú của người dùng — không phải dữ liệu Producer",
         entries: notes.map((e) => JSON.parse(JSON.stringify(e))),
@@ -2048,7 +2192,9 @@
 
   function printableHtml(doc) {
     const d = obj(doc);
-    const list = (items) => arr(items).length ? `<ul>${arr(items).map((x) => `<li>${h(x.label)}${x.value ? ` — <b>${h(x.value)}</b>` : ""}${x.detail ? ` (${h(x.detail)})` : ""}${x.period ? ` · kỳ ${h(x.period)}` : ""} <small>[${h((EVIDENCE_KINDS[x.evidence_kind] || {}).label || x.evidence_kind || "")}]</small></li>`).join("")}</ul>` : "<p><i>Không có mục nào.</i></p>";
+    const surface = resolvePublicationSurface(d);
+    const local = surface === "LOCAL";
+    const list = (items) => arr(items).length ? `<ul>${arr(items).map((x) => `<li>${h(x.label)}${x.value ? ` — <b>${h(x.value)}</b>` : (x.value_status === "PUBLIC_STATUS_ONLY" ? " — <i>Có dữ liệu nghiên cứu (chỉ hiện trạng thái)</i>" : "")}${x.detail ? ` (${h(x.detail)})` : ""}${x.period ? ` · kỳ ${h(x.period)}` : ""} <small>[${h((EVIDENCE_KINDS[x.evidence_kind] || {}).label || x.evidence_kind || "")}]</small></li>`).join("")}</ul>` : "<p><i>Không có mục nào.</i></p>";
     const dossierSection = (r) => `<section><h2>${h(r.ticker)} <small>${h(r.sector || "")} · phiên ${h(r.session || "")}</small></h2>
       <p><b>Tư thế của Producer:</b> ${h(r.producer_state.posture_label)} <small>(${h(r.producer_state.research_action_posture || "")})</small></p>
       ${r.adverse_conditions.length ? `<div class="adverse"><b>Điều kiện bất lợi:</b><ul>${r.adverse_conditions.map((a) => `<li>${h(a.label)}</li>`).join("")}</ul></div>` : ""}
@@ -2063,7 +2209,7 @@
       <h3>Nguồn gốc</h3><ul class="mono">${r.provenance.map((p) => `<li>${h(p.label)}: ${h(p.value)}</li>`).join("")}</ul></section>`;
     const cmp = d.comparison;
     const cmpSection = cmp ? `<section><h2>So sánh ${h(cmp.tickers.join(", "))}</h2><p>Không xếp hạng, không chấm điểm. Thống kê liên mã: ${h(Array.isArray(cmp.cross_security_statistics) ? cmp.cross_security_statistics.join(", ") : "không được hợp đồng dữ liệu cho phép")}.</p>
-      <h3>Cùng cơ sở (đặt cạnh nhau)</h3><ul>${cmp.comparable_side_by_side.map((r) => `<li>${h(r.label)}: ${r.cells.map((c) => `${h(c.ticker)} ${h(c.value === null ? "—" : formatNumber(c.value, 4))}`).join(" | ")}</li>`).join("") || "<li><i>Không có</i></li>"}</ul>
+      <h3>Cùng cơ sở (đặt cạnh nhau)</h3><ul>${cmp.comparable_side_by_side.map((r) => `<li>${h(r.label)}: ${r.cells.map((c) => `${h(c.ticker)} ${h(c.value === null ? (c.value_status === "PUBLIC_STATUS_ONLY" ? "có dữ liệu (chỉ hiện trạng thái)" : "—") : formatNumber(c.value, 4))}`).join(" | ")}</li>`).join("") || "<li><i>Không có</i></li>"}</ul>
       <h3>Không so sánh được</h3><ul>${cmp.not_comparable.map((r) => `<li>${h(r.label)}: ${h(r.not_comparable_reasons.map((x) => NC_REASONS[x] || x).join(", "))}</li>`).join("") || "<li><i>Không có</i></li>"}</ul></section>` : "";
     const notes = arr(obj(d.user_notes).entries);
     const notesSection = `<section class="notes"><h2>${h(obj(d.user_notes).label || "Ghi chú của người dùng")}</h2>${notes.length ? notes.map((e) => `<div><h3>${h(e.tickers.join(", "))}</h3>${e.hypothesis ? `<p><b>Giả thuyết:</b> ${h(e.hypothesis)}</p>` : ""}<ul>${e.questions.map((q) => `<li>[${q.status === "reviewed" ? "đã xem xét" : "đang mở"}] ${h(q.text)}</li>`).join("")}</ul>${e.conditions.length ? `<p><b>Điều kiện theo dõi:</b></p><ul>${e.conditions.map((c) => `<li>${h(c.text)}</li>`).join("")}</ul>` : ""}</div>`).join("") : "<p><i>Không có ghi chú.</i></p>"}</section>`;
@@ -2071,6 +2217,7 @@
 <style>body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#111;background:#fff;max-width:900px;margin:24px auto;padding:0 16px}h1{font-size:20px}h2{font-size:17px;border-bottom:1px solid #ccc;padding-bottom:4px;margin-top:28px}h3{font-size:14px;margin:14px 0 4px}small{color:#555;font-weight:400}.disclaimer{border:2px solid #b45309;background:#fff7ed;padding:10px 12px;border-radius:6px}.adverse{border-left:4px solid #b91c1c;padding-left:10px}.notes{border:1px dashed #a16207;background:#fefce8;padding:8px 14px;border-radius:6px}.mono{font-family:ui-monospace,Consolas,monospace;font-size:11px;word-break:break-all}@media print{body{margin:0}section{break-inside:avoid-page}}</style></head><body>
 <h1>Hồ sơ nghiên cứu cá nhân — ${h((d.tickers || []).join(", "))}</h1>
 <p class="disclaimer"><b>Chỉ phục vụ nghiên cứu.</b> ${h(d.disclaimer || DISCLAIMER)}</p>
+${!local ? `<p class="disclaimer" data-public-status-note="true">${h(d.data_rights_note || PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}
 <p><small>Phiên dữ liệu ${h(d.session || "—")} · xuất lúc ${h(d.exported_at || "")} · nguồn ${h(obj(d.source).source_artifact_identity || "—")}</small></p>
 ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
 </body></html>`;
@@ -2204,6 +2351,11 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
       journalEntry: entry, inCompare: UI.compare.includes(model.ticker), stale: entry ? entryStaleness(entry, doc) : null,
       historyHtml: UI.history[model.ticker] ? historyHtml(UI.history[model.ticker]) : null,
     })}`;
+    if (typeof window !== "undefined" && window.VSValuationCoverage && typeof window.VSValuationCoverage.renderTickerPanelInto === "function") {
+      window.VSValuationCoverage.renderTickerPanelInto("ws-ticker-valuation-coverage", model.ticker, UI.dossierCard || null, {
+        session: doc && doc.as_of_session,
+      });
+    }
     if (focus) focusHeading("wb-dossier-heading");
   }
   function download(filename, text, type) {
@@ -2247,13 +2399,16 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     if (UI.dossierPending && UI.dossierPending.key === key) { UI.dossierPending.focus ||= focus; return; }
     flushJournal();
     const token = ++UI.dossierToken;
-    UI.dossier = null; UI.dossierKey = null; UI.dossierPending = null;
+    UI.dossier = null; UI.dossierCard = null; UI.dossierKey = null; UI.dossierPending = null;
+    const vcHost = document.getElementById("ws-ticker-valuation-coverage");
     if (!ticker) {
       root.innerHTML = '<p class="cockpit-note">Chọn một mã ở ô "Mã" phía trên, hoặc mở "Xem luận điểm" từ danh sách, để lập hồ sơ điều tra.</p>';
+      if (vcHost) vcHost.innerHTML = '<p class="cockpit-note">Chọn một mã để xem bảng định giá chi tiết theo từng phương pháp.</p>';
       return;
     }
     if (!doc.cards[ticker]) {
       root.innerHTML = `<div class="cockpit-note" data-dossier-unavailable="true">Không tìm thấy mã "${h(requested)}" trong dữ liệu phiên ${h(doc.as_of_session)}. Không chọn mã thay thế.</div>`;
+      if (vcHost) vcHost.innerHTML = "";
       return;
     }
     const pending = { key, focus };
@@ -2270,6 +2425,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
       if (!card) { card = doc.cards[ticker]; partial = true; }
       const model = buildDossier(card, { ticker, session: doc.as_of_session, sourceArtifactIdentity: doc.source_artifact_identity, decisionSource: obj(doc.decision_authority).primary_action_decision_source });
       UI.dossier = model;
+      UI.dossierCard = card;
       UI.dossierKey = partial ? null : key;
       paintDossier(doc, partial, pending.focus);
     });
@@ -2587,6 +2743,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
 
   return {
     JOURNAL_STORAGE_KEY, JOURNAL_SCHEMA, EXPORT_SCHEMA, MIN_COMPARE, MAX_COMPARE, LIMITS, DISCLAIMER, EVIDENCE_KINDS, HISTORY_SOURCES, WB_LABELS,
+    PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface,
     codeLabel, codePolarity, reasonDimension, featureLabel, axisLabel, sanitizeText, stableHash, normTicker,
     buildDossier, dossierHtml, verificationQuestion,
     validateComparisonRequest, buildComparison, comparisonHtml, refusalHtml, permittedCrossSecurityStatistics,

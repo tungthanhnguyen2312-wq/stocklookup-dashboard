@@ -28,9 +28,12 @@ if __name__ == "__main__":
     raise SystemExit(1)
 
 import argparse
+import copy
 import csv
 import hashlib
+import io
 import json
+import math
 import os
 import re
 import shutil
@@ -141,6 +144,8 @@ OPTIONAL_SAFE_WEB_ARTIFACTS = {
     "data/dashboard_home_summary.js",
     "data/capability_sync_summary.json",
     "data/technical_structure_index.json",
+    "data/valuation_coverage_summary.json",
+    "data/valuation_methods_index.json",
 }
 SAFE_WEB_ARTIFACTS = set(COPY_ARTIFACTS) | {
     "data/screener_data.js", "data/build_info.json", "data/build_info.js",
@@ -149,6 +154,299 @@ NEVER_PUBLISH = {
     "vn_stock.db", "config.json", "publish_log.txt", "tickers.txt",
     "sync_and_publish.bat", "sync_and_push.bat",
 }
+
+PUBLICATION_SURFACE_PUBLIC = "PUBLIC"
+PUBLICATION_SURFACE_LOCAL = "LOCAL"
+PUBLIC_STATUS_ONLY_NOTE = (
+    "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)"
+)
+
+# Provider-derived numeric fields that must NOT be copied into PUBLIC web data files.
+# Counts/coverage (denominator, observed_ticker_count, peer_count, advancing/declining,
+# usable_ratio, etc.) and official issuer filing containers remain intact.
+PROVIDER_NUMERIC_KEYS = frozenset({
+    "value",
+    "current_price",
+    "price",
+    "close",
+    "open",
+    "high",
+    "low",
+    "change_points",
+    "change_percent",
+    "change_pct",
+    "ret1d",
+    "ret_1m",
+    "ret_3m",
+    "ret_6m",
+    "ret_12m",
+    "mom20d",
+    "vol20d",
+    "ma20",
+    "ma50",
+    "ma100",
+    "ma200",
+    "rsi14",
+    "macd",
+    "macd_sig",
+    "macd_hist",
+    "rel_vol",
+    "mkt_rel_mom",
+    "sec_rel_mom",
+    "bos_dist_pct",
+    "pivot",
+    "confirm_val",
+    "inval_val",
+    "trigger_level",
+    "invalidation_level",
+    "current_session_volume",
+    "volume",
+    "research_value",
+    "ratio",
+    "peer_median",
+    "percentile",
+    "premium_or_discount_to_peer_median",
+    "momentum_percentile_descriptive",
+    "peer_median_momentum_20d",
+    "median_momentum_20d",
+    "observed_multiple",
+    "score_or_value",
+    "equity_value",
+    "enterprise_value",
+    "per_share_value",
+    "score",
+    "nearest_threshold_value",
+    "illustrative_multiple",
+    "reference_price_vnd",
+    "eps",
+    "bvps",
+    "pe",
+    "pb",
+    "roe",
+    "roa",
+    "gtgd20_ty",
+    "pct_from_52w_high",
+    "rs_rating",
+    "foreign_room_pct",
+    "chg_today_pct",
+    "ownership_percentage",
+    "ownership_percent",
+    "ownership_pct",
+    "shares_owned",
+    "shares",
+    "issue_share",
+    "outstanding_shares",
+    "value_per_share",
+    "exercise_ratio",
+})
+
+OFFICIAL_FILING_PRESERVED_CONTAINERS = frozenset({
+    "official_financial_context",
+    "observations",
+    "shadow_rows",
+})
+
+PROVIDER_CSV_NUMERIC_COLUMNS = frozenset({
+    "close",
+    "open",
+    "high",
+    "low",
+    "volume",
+    "chg_today_pct",
+    "change_pct",
+    "ret_1m",
+    "ret_3m",
+    "ret_6m",
+    "ret_12m",
+    "pct_from_52w_high",
+    "gtgd20_ty",
+    "rel_vol",
+    "rs_rating",
+    "rsi14",
+    "pe",
+    "pb",
+    "roe",
+    "roa",
+    "foreign_room_pct",
+    "ma20",
+    "ma50",
+    "ma100",
+    "ma200",
+    "macd",
+    "macd_sig",
+    "macd_hist",
+})
+
+
+def normalize_publication_surface(raw: object | None = None) -> str:
+    """Normalize publication surface flag; missing or unknown fails safe to PUBLIC."""
+    candidate = raw
+    if candidate is None:
+        candidate = os.environ.get("STOCK_LOOKUP_PUBLICATION_SURFACE")
+    if isinstance(candidate, str) and candidate.strip().upper() == PUBLICATION_SURFACE_LOCAL:
+        return PUBLICATION_SURFACE_LOCAL
+    return PUBLICATION_SURFACE_PUBLIC
+
+
+def _is_finite_number(value: object) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def _strip_provider_numbers_recursive(node: object) -> object:
+    if isinstance(node, list):
+        return [_strip_provider_numbers_recursive(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out: dict[str, object] = {}
+    redacted_any = False
+    for key, val in node.items():
+        if key in OFFICIAL_FILING_PRESERVED_CONTAINERS:
+            out[key] = copy.deepcopy(val)
+        elif key in PROVIDER_NUMERIC_KEYS and _is_finite_number(val):
+            out[key] = None
+            redacted_any = True
+        elif isinstance(val, (dict, list)):
+            out[key] = _strip_provider_numbers_recursive(val)
+        else:
+            out[key] = val
+    if redacted_any:
+        out["value_redacted_for_public"] = True
+    return out
+
+
+def sanitize_public_data_payload(
+    payload: object,
+    *,
+    publication_surface: object | None = None,
+) -> object:
+    """Return a surface-appropriate copy of a JSON data payload.
+
+    - PUBLIC (default / missing): removes provider-derived numeric values (setting
+      value_redacted_for_public=True on affected objects) while preserving statuses,
+      periods, freshness, authority tiers, counts/coverage, and official issuer filings.
+    - LOCAL: returns a deep copy with all numeric fields preserved verbatim.
+    """
+    surface = normalize_publication_surface(publication_surface)
+    if surface == PUBLICATION_SURFACE_LOCAL:
+        result = copy.deepcopy(payload)
+        if isinstance(result, dict):
+            result["publication_surface"] = PUBLICATION_SURFACE_LOCAL
+        return result
+    result = _strip_provider_numbers_recursive(payload)
+    if isinstance(result, dict):
+        result["publication_surface"] = PUBLICATION_SURFACE_PUBLIC
+        result["data_rights_note"] = PUBLIC_STATUS_ONLY_NOTE
+    return result
+
+
+def sanitize_public_csv_rows(
+    rows: list[dict[str, str]],
+    *,
+    publication_surface: object | None = None,
+) -> list[dict[str, str]]:
+    """Strip provider-derived numeric CSV columns on PUBLIC; keep verbatim on LOCAL."""
+    surface = normalize_publication_surface(publication_surface)
+    if surface == PUBLICATION_SURFACE_LOCAL:
+        return [dict(row) for row in rows]
+    cleaned: list[dict[str, str]] = []
+    for row in rows:
+        out = dict(row)
+        for key in list(out.keys()):
+            if key in PROVIDER_CSV_NUMERIC_COLUMNS:
+                out[key] = ""
+        cleaned.append(out)
+    return cleaned
+
+
+def _safe_atomic_write_text(target: Path, content: str) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        atomic_write_file(target, content, encoding="utf-8", newline="\n")
+    except RuntimeError:
+        tmp = target.with_suffix(target.suffix + ".tmp")
+        tmp.write_text(content, encoding="utf-8", newline="\n")
+        os.replace(tmp, target)
+
+
+def publish_artifact_for_surface(
+    source: Path,
+    target: Path,
+    *,
+    relative: str,
+    publication_surface: object | None = None,
+) -> bool:
+    """Copy or surface-sanitize one artifact from source -> target.
+
+    Returns True when target was written/updated, False when already up-to-date.
+    """
+    surface = normalize_publication_surface(publication_surface)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if surface == PUBLICATION_SURFACE_LOCAL:
+        if target.exists() and sha256(source) == sha256(target):
+            return False
+        validator = validate_json_file if relative.endswith(".json") else None
+        try:
+            atomic_copy_file(source, target, validator=validator)
+        except RuntimeError:
+            tmp = target.with_suffix(target.suffix + ".tmp")
+            shutil.copy2(source, tmp)
+            os.replace(tmp, target)
+        return True
+
+    # PUBLIC surface: never copy provider-derived numeric fields into public data files.
+    if relative.endswith(".json"):
+        raw_payload = json.loads(source.read_text(encoding="utf-8-sig"))
+        sanitized = sanitize_public_data_payload(raw_payload, publication_surface=PUBLICATION_SURFACE_PUBLIC)
+        encoded = json.dumps(sanitized, ensure_ascii=False, indent=2) + "\n"
+        if target.exists() and target.read_text(encoding="utf-8") == encoded:
+            return False
+        _safe_atomic_write_text(target, encoded)
+        return True
+
+    if relative.startswith("data/") and relative.endswith(".js"):
+        raw_text = source.read_text(encoding="utf-8-sig")
+        match = re.match(r"^(\s*window\.[A-Za-z0-9_]+\s*=\s*)(.+?)(;?\s*)$", raw_text, flags=re.S)
+        if match:
+            try:
+                raw_payload = json.loads(match.group(2))
+            except json.JSONDecodeError:
+                raw_payload = None
+            if raw_payload is not None:
+                sanitized = sanitize_public_data_payload(
+                    raw_payload, publication_surface=PUBLICATION_SURFACE_PUBLIC
+                )
+                encoded = (
+                    f"{match.group(1)}"
+                    + json.dumps(sanitized, ensure_ascii=False, separators=(",", ":"))
+                    + ";\n"
+                )
+                if target.exists() and target.read_text(encoding="utf-8") == encoded:
+                    return False
+                _safe_atomic_write_text(target, encoded)
+                return True
+
+    if relative == "screen_snapshot.csv":
+        rows, fields = read_csv_rows(source)
+        sanitized_rows = sanitize_public_csv_rows(rows, publication_surface=PUBLICATION_SURFACE_PUBLIC)
+        buf = io.StringIO()
+        writer = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(sanitized_rows)
+        encoded = buf.getvalue()
+        if target.exists() and target.read_text(encoding="utf-8") == encoded:
+            return False
+        _safe_atomic_write_text(target, encoded)
+        return True
+
+    if target.exists() and sha256(source) == sha256(target):
+        return False
+    try:
+        atomic_copy_file(source, target, validator=None)
+    except RuntimeError:
+        tmp = target.with_suffix(target.suffix + ".tmp")
+        shutil.copy2(source, tmp)
+        os.replace(tmp, target)
+    return True
 
 
 def normalize_web_artifact_relative(raw: str) -> str | None:
@@ -297,23 +595,20 @@ def plan_copy_artifacts() -> list[str]:
     return planned
 
 
-def copy_public_artifacts() -> list[str]:
-    """Apply: actually copy the artifacts computed by plan_copy_artifacts(). LIVE only."""
+def copy_public_artifacts(*, publication_surface: object | None = None) -> list[str]:
+    """Apply: copy or surface-sanitize artifacts computed by plan_copy_artifacts(). LIVE only."""
     if BACKEND_ROOT == WEB_ROOT:
         log("Nguồn backend và web trùng nhau; bỏ qua self-copy.")
         return []
+    surface = normalize_publication_surface(publication_surface)
     copied: list[str] = []
     for relative in COPY_ARTIFACTS:
         source, target = BACKEND_ROOT / relative, WEB_ROOT / relative
         if not source.exists():
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists() and sha256(source) == sha256(target):
-            continue
-        validator = validate_json_file if relative.endswith(".json") else None
-        atomic_copy_file(source, target, validator=validator)
-        copied.append(relative)
-    log(f"Đã copy {len(copied)} artifact từ backend: {', '.join(copied) or '(không đổi)'}")
+        if publish_artifact_for_surface(source, target, relative=relative, publication_surface=surface):
+            copied.append(relative)
+    log(f"Đã copy {len(copied)} artifact từ backend (surface={surface}): {', '.join(copied) or '(không đổi)'}")
     return copied
 
 
@@ -449,12 +744,20 @@ def build_signature(market_session: str, head: str) -> str:
 # ---------------------------------------------------------------------------
 
 def screener_fallback_content(rows: list[dict[str, str]], breadth: list[dict[str, str]],
-                              market_session: str, generated_at: str) -> str:
+                              market_session: str, generated_at: str,
+                              *, publication_surface: object | None = None) -> str:
     """Pure: the exact text that would become data/screener_data.js. No I/O."""
-    meta = {"schema_version": 1, "generated_at": generated_at, "market_session": market_session}
+    surface = normalize_publication_surface(publication_surface)
+    meta = {
+        "schema_version": 1,
+        "generated_at": generated_at,
+        "market_session": market_session,
+        "publication_surface": surface,
+    }
+    surface_rows = sanitize_public_csv_rows(rows, publication_surface=surface)
     return (
         "window.SCREENER_DATA_META = " + json.dumps(meta, ensure_ascii=False, separators=(",", ":")) + ";\n"
-        "window.SCREEN_ROWS = " + json.dumps(typed_rows(rows), ensure_ascii=False, separators=(",", ":")) + ";\n"
+        "window.SCREEN_ROWS = " + json.dumps(typed_rows(surface_rows), ensure_ascii=False, separators=(",", ":")) + ";\n"
         "window.BREADTH_ROWS = " + json.dumps(typed_rows(breadth), ensure_ascii=False, separators=(",", ":")) + ";\n"
     )
 
@@ -469,13 +772,15 @@ def file_entry(relative: str) -> dict[str, object]:
 
 
 def compute_manifest(rows: list[dict[str, str]], breadth: list[dict[str, str]],
-                     market_session: str, head: str) -> tuple[dict[str, object], str]:
+                     market_session: str, head: str,
+                     *, publication_surface: object | None = None) -> tuple[dict[str, object], str]:
     """Pure: compute the manifest dict + the screener_data.js content it references.
 
     Reads existing on-disk files (screen_snapshot.csv, market_breadth.csv, the
     build-signature inputs, and the previous data/build_info.json if present)
     but never writes anything. Safe to call in dry-run.
     """
+    surface = normalize_publication_surface(publication_surface)
     signature = build_signature(market_session, head)
     build_id = f"{market_session}-{head[:7]}-{signature[:10]}"
     existing_path = WEB_ROOT / "data/build_info.json"
@@ -487,7 +792,9 @@ def compute_manifest(rows: list[dict[str, str]], breadth: list[dict[str, str]],
             existing = {}
     generated_at = (existing.get("generated_at") if existing.get("build_id") == build_id else None)
     generated_at = str(generated_at or datetime.now(VN_TZ).isoformat(timespec="seconds"))
-    screener_js_content = screener_fallback_content(rows, breadth, market_session, generated_at)
+    screener_js_content = screener_fallback_content(
+        rows, breadth, market_session, generated_at, publication_surface=surface
+    )
     tracked_files = ["screen_snapshot.csv", "market_breadth.csv"]
     tracked_files += [name for name in ("ai_report_latest.md", "ai_report_latest.json")
                       if (source_root(name) / name).exists()]
@@ -535,6 +842,7 @@ def compute_manifest(rows: list[dict[str, str]], breadth: list[dict[str, str]],
 
     manifest: dict[str, object] = {
         "schema_version": 1,
+        "publication_surface": surface,
         "build_id": build_id,
         "generated_at": generated_at,
         "market_session": market_session,
@@ -543,6 +851,8 @@ def compute_manifest(rows: list[dict[str, str]], breadth: list[dict[str, str]],
         "price_basis_contract": basis_contract,
         "files": files,
     }
+    if surface == PUBLICATION_SURFACE_PUBLIC:
+        manifest["data_rights_note"] = PUBLIC_STATUS_ONLY_NOTE
     return manifest, screener_js_content
 
 
@@ -808,7 +1118,14 @@ def main() -> int:
     parser.add_argument("--cockpit-projection-source", type=Path, help="Explicit current_decision_cockpit_projection.json from one session operation.")
     parser.add_argument("--expected-cockpit-session", help="Required retained research session for the cockpit payload.")
     parser.add_argument("--expected-cockpit-operation-identity", help="Required Daily Research Session Operation identity for the cockpit payload.")
+    parser.add_argument(
+        "--surface",
+        choices=(PUBLICATION_SURFACE_PUBLIC, PUBLICATION_SURFACE_LOCAL),
+        default=None,
+        help="Target publication surface (PUBLIC strips provider-derived numbers; LOCAL preserves them). Defaults to PUBLIC.",
+    )
     args = parser.parse_args()
+    surface = normalize_publication_surface(args.surface)
 
     global LIVE_MODE, COCKPIT_SOURCE
     LIVE_MODE = args.live
@@ -839,7 +1156,9 @@ def main() -> int:
         rows, breadth, market_session = validate_snapshot()
         cockpit = validate_cockpit_projection(expected_session=args.expected_cockpit_session, expected_operation_identity=args.expected_cockpit_operation_identity)
         copy_plan = plan_copy_artifacts()
-        manifest, screener_js_content = compute_manifest(rows, breadth, market_session, head)
+        manifest, screener_js_content = compute_manifest(
+            rows, breadth, market_session, head, publication_surface=surface
+        )
         version_plan = plan_asset_versions(str(manifest["build_id"]))
         validate_json_artifacts()
         whitelist = build_whitelist()
@@ -860,7 +1179,7 @@ def main() -> int:
         return 0
 
     try:
-        copy_public_artifacts()
+        copy_public_artifacts(publication_surface=surface)
         cockpit_copied = copy_cockpit_projection()
         log(f"Cockpit projection {'copied' if cockpit_copied else 'already matched'}.")
         write_build_manifest(manifest, screener_js_content)

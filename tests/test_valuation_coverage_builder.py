@@ -1,0 +1,482 @@
+"""Unit tests for tools/build_valuation_coverage.py and publish_dashboard allowlist."""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+if str(REPO_ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "tools"))
+
+import build_valuation_coverage as bvc
+import publish_dashboard
+
+
+SAMPLE_SIX_TICKERS = {
+    "EVF": {
+        "ticker": "EVF",
+        "valuation_methods": {
+            "EV/EBITDA": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "EV/EBITDA", "period_basis": "EXISTING_CURRENT_VALUATION_METHOD", "status": "NOT_APPLICABLE", "value": None},
+            "EV/EBITDA_CALC_READY": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "denominator_period_semantics": "SINGLE_REPORTING_PERIOD_NOT_ANNUALIZED", "method_id": "EV/EBITDA_CALC_READY", "period_basis": "2026-Q1", "status": "NOT_APPLICABLE", "value": None},
+            "EV/Sales": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "EV/Sales", "p3f_method_status": "NOT_APPLICABLE", "period_basis": "EXISTING_CURRENT_VALUATION_METHOD", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "source_status": "NOT_APPLICABLE", "status": "NOT_APPLICABLE", "value": None},
+            "P/B": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "P/B", "p3f_method_status": "NOT_APPLICABLE", "period_basis": "EXISTING_CURRENT_VALUATION_METHOD", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "source_status": "NOT_APPLICABLE", "status": "NOT_APPLICABLE", "value": None},
+            "P/B_CURRENT_RESEARCH": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "P/B_CURRENT_RESEARCH", "period_basis": "POINT_IN_TIME_BALANCE_SHEET", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "status": "NOT_APPLICABLE", "value": None},
+            "P/E": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["PARENT_PROFIT_NOT_QUALIFIED", "SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "P/E", "p3f_method_status": "NOT_APPLICABLE", "period_basis": "EXISTING_CURRENT_VALUATION_METHOD", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "source_status": "NOT_APPLICABLE", "status": "INPUT_BLOCKED", "value": None},
+            "P/E_TTM": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "P/E_TTM", "period_basis": "TTM_SUM", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "status": "NOT_APPLICABLE", "value": None},
+            "P/S": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "P/S", "p3f_method_status": "NOT_APPLICABLE", "period_basis": "EXISTING_CURRENT_VALUATION_METHOD", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "source_status": "NOT_APPLICABLE", "status": "NOT_APPLICABLE", "value": None},
+            "P/S_TTM": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "P/S_TTM", "period_basis": "TTM_SUM", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "status": "NOT_APPLICABLE", "value": None},
+            "market_cap": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "market_cap", "p3f_method_status": "RESEARCH_USABLE", "period_basis": "EXISTING_CURRENT_VALUATION_METHOD", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "source_status": "RESEARCH_USABLE", "status": "RESEARCH_USABLE", "value": 8023969211100.0},
+        },
+    },
+    "HPG": {
+        "ticker": "HPG",
+        "valuation_methods": {
+            "EV/EBITDA": {"applicability": "APPLICABLE", "blocker_reason_codes": ["EXACT_EBITDA_COMPARABILITY_NOT_RETAINED"], "method_id": "EV/EBITDA", "period_basis": "EXISTING_CURRENT_VALUATION_METHOD", "status": "INPUT_BLOCKED", "value": None},
+            "EV/EBITDA_CALC_READY": {"applicability": "APPLICABLE", "blocker_reason_codes": ["ebitda_not_ready", "unusable_term:cash_and_cash_equivalents", "unusable_term:total_interest_bearing_debt"], "method_id": "EV/EBITDA_CALC_READY", "period_basis": "2026-Q2", "status": "INPUT_BLOCKED", "value": None},
+            "EV/Sales": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "EV/Sales", "period_basis": "2024", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "source_status": "RESEARCH_USABLE", "status": "RESEARCH_USABLE", "value": 1.7578},
+            "P/B": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/B", "period_basis": "2024", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "source_status": "RESEARCH_USABLE", "status": "RESEARCH_USABLE", "value": 1.4654},
+            "P/B_CURRENT_RESEARCH": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/B_CURRENT_RESEARCH", "period_basis": "POINT_IN_TIME_BALANCE_SHEET", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "status": "RESEARCH_USABLE", "value": 1.2019},
+            "P/B_OFFICIAL_RESEARCH": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/B_OFFICIAL_RESEARCH", "period_basis": "2026-H1", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "status": "RESEARCH_USABLE", "value": 1.1872},
+            "P/E": {"applicability": "APPLICABLE", "blocker_reason_codes": ["PARENT_PROFIT_NOT_QUALIFIED"], "method_id": "P/E", "source_status": "BLOCKED", "status": "INPUT_BLOCKED", "value": None},
+            "P/E_REPORTED_PERIOD": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/E_REPORTED_PERIOD", "period_basis": "2026-H1", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "status": "RESEARCH_USABLE", "value": 10.8534},
+            "P/E_TOTAL_INCLUDING_NCI": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/E_TOTAL_INCLUDING_NCI", "period_basis": "2024", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "source_status": "RESEARCH_USABLE", "status": "RESEARCH_USABLE", "value": 13.9779},
+            "P/E_TTM": {"applicability": "APPLICABLE", "blocker_reason_codes": ["TTM_INPUT_UNAVAILABLE", "PARENT_PROFIT_NOT_QUALIFIED"], "method_id": "P/E_TTM", "period_basis": "TTM_SUM", "status": "INPUT_BLOCKED", "value": None},
+            "P/S": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/S", "period_basis": "2024", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "source_status": "RESEARCH_USABLE", "status": "RESEARCH_USABLE", "value": 1.2100},
+            "P/S_REPORTED_PERIOD": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/S_REPORTED_PERIOD", "period_basis": "2026-H1", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "status": "RESEARCH_USABLE", "value": 1.5548},
+            "P/S_TTM": {"applicability": "APPLICABLE", "blocker_reason_codes": ["TTM_INPUT_UNAVAILABLE"], "method_id": "P/S_TTM", "period_basis": "TTM_SUM", "status": "INPUT_BLOCKED", "value": None},
+            "market_cap": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "market_cap", "share_basis": "CURRENT_SHARE_RESEARCH_PROXY", "source_status": "RESEARCH_USABLE", "status": "RESEARCH_USABLE", "value": 168014993948000.0},
+        },
+    },
+    "PAN": {
+        "ticker": "PAN",
+        "valuation_methods": {
+            "EV/EBITDA": {"applicability": "APPLICABLE", "blocker_reason_codes": ["EXACT_EBITDA_COMPARABILITY_NOT_RETAINED"], "method_id": "EV/EBITDA", "status": "INPUT_BLOCKED", "value": None},
+            "EV/EBITDA_CALC_READY": {"applicability": "APPLICABLE", "blocker_reason_codes": ["ebitda_not_ready"], "method_id": "EV/EBITDA_CALC_READY", "status": "INPUT_BLOCKED", "value": None},
+            "EV/Sales": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "EV/Sales", "status": "RESEARCH_USABLE", "value": 0.7733},
+            "P/B": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/B", "status": "RESEARCH_USABLE", "value": 0.4258},
+            "P/B_CURRENT_RESEARCH": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/B_CURRENT_RESEARCH", "status": "RESEARCH_USABLE", "value": 0.3916},
+            "P/E": {"applicability": "APPLICABLE", "blocker_reason_codes": ["PARENT_PROFIT_NOT_QUALIFIED"], "method_id": "P/E", "status": "INPUT_BLOCKED", "value": None},
+            "P/E_TOTAL_INCLUDING_NCI": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/E_TOTAL_INCLUDING_NCI", "status": "RESEARCH_USABLE", "value": 3.2325},
+            "P/E_TTM": {"applicability": "APPLICABLE", "blocker_reason_codes": ["TTM_INPUT_UNAVAILABLE", "PARENT_PROFIT_NOT_QUALIFIED"], "method_id": "P/E_TTM", "status": "INPUT_BLOCKED", "value": None},
+            "P/S": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/S", "status": "RESEARCH_USABLE", "value": 0.2331},
+            "P/S_TTM": {"applicability": "APPLICABLE", "blocker_reason_codes": ["TTM_INPUT_UNAVAILABLE"], "method_id": "P/S_TTM", "status": "INPUT_BLOCKED", "value": None},
+            "market_cap": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "market_cap", "status": "RESEARCH_USABLE", "value": 3772631148300.0},
+        },
+    },
+    "POW": {
+        "ticker": "POW",
+        "valuation_methods": {
+            "EV/EBITDA": {"applicability": "APPLICABLE", "blocker_reason_codes": ["EXACT_EBITDA_COMPARABILITY_NOT_RETAINED"], "method_id": "EV/EBITDA", "status": "INPUT_BLOCKED", "value": None},
+            "EV/EBITDA_CALC_READY": {"applicability": "APPLICABLE", "blocker_reason_codes": ["ebitda_not_ready"], "method_id": "EV/EBITDA_CALC_READY", "status": "INPUT_BLOCKED", "value": None},
+            "EV/Sales": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "EV/Sales", "status": "RESEARCH_USABLE", "value": 1.7023},
+            "P/B": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/B", "status": "RESEARCH_USABLE", "value": 1.1676},
+            "P/B_CURRENT_RESEARCH": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/B_CURRENT_RESEARCH", "status": "RESEARCH_USABLE", "value": 0.9806},
+            "P/E": {"applicability": "APPLICABLE", "blocker_reason_codes": ["PARENT_PROFIT_NOT_QUALIFIED"], "method_id": "P/E", "status": "INPUT_BLOCKED", "value": None},
+            "P/E_TOTAL_INCLUDING_NCI": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/E_TOTAL_INCLUDING_NCI", "status": "RESEARCH_USABLE", "value": 33.4303},
+            "P/E_TTM": {"applicability": "APPLICABLE", "blocker_reason_codes": ["TTM_INPUT_UNAVAILABLE", "PARENT_PROFIT_NOT_QUALIFIED"], "method_id": "P/E_TTM", "status": "INPUT_BLOCKED", "value": None},
+            "P/S": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "P/S", "status": "RESEARCH_USABLE", "value": 1.3362},
+            "P/S_TTM": {"applicability": "APPLICABLE", "blocker_reason_codes": ["TTM_INPUT_UNAVAILABLE"], "method_id": "P/S_TTM", "status": "INPUT_BLOCKED", "value": None},
+            "market_cap": {"applicability": "APPLICABLE", "blocker_reason_codes": [], "method_id": "market_cap", "status": "RESEARCH_USABLE", "value": 40495563081600.0},
+        },
+    },
+    "SSI": {
+        "ticker": "SSI",
+        "valuation_methods": {
+            "EV/EBITDA": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "EV/EBITDA", "status": "NOT_APPLICABLE", "value": None},
+            "EV/EBITDA_CALC_READY": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "EV/EBITDA_CALC_READY", "status": "NOT_APPLICABLE", "value": None},
+            "EV/Sales": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "EV/Sales", "status": "NOT_APPLICABLE", "value": None},
+            "P/B": {"applicability": "APPLICABLE", "blocker_reason_codes": ["CURRENT_COMMON_OUTSTANDING_COVERAGE_NOT_PROVEN_THROUGH_PRICE_SESSION", "STALE_SHARE_FAIL_CLOSED_CORPORATE_ACTION_OR_UNVERIFIABLE_FRESHNESS", "missing_explicit_official_ex_date_on_share_relevant_event"], "method_id": "P/B", "status": "INPUT_BLOCKED", "value": None},
+            "P/B_CURRENT_RESEARCH": {"applicability": "APPLICABLE", "blocker_reason_codes": ["MARKET_CAP_RESEARCH_INPUT_UNAVAILABLE"], "method_id": "P/B_CURRENT_RESEARCH", "status": "INPUT_BLOCKED", "value": None},
+            "P/E": {"applicability": "APPLICABLE", "blocker_reason_codes": ["CURRENT_COMMON_OUTSTANDING_COVERAGE_NOT_PROVEN_THROUGH_PRICE_SESSION", "STALE_SHARE_FAIL_CLOSED_CORPORATE_ACTION_OR_UNVERIFIABLE_FRESHNESS", "missing_explicit_official_ex_date_on_share_relevant_event"], "method_id": "P/E", "status": "INPUT_BLOCKED", "value": None},
+            "P/E_TTM": {"applicability": "APPLICABLE", "blocker_reason_codes": ["TTM_INPUT_UNAVAILABLE", "PARENT_PROFIT_NOT_QUALIFIED"], "method_id": "P/E_TTM", "status": "INPUT_BLOCKED", "value": None},
+            "P/S": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "P/S", "status": "NOT_APPLICABLE", "value": None},
+            "P/S_TTM": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "P/S_TTM", "status": "NOT_APPLICABLE", "value": None},
+            "market_cap": {"applicability": "APPLICABLE", "blocker_reason_codes": ["CURRENT_COMMON_OUTSTANDING_COVERAGE_NOT_PROVEN_THROUGH_PRICE_SESSION", "STALE_SHARE_FAIL_CLOSED_CORPORATE_ACTION_OR_UNVERIFIABLE_FRESHNESS", "missing_explicit_official_ex_date_on_share_relevant_event"], "method_id": "market_cap", "status": "INPUT_BLOCKED", "value": None},
+        },
+    },
+    "VCB": {
+        "ticker": "VCB",
+        "valuation_methods": {
+            "EV/EBITDA": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "EV/EBITDA", "status": "NOT_APPLICABLE", "value": None},
+            "EV/EBITDA_CALC_READY": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "EV/EBITDA_CALC_READY", "status": "NOT_APPLICABLE", "value": None},
+            "EV/Sales": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "EV/Sales", "status": "NOT_APPLICABLE", "value": None},
+            "P/B": {"applicability": "APPLICABLE", "blocker_reason_codes": ["CURRENT_COMMON_OUTSTANDING_COVERAGE_NOT_PROVEN_THROUGH_PRICE_SESSION", "STALE_SHARE_FAIL_CLOSED_CORPORATE_ACTION_OR_UNVERIFIABLE_FRESHNESS", "missing_explicit_official_ex_date_on_share_relevant_event"], "method_id": "P/B", "status": "INPUT_BLOCKED", "value": None},
+            "P/B_CURRENT_RESEARCH": {"applicability": "APPLICABLE", "blocker_reason_codes": ["MARKET_CAP_RESEARCH_INPUT_UNAVAILABLE"], "method_id": "P/B_CURRENT_RESEARCH", "status": "INPUT_BLOCKED", "value": None},
+            "P/E": {"applicability": "APPLICABLE", "blocker_reason_codes": ["CURRENT_COMMON_OUTSTANDING_COVERAGE_NOT_PROVEN_THROUGH_PRICE_SESSION", "FINANCIAL_VALUE_SCALE_NOT_CANONICAL_FOR_CURRENT_VALUATION", "STALE_SHARE_FAIL_CLOSED_CORPORATE_ACTION_OR_UNVERIFIABLE_FRESHNESS", "missing_explicit_official_ex_date_on_share_relevant_event"], "method_id": "P/E", "status": "INPUT_BLOCKED", "value": None},
+            "P/E_TTM": {"applicability": "APPLICABLE", "blocker_reason_codes": ["TTM_INPUT_UNAVAILABLE", "PARENT_PROFIT_NOT_QUALIFIED"], "method_id": "P/E_TTM", "status": "INPUT_BLOCKED", "value": None},
+            "P/S": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "P/S", "status": "NOT_APPLICABLE", "value": None},
+            "P/S_TTM": {"applicability": "NOT_APPLICABLE", "blocker_reason_codes": ["SECTOR_ENTITY_METHOD_NOT_SUPPORTED"], "method_id": "P/S_TTM", "status": "NOT_APPLICABLE", "value": None},
+            "market_cap": {"applicability": "APPLICABLE", "blocker_reason_codes": ["CURRENT_COMMON_OUTSTANDING_COVERAGE_NOT_PROVEN_THROUGH_PRICE_SESSION", "STALE_SHARE_FAIL_CLOSED_CORPORATE_ACTION_OR_UNVERIFIABLE_FRESHNESS", "missing_explicit_official_ex_date_on_share_relevant_event"], "method_id": "market_cap", "status": "INPUT_BLOCKED", "value": None},
+        },
+    },
+}
+
+
+class ValuationCoverageBuilderTests(unittest.TestCase):
+    def test_counts_six_ticker_sample_with_exact_partition(self) -> None:
+        summary = bvc.compute_valuation_coverage(
+            SAMPLE_SIX_TICKERS,
+            session="2026-11-27",
+            denominator=6,
+            source_artifact_identity="sha256:sample",
+            denominator_source="sample_fixture",
+        )
+        self.assertEqual(summary["status"], "AVAILABLE")
+        self.assertEqual(summary["as_of_session"], "2026-11-27")
+        self.assertEqual(summary["denominator"], 6)
+
+        by_id = {row["method_id"]: row for row in summary["metrics"]}
+        self.assertEqual(by_id["market_cap"]["official"], 0)
+        self.assertEqual(by_id["market_cap"]["research"], 4)
+        self.assertEqual(by_id["market_cap"]["usable"], 4)
+        self.assertEqual(by_id["market_cap"]["blocked"], 2)
+        self.assertEqual(by_id["market_cap"]["not_applicable"], 0)
+
+        self.assertEqual(by_id["EV/EBITDA"]["usable"], 0)
+        self.assertEqual(by_id["EV/EBITDA"]["blocked"], 3)
+        self.assertEqual(by_id["EV/EBITDA"]["not_applicable"], 3)
+        self.assertEqual(
+            by_id["EV/EBITDA"]["top_blockers"][0],
+            {"code": "EXACT_EBITDA_COMPARABILITY_NOT_RETAINED", "count": 3},
+        )
+
+        # EVF P/E has applicability=NOT_APPLICABLE -> counted as not_applicable, not blocked
+        self.assertEqual(by_id["P/E"]["usable"], 0)
+        self.assertEqual(by_id["P/E"]["blocked"], 5)
+        self.assertEqual(by_id["P/E"]["not_applicable"], 1)
+
+        self.assertEqual(by_id["P/B_OFFICIAL_RESEARCH"]["research"], 1)
+        self.assertEqual(by_id["P/B_OFFICIAL_RESEARCH"]["missing"], 5)
+
+        for row in summary["metrics"]:
+            total = (
+                row["official"]
+                + row["research"]
+                + row["proxy"]
+                + row["blocked"]
+                + row["missing"]
+                + row["not_applicable"]
+            )
+            self.assertEqual(total, 6, f"Partition mismatch for {row['method_id']}")
+
+    def test_official_research_proxy_future_fields_and_blocked_zero_never_usable(self) -> None:
+        records = {
+            "AAA": {
+                "valuation_methods": {
+                    "EPS": {"value": 3200, "status": "OFFICIAL_QUALIFIED", "tier": "OFFICIAL", "share_basis": "OFFICIAL_SHARE_COUNT"},
+                    "BVPS": {"value": 18500, "status": "AVAILABLE", "tier": "PROVIDER_RESEARCH"},
+                    "P/E_TTM": {"value": 10.5, "status": "OFFLINE_RESEARCH_ONLY", "transcription_basis": "DUAL_READER_REVIEWED_TRANSCRIPTION"},
+                    "earnings_yield": {"value": 0.095, "status": "READY_RESEARCH_PROXY"},
+                    "EV/EBITDA": {"value": 0, "status": "INPUT_BLOCKED", "blocker_reason_codes": ["MISSING_DEBT_OR_CASH_INPUTS"]},
+                }
+            },
+            "BBB": {
+                "valuation_methods": {
+                    "EPS": {"value": None, "status": "INPUT_BLOCKED", "blocker_reason_codes": ["EPS_INPUT_UNAVAILABLE"]},
+                    "BVPS": {"value": None, "status": "NOT_APPLICABLE", "applicability": "NOT_APPLICABLE"},
+                    "P/E_TTM": {"value": None, "status": "UNAVAILABLE"},
+                    "earnings_yield": {"value": None, "status": "INPUT_BLOCKED", "blocker_reason_codes": ["EARNINGS_YIELD_INPUT_UNAVAILABLE"]},
+                    "EV/EBITDA": {"value": None, "status": "NOT_APPLICABLE", "applicability": "NOT_APPLICABLE"},
+                }
+            },
+        }
+        summary = bvc.compute_valuation_coverage(records, session="2026-11-27", denominator=2)
+        by_id = {row["method_id"]: row for row in summary["metrics"]}
+
+        self.assertEqual(by_id["EPS"]["official"], 1)
+        self.assertEqual(by_id["EPS"]["research"], 0)
+        self.assertEqual(by_id["EPS"]["blocked"], 1)
+
+        self.assertEqual(by_id["BVPS"]["official"], 0)
+        self.assertEqual(by_id["BVPS"]["research"], 1)
+        self.assertEqual(by_id["BVPS"]["not_applicable"], 1)
+
+        self.assertEqual(by_id["P/E_TTM"]["research"], 1)
+        self.assertEqual(by_id["P/E_TTM"]["missing"], 1)
+
+        self.assertEqual(by_id["earnings_yield"]["proxy"], 1)
+        self.assertEqual(by_id["earnings_yield"]["blocked"], 1)
+
+        # Blocked EV/EBITDA with value=0 must stay blocked, never usable
+        self.assertEqual(by_id["EV/EBITDA"]["usable"], 0)
+        self.assertEqual(by_id["EV/EBITDA"]["blocked"], 1)
+        self.assertEqual(by_id["EV/EBITDA"]["not_applicable"], 1)
+
+    def test_empty_or_missing_denominator_is_unavailable_not_zero(self) -> None:
+        empty = bvc.compute_valuation_coverage({}, session="2026-11-27", denominator=6)
+        self.assertEqual(empty["status"], "UNAVAILABLE")
+        self.assertEqual(empty["metrics"], [])
+
+        no_denom = bvc.compute_valuation_coverage(SAMPLE_SIX_TICKERS, session="2026-11-27", denominator=None)
+        self.assertEqual(no_denom["status"], "UNAVAILABLE")
+        self.assertIsNone(no_denom["denominator"])
+        self.assertEqual(no_denom["metrics"], [])
+
+    def test_projection_strips_bloat_and_respects_public_vs_local_surface(self) -> None:
+        raw = {
+            "P/E_TTM": {
+                "method_id": "P/E_TTM",
+                "value": 12.3,
+                "status": "OFFLINE_RESEARCH_ONLY",
+                "tier": "PROVIDER_RESEARCH",
+                "period_basis": "2026-Q3",
+                "transcription_basis": "DUAL_READER_REVIEWED_TRANSCRIPTION",
+                "blocker_reason_codes": [],
+                "internal_debug_blob": {"huge": [1, 2, 3]},
+                "raw_sql_query": "SELECT * FROM secret",
+            }
+        }
+        # Default / PUBLIC strips provider-derived numeric values and marks value_redacted_for_public
+        slim_public = bvc.project_valuation_methods(raw)
+        self.assertIn("P/E_TTM", slim_public)
+        self.assertIsNone(slim_public["P/E_TTM"]["value"])
+        self.assertTrue(slim_public["P/E_TTM"]["value_redacted_for_public"])
+        self.assertEqual(slim_public["P/E_TTM"]["tier"], "PROVIDER_RESEARCH")
+        self.assertEqual(slim_public["P/E_TTM"]["transcription_basis"], "DUAL_READER_REVIEWED_TRANSCRIPTION")
+        self.assertNotIn("internal_debug_blob", slim_public["P/E_TTM"])
+        self.assertNotIn("raw_sql_query", slim_public["P/E_TTM"])
+
+        # Classification still counts pre-redacted PUBLIC record as RESEARCH (not MISSING)
+        cls_redacted = bvc.classify_method_record("P/E_TTM", slim_public["P/E_TTM"])
+        self.assertEqual(cls_redacted["authority_class"], "RESEARCH")
+        self.assertTrue(cls_redacted["has_usable_value"])
+        self.assertTrue(cls_redacted["is_redacted_public"])
+
+        # LOCAL retains full numeric value while still stripping bloat
+        slim_local = bvc.project_valuation_methods(raw, publication_surface="LOCAL")
+        self.assertEqual(slim_local["P/E_TTM"]["value"], 12.3)
+        self.assertNotIn("internal_debug_blob", slim_local["P/E_TTM"])
+        self.assertNotIn("raw_sql_query", slim_local["P/E_TTM"])
+
+    def test_market_close_turnover_proxy_extraction_and_session_guard(self) -> None:
+        mc = {
+            "session": "2026-11-27",
+            "components": {
+                "universe_turnover_proxy": {
+                    "status": "AVAILABLE",
+                    "method": "AGGREGATED_UNIVERSE_TURNOVER_PROXY",
+                    "authority": "NON_AUTHORITATIVE_RESEARCH_PROXY",
+                    "is_official_liquidity": False,
+                    "ratio": 0.82,
+                    "covered_ticker_count": 800,
+                    "eligible_universe_count": 956,
+                    "coverage_ratio": 0.83682,
+                    "scope": "ELIGIBLE_SAME_SESSION_DESCRIPTIVE_UNIVERSE",
+                    "reason_codes": [],
+                }
+            },
+            "interpretation": {
+                "turnover_proxy_label": "BOUNCE_LOW_LIQUIDITY_UNCONFIRMED",
+            },
+        }
+        extracted = bvc.extract_market_close_turnover_proxy(mc, expected_session="2026-11-27")
+        self.assertIsNotNone(extracted)
+        assert extracted is not None
+        self.assertEqual(extracted["authority"], "NON_AUTHORITATIVE_RESEARCH_PROXY")
+        self.assertFalse(extracted["is_official_liquidity"])
+        self.assertEqual(extracted["turnover_proxy_label"], "BOUNCE_LOW_LIQUIDITY_UNCONFIRMED")
+        # Default PUBLIC strips ratio and marks redacted while keeping coverage counts
+        self.assertIsNone(extracted["ratio"])
+        self.assertTrue(extracted["value_redacted_for_public"])
+        self.assertEqual(extracted["covered_ticker_count"], 800)
+
+        extracted_local = bvc.extract_market_close_turnover_proxy(
+            mc, expected_session="2026-11-27", publication_surface="LOCAL"
+        )
+        assert extracted_local is not None
+        self.assertEqual(extracted_local["ratio"], 0.82)
+
+        # Mismatched session fails closed to None
+        self.assertIsNone(bvc.extract_market_close_turnover_proxy(mc, expected_session="2026-11-28"))
+
+    def test_public_safety_guard_rejects_secrets_and_local_paths(self) -> None:
+        with self.assertRaises(ValueError):
+            bvc.assert_public_safe({"api_key": "secret-token"})
+        with self.assertRaises(ValueError):
+            bvc.assert_public_safe({"note": r"T:\StockLookup\private\file.json"})
+        with self.assertRaises(ValueError):
+            bvc.assert_public_safe({"note": "/Users/alice/private/file.json"})
+        # Relative public hint passes cleanly
+        bvc.assert_public_safe({"source_artifact_path_hint": "data/workspace_index.json"})
+
+    def test_cli_workspace_dir_and_integrated_decision_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws_dir = root / "data"
+            detail_dir = ws_dir / "workspace_detail"
+            detail_dir.mkdir(parents=True)
+
+            (ws_dir / "workspace_index.json").write_text(
+                json.dumps({
+                    "as_of_session": "2026-11-27",
+                    "source_artifact_identity": "sha256:testws",
+                    "coverage": {"ticker_denominator": 2},
+                    "cards": {"HPG": {}, "SSI": {}},
+                }),
+                encoding="utf-8",
+            )
+            (detail_dir / "H.json").write_text(
+                json.dumps({
+                    "as_of_session": "2026-11-27",
+                    "cards": {
+                        "HPG": {
+                            "ticker": "HPG",
+                            "valuation": {"method_diagnostics": SAMPLE_SIX_TICKERS["HPG"]["valuation_methods"]},
+                        }
+                    },
+                }),
+                encoding="utf-8",
+            )
+            (detail_dir / "S.json").write_text(
+                json.dumps({
+                    "as_of_session": "2026-11-27",
+                    "cards": {
+                        "SSI": {
+                            "ticker": "SSI",
+                            "valuation": {"method_diagnostics": SAMPLE_SIX_TICKERS["SSI"]["valuation_methods"]},
+                        }
+                    },
+                }),
+                encoding="utf-8",
+            )
+
+            out_ws = root / "out_ws.json"
+            rc = bvc.main(["--workspace-dir", str(ws_dir), "--output", str(out_ws)])
+            self.assertEqual(rc, 0)
+            doc = json.loads(out_ws.read_text(encoding="utf-8"))
+            self.assertEqual(doc["status"], "AVAILABLE")
+            self.assertEqual(doc["denominator"], 2)
+            by_id = {m["method_id"]: m for m in doc["metrics"]}
+            self.assertEqual(by_id["market_cap"]["research"], 1)
+            self.assertEqual(by_id["market_cap"]["blocked"], 1)
+
+            # Integrated decision + ticker projection mode
+            id_path = root / "integrated_decision_v1_artifact.json"
+            id_path.write_text(
+                json.dumps({
+                    "as_of_session": "2026-11-27",
+                    "artifact_identity": "sha256:producer",
+                    "coverage": {"ticker_denominator": 6},
+                    "ticker_decisions": list(SAMPLE_SIX_TICKERS.values()),
+                }),
+                encoding="utf-8",
+            )
+            out_id = root / "out_id.json"
+            out_proj = root / "out_proj.json"
+            rc2 = bvc.main([
+                "--integrated-decision",
+                str(id_path),
+                "--output",
+                str(out_id),
+                "--emit-ticker-projection",
+                str(out_proj),
+            ])
+            self.assertEqual(rc2, 0)
+            proj = json.loads(out_proj.read_text(encoding="utf-8"))
+            self.assertEqual(proj["publication_surface"], "PUBLIC")
+            self.assertEqual(proj["ticker_count"], 6)
+            self.assertIn("HPG", proj["tickers"])
+            self.assertIsNone(proj["tickers"]["HPG"]["P/B_CURRENT_RESEARCH"]["value"])
+            self.assertTrue(proj["tickers"]["HPG"]["P/B_CURRENT_RESEARCH"]["value_redacted_for_public"])
+
+            # LOCAL surface preserves numeric values in CLI mode
+            out_proj_local = root / "out_proj_local.json"
+            rc3 = bvc.main([
+                "--integrated-decision",
+                str(id_path),
+                "--output",
+                str(out_id),
+                "--emit-ticker-projection",
+                str(out_proj_local),
+                "--surface",
+                "LOCAL",
+            ])
+            self.assertEqual(rc3, 0)
+            proj_local = json.loads(out_proj_local.read_text(encoding="utf-8"))
+            self.assertEqual(proj_local["publication_surface"], "LOCAL")
+            self.assertEqual(proj_local["tickers"]["HPG"]["P/B_CURRENT_RESEARCH"]["value"], 1.2019)
+
+    def test_publish_dashboard_allows_valuation_coverage_artifacts(self) -> None:
+        self.assertTrue(publish_dashboard.is_safe_web_artifact("data/valuation_coverage_summary.json"))
+        self.assertTrue(publish_dashboard.is_safe_web_artifact("data/valuation_methods_index.json"))
+
+    def test_publish_dashboard_surface_sanitization_public_vs_local_and_missing_default(self) -> None:
+        self.assertEqual(publish_dashboard.normalize_publication_surface(None), "PUBLIC")
+        self.assertEqual(publish_dashboard.normalize_publication_surface(""), "PUBLIC")
+        self.assertEqual(publish_dashboard.normalize_publication_surface("UNKNOWN"), "PUBLIC")
+        self.assertEqual(publish_dashboard.normalize_publication_surface("PUBLIC"), "PUBLIC")
+        self.assertEqual(publish_dashboard.normalize_publication_surface("LOCAL"), "LOCAL")
+
+        sample_payload = {
+            "as_of_session": "2026-11-27",
+            "coverage": {"ticker_denominator": 1683},
+            "tickers": {
+                "PAN": {
+                    "current_price": 28400,
+                    "valuation": {
+                        "method_diagnostics": {
+                            "P/B_CURRENT_RESEARCH": {
+                                "status": "RESEARCH_USABLE",
+                                "value": 0.3916,
+                                "period_basis": "POINT_IN_TIME_BALANCE_SHEET",
+                            }
+                        },
+                        "official_financial_context": [
+                            {"canonical_metric": "revenue", "normalized_value": 123456789, "currency": "VND"}
+                        ],
+                    },
+                }
+            },
+        }
+        pub = publish_dashboard.sanitize_public_data_payload(sample_payload)
+        self.assertEqual(pub["publication_surface"], "PUBLIC")
+        self.assertEqual(pub["data_rights_note"], publish_dashboard.PUBLIC_STATUS_ONLY_NOTE)
+        self.assertEqual(pub["coverage"]["ticker_denominator"], 1683)
+        self.assertIsNone(pub["tickers"]["PAN"]["current_price"])
+        self.assertTrue(pub["tickers"]["PAN"]["value_redacted_for_public"])
+        pb_pub = pub["tickers"]["PAN"]["valuation"]["method_diagnostics"]["P/B_CURRENT_RESEARCH"]
+        self.assertIsNone(pb_pub["value"])
+        self.assertTrue(pb_pub["value_redacted_for_public"])
+        self.assertEqual(pb_pub["status"], "RESEARCH_USABLE")
+        # Official issuer filing context remains intact on PUBLIC
+        self.assertEqual(pub["tickers"]["PAN"]["valuation"]["official_financial_context"][0]["normalized_value"], 123456789)
+
+        loc = publish_dashboard.sanitize_public_data_payload(sample_payload, publication_surface="LOCAL")
+        self.assertEqual(loc["publication_surface"], "LOCAL")
+        self.assertEqual(loc["tickers"]["PAN"]["current_price"], 28400)
+        self.assertEqual(loc["tickers"]["PAN"]["valuation"]["method_diagnostics"]["P/B_CURRENT_RESEARCH"]["value"], 0.3916)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src_json = Path(tmp) / "src.json"
+            dst_pub = Path(tmp) / "pub.json"
+            dst_loc = Path(tmp) / "loc.json"
+            src_json.write_text(json.dumps(sample_payload), encoding="utf-8")
+
+            publish_dashboard.publish_artifact_for_surface(src_json, dst_pub, relative="data/sample.json", publication_surface="PUBLIC")
+            publish_dashboard.publish_artifact_for_surface(src_json, dst_loc, relative="data/sample.json", publication_surface="LOCAL")
+            written_pub = json.loads(dst_pub.read_text(encoding="utf-8"))
+            written_loc = json.loads(dst_loc.read_text(encoding="utf-8"))
+            self.assertEqual(written_pub["publication_surface"], "PUBLIC")
+            self.assertIsNone(written_pub["tickers"]["PAN"]["valuation"]["method_diagnostics"]["P/B_CURRENT_RESEARCH"]["value"])
+            self.assertEqual(written_loc["tickers"]["PAN"]["valuation"]["method_diagnostics"]["P/B_CURRENT_RESEARCH"]["value"], 0.3916)
+
+        # Screener fallback content strips numeric columns on PUBLIC and retains them on LOCAL
+        csv_rows = [{"ticker": "HPG", "exchange": "HSX", "date": "2026-11-27", "close": "27500", "pe": "12.5", "structure": "up"}]
+        pub_js = publish_dashboard.screener_fallback_content(csv_rows, [], "2026-11-27", "2026-11-27T18:00:00+07:00")
+        self.assertIn('"publication_surface":"PUBLIC"', pub_js)
+        self.assertNotIn("27500", pub_js)
+        self.assertNotIn("12.5", pub_js)
+        loc_js = publish_dashboard.screener_fallback_content(csv_rows, [], "2026-11-27", "2026-11-27T18:00:00+07:00", publication_surface="LOCAL")
+        self.assertIn('"publication_surface":"LOCAL"', loc_js)
+        self.assertIn("27500", loc_js)
+        self.assertIn("12.5", loc_js)
+
+
+if __name__ == "__main__":
+    unittest.main()

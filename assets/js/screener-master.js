@@ -19,15 +19,60 @@
   const WORKSPACE_SCHEMA_VERSION = "1.0.0";
   const WORKSPACE_CONTRACT_VERSION = "workspace_index/v1";
   const ENTITY_CLASS_VOCABULARY = ["corporate", "bank", "securities", "insurance", "finance_company"];
+  const PUBLIC_STATUS_ONLY_NOTE = "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)";
+
+  function getSessionCoherence() {
+    if (typeof window !== "undefined" && window.VSSessionCoherence) return window.VSSessionCoherence;
+    if (typeof require === "function") {
+      try { return require("./session-coherence.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
+  function resolvePublicationSurface(explicitOrBuildInfo) {
+    const sc = getSessionCoherence();
+    if (sc && typeof sc.resolvePublicationSurface === "function") {
+      return sc.resolvePublicationSurface(explicitOrBuildInfo);
+    }
+    const pick = (candidate) => {
+      if (typeof candidate === "string") {
+        const upper = candidate.trim().toUpperCase();
+        if (upper === "LOCAL" || upper === "PUBLIC") return upper;
+        return null;
+      }
+      if (candidate && typeof candidate === "object") {
+        const nested = candidate.publicationSurface ?? candidate.publication_surface ?? candidate.surface;
+        const found = pick(nested);
+        if (found) return found;
+        if (candidate.buildInfo && typeof candidate.buildInfo === "object") return pick(candidate.buildInfo);
+      }
+      return null;
+    };
+    const direct = pick(explicitOrBuildInfo);
+    if (direct) return direct;
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    const fromGlobal = scope ? pick(scope.BUILD_INFO || scope.STOCK_LOOKUP_BUILD_INFO) : null;
+    return fromGlobal || "PUBLIC";
+  }
+
+  function isLocalSurface(options) {
+    return resolvePublicationSurface(options) === "LOCAL";
+  }
 
   function normalizeTicker(value) {
     return String(value || "").trim().toUpperCase();
   }
 
-  function formatSessionPercent(fraction) {
+  function formatSessionPercent(fraction, options) {
+    if (fraction === "PUBLIC_STATUS_ONLY") {
+      return { text: "Có dữ liệu (chỉ hiện trạng thái)", cls: "text-muted", valid: true, redacted: true };
+    }
     if (fraction === null || fraction === undefined || fraction === "") return { text: "Chưa đủ dữ liệu", cls: "", valid: false };
     const n = Number(fraction);
     if (!Number.isFinite(n)) return { text: "Chưa đủ dữ liệu", cls: "", valid: false };
+    if (!isLocalSurface(options)) {
+      return { text: "Có dữ liệu (chỉ hiện trạng thái)", cls: "text-muted", valid: true, redacted: true };
+    }
     const pct = n * 100;
     const sign = pct > 0 ? "+" : "";
     const text = `${sign}${pct.toFixed(2)}%`;
@@ -35,8 +80,16 @@
     return { text, cls, valid: true, percent: pct };
   }
 
-  function formatPrice(value, status) {
-    if (value === null || value === undefined || value === "" || status === "PRICE_UNAVAILABLE") {
+  function formatPrice(value, status, options) {
+    if (status === "PRICE_UNAVAILABLE") {
+      return { text: "Chưa có giá", cls: "text-muted", available: false };
+    }
+    if (!isLocalSurface(options)) {
+      const hasStatus = status === "PRICE_AVAILABLE" || status === "AVAILABLE" || (value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)));
+      if (!hasStatus) return { text: "Chưa có giá", cls: "text-muted", available: false };
+      return { text: "Có giá (chỉ hiện trạng thái)", cls: "text-muted", available: true, redacted: true };
+    }
+    if (value === null || value === undefined || value === "") {
       return { text: "Chưa có giá", cls: "text-muted", available: false };
     }
     const n = Number(value);
@@ -57,10 +110,10 @@
     return { text: "Chưa phân loại ngành", cls: "text-muted", available: false };
   }
 
-  function formatLiquidity(liquidity, execution) {
+  function formatLiquidity(liquidity, execution, options) {
     const method = (liquidity && liquidity.method) || "";
     const value = liquidity && liquidity.research_value;
-    if (value !== null && value !== undefined) {
+    if (value !== null && value !== undefined && isLocalSurface(options)) {
       return { text: String(value), cls: "", kind: "numeric" };
     }
     if (method === "LIQUIDITY_RESEARCH_PROXY" || (liquidity && liquidity.status === "AVAILABLE")) {
@@ -249,6 +302,7 @@
 
   return {
     CONTRACT_VERSION, DATA_URL, JS_FALLBACK, WORKSPACE_URL, WORKSPACE_SCHEMA_VERSION, WORKSPACE_CONTRACT_VERSION, ENTITY_CLASS_VOCABULARY,
+    PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface,
     normalizeTicker, formatSessionPercent, formatPrice, formatSector, formatLiquidity, formatFinancial,
     formatFreshness, formatOfficialScope, translateStatus, projectionRows, matchesScreenerFilters, drawerIdentity,
     formatDecisionCell, formatResearchScreenCell, POSTURE_UNAVAILABLE_TEXT, validateProjection, validateWorkspaceProjection,

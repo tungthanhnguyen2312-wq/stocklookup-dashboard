@@ -44,6 +44,57 @@
     HISTORICAL: "HISTORICAL",
   });
 
+  // Publication surface contract (data-rights review 2026-11-29):
+  // PUBLIC (GitHub Pages) must render provider-derived numbers as status-only;
+  // LOCAL (personal dashboard-runtime) may show full values. Missing/unknown fails safe to PUBLIC.
+  const PUBLICATION_SURFACE = Object.freeze({
+    PUBLIC: "PUBLIC",
+    LOCAL: "LOCAL",
+  });
+
+  const PUBLIC_STATUS_ONLY_NOTE =
+    "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)";
+
+  function resolvePublicationSurface(explicitOrBuildInfo) {
+    let raw = null;
+    if (typeof explicitOrBuildInfo === "string") {
+      raw = explicitOrBuildInfo;
+    } else if (explicitOrBuildInfo && typeof explicitOrBuildInfo === "object") {
+      if (typeof explicitOrBuildInfo.publicationSurface === "string") {
+        raw = explicitOrBuildInfo.publicationSurface;
+      } else if (typeof explicitOrBuildInfo.publication_surface === "string") {
+        raw = explicitOrBuildInfo.publication_surface;
+      } else if (typeof explicitOrBuildInfo.surface === "string") {
+        raw = explicitOrBuildInfo.surface;
+      } else if (explicitOrBuildInfo.buildInfo && typeof explicitOrBuildInfo.buildInfo === "object") {
+        raw = explicitOrBuildInfo.buildInfo.publication_surface || explicitOrBuildInfo.buildInfo.publicationSurface || null;
+      }
+    }
+    if (!raw) {
+      try {
+        const g = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+        const info = g && (g.BUILD_INFO || g.STOCK_LOOKUP_BUILD_INFO);
+        if (info && typeof info === "object") {
+          raw = info.publication_surface || info.publicationSurface || null;
+        }
+      } catch (_) {
+        raw = null;
+      }
+    }
+    const normalized = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+    return normalized === PUBLICATION_SURFACE.LOCAL
+      ? PUBLICATION_SURFACE.LOCAL
+      : PUBLICATION_SURFACE.PUBLIC;
+  }
+
+  function isLocalSurface(explicitOrBuildInfo) {
+    return resolvePublicationSurface(explicitOrBuildInfo) === PUBLICATION_SURFACE.LOCAL;
+  }
+
+  function isPublicSurface(explicitOrBuildInfo) {
+    return !isLocalSurface(explicitOrBuildInfo);
+  }
+
   function esc(value) {
     return String(value ?? "").replace(/[&<>"']/g, (c) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -150,6 +201,11 @@
 
   return {
     STATUS,
+    PUBLICATION_SURFACE,
+    PUBLIC_STATUS_ONLY_NOTE,
+    resolvePublicationSurface,
+    isLocalSurface,
+    isPublicSurface,
     currentReleaseSession,
     classify,
     isConfirmedStale,
