@@ -2147,7 +2147,14 @@
   }
   function comparisonExportRecord(cmp, local) {
     if (!cmp) return null;
-    const row = (r) => ({ id: r.id, label: r.label, comparable: r.comparable, not_comparable_reasons: r.reasons.map((x) => x.code), cells: r.cells.map((cl) => ({ ticker: cl.ticker, value: local ? (cl.value === undefined ? null : cl.value) : null, value_status: !local && cl.value !== undefined ? "PUBLIC_STATUS_ONLY" : undefined, period: cl.period || null, reason: cl.reason || null })) });
+    const cell = (cl) => {
+      const out = { ticker: cl.ticker, value: local ? (cl.value === undefined ? null : cl.value) : null, period: cl.period || null, reason: cl.reason || null };
+      // Optional fields must be absent, not undefined: the export model and the
+      // downloaded JSON must describe the same cells on either publication surface.
+      if (!local && cl.value !== undefined) out.value_status = "PUBLIC_STATUS_ONLY";
+      return out;
+    };
+    const row = (r) => ({ id: r.id, label: r.label, comparable: r.comparable, not_comparable_reasons: r.reasons.map((x) => x.code), cells: r.cells.map(cell) });
     return {
       tickers: cmp.tickers, session: cmp.session, bank_non_bank_mix: cmp.bankMix,
       producer_state: cmp.producerState.map((p) => ({ ticker: p.ticker, research_action_posture: p.postureRaw, entity_class: p.entityClass })),
