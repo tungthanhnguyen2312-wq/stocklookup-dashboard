@@ -44,12 +44,18 @@ const fullPayload = {
 };
 
 test("renders all Corporate Intelligence subsections in Vietnamese and preserves provider semantics", () => {
-  const html = renderCorporateIntelligence(fullPayload);
-  for (const expected of ["Hồ sơ doanh nghiệp", "Cấu trúc sở hữu", "Cổ đông lớn", "Công ty con", "Sự kiện doanh nghiệp", "KBS", "VCI", "Mô hình kinh doanh", "Số cổ phiếu phát hành", "Số cổ phiếu đang lưu hành", "Sub One", "VCI-1", "evt-1"]) assert.match(html, new RegExp(expected));
-  assert.match(html, /100,01/);
-  assert.match(html, /Số cổ phiếu sở hữu[\s\S]*?>-</);
+  // Default / PUBLIC hides provider numeric fields (100,01) and displays status note while keeping non-numeric facts & null '-'
+  const htmlPublic = renderCorporateIntelligence(fullPayload);
+  for (const expected of ["Hồ sơ doanh nghiệp", "Cấu trúc sở hữu", "Cổ đông lớn", "Công ty con", "Sự kiện doanh nghiệp", "KBS", "VCI", "Mô hình kinh doanh", "Số cổ phiếu phát hành", "Số cổ phiếu đang lưu hành", "Sub One", "VCI-1", "evt-1"]) assert.match(htmlPublic, new RegExp(expected));
+  assert.doesNotMatch(htmlPublic, /100,01/);
+  assert.match(htmlPublic, /Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng \(giới hạn quyền dữ liệu nguồn\)/);
+  assert.match(htmlPublic, /Số cổ phiếu sở hữu[\s\S]*?>-</);
   // no English section chrome, no raw enum leftovers
-  assert.doesNotMatch(html, /Company profile|Ownership structure|Major shareholders|Company subsidiaries|Corporate Events|partial_unqualified_50_row_cap/);
+  assert.doesNotMatch(htmlPublic, /Company profile|Ownership structure|Major shareholders|Company subsidiaries|Corporate Events|partial_unqualified_50_row_cap/);
+
+  // LOCAL displays full numeric fields
+  const htmlLocal = renderCorporateIntelligence(fullPayload, { publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /100,01/);
 });
 
 test("legacy and explicit missing Corporate Intelligence render a neutral Vietnamese missing state", () => {
@@ -128,7 +134,7 @@ test("legacy bundles without v2 retain the prior panel behavior", () => {
 });
 
 test("renders the producer source-envelope contract without merging providers", () => {
-  const html = renderCorporateIntelligence({
+  const payload = {
     status: "available",
     company_profile: { status: "available", sources: [
       { source_name: "KBS", snapshot_date: "2026-07-17", record: { qualified_fields: { sector: "Finance" } } },
@@ -137,22 +143,28 @@ test("renders the producer source-envelope contract without merging providers", 
     ownership_structure: { status: "available", sources: [{ source_name: "KBS", records: [{ fields: { owner_type: "State", ownership_percentage: 100.01, shares_owned: null } }] }] },
     major_shareholders: { status: "available", sources: [{ source_name: "KBS", snapshot_date: "2026-07-17", records: [{ holder_name: "Holder A", shares: 20, ownership_pct: 1.5 }], delta: { status: "ok", changes: [{ change_type: "new_holder", holder_name_after: "Holder B", shares_delta: null, ownership_pct_delta: null }] } }] },
     company_subsidiaries: { status: "available", sources: [{ source_name: "VCI", records: [{ fields: { organization_name: "Sub A", provider_record_id: "VCI-42", relationship_type: "Subsidiary", ownership_percent: 51 } }] }] },
-  });
-  for (const expected of ["KBS", "VCI", "Finance", "Brokerage", "Sub A", "VCI-42", "Holder A", "Holder B", "Cổ đông mới"]) assert.match(html, new RegExp(expected));
-  assert.match(html, /100,01/);
-  assert.match(html, /Số cổ phiếu sở hữu[\s\S]*?>-</);
+  };
+  const htmlPublic = renderCorporateIntelligence(payload);
+  for (const expected of ["KBS", "VCI", "Finance", "Brokerage", "Sub A", "VCI-42", "Holder A", "Holder B", "Cổ đông mới"]) assert.match(htmlPublic, new RegExp(expected));
+  assert.doesNotMatch(htmlPublic, /100,01/);
+  assert.match(htmlPublic, /Số cổ phiếu sở hữu[\s\S]*?>-</);
+  const htmlLocal = renderCorporateIntelligence(payload, { publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /100,01/);
 });
 
 
 test("renders partial Corporate Events independently with escaped nullable fields, in Vietnamese", () => {
-  const html = renderCorporateIntelligence({ corporate_events: { status: "partial", coverage_status: "partial_unqualified_50_row_cap", sources: [{ source_name: "VCI", records: [{ provider_event_id: "<evt>", fields: { event_title_vi: "<script>bad</script>", record_date: null, value_per_share: 0 }, provenance: { provider: "VCI" } }] }] } });
-  assert.match(html, /Sự kiện doanh nghiệp/);
-  assert.match(html, /Chỉ ghi nhận sự kiện sắp diễn ra/);
-  assert.match(html, /&lt;script&gt;bad&lt;\/script&gt;/);
-  assert.doesNotMatch(html, /<script>bad<\/script>/);
-  assert.doesNotMatch(html, /partial_unqualified_50_row_cap/);
-  assert.match(html, /Giá trị mỗi cổ phiếu[\s\S]*>0(?:\.00)?</);
-  assert.match(html, /Ngày chốt danh sách[\s\S]*>-</);
+  const evtPayload = { corporate_events: { status: "partial", coverage_status: "partial_unqualified_50_row_cap", sources: [{ source_name: "VCI", records: [{ provider_event_id: "<evt>", fields: { event_title_vi: "<script>bad</script>", record_date: null, value_per_share: 0 }, provenance: { provider: "VCI" } }] }] } };
+  const htmlPublic = renderCorporateIntelligence(evtPayload);
+  assert.match(htmlPublic, /Sự kiện doanh nghiệp/);
+  assert.match(htmlPublic, /Chỉ ghi nhận sự kiện sắp diễn ra/);
+  assert.match(htmlPublic, /&lt;script&gt;bad&lt;\/script&gt;/);
+  assert.doesNotMatch(htmlPublic, /<script>bad<\/script>/);
+  assert.doesNotMatch(htmlPublic, /partial_unqualified_50_row_cap/);
+  assert.match(htmlPublic, /Giá trị mỗi cổ phiếu[\s\S]*data-public-status-only="true"/);
+  assert.match(htmlPublic, /Ngày chốt danh sách[\s\S]*>-</);
+  const htmlLocal = renderCorporateIntelligence(evtPayload, { publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /Giá trị mỗi cổ phiếu[\s\S]*>0(?:\.00)?</);
 });
 
 test("does not render missing Corporate Events and isolates malformed state", () => {
@@ -185,14 +197,19 @@ const financialDistress = {
   missing_inputs: [], blocking_reasons: ["entity_type='securities' is a financial institution."],
 };
 
-test("an eligible issuer shows model variant, score, zone and the boundary warning, all in Vietnamese", () => {
-  const html = renderFinancialDistress(eligibleDistress, null);
-  assert.match(html, /altman_z_prime_1983_private_firm/);
-  assert.match(html, /2,8976/);
-  assert.match(html, /Vùng cảnh báo/);
-  assert.match(html, /dễ thay đổi khi số liệu đầu vào thay đổi nhỏ/i);
-  assert.match(html, /không phải là xác suất phá sản/i);
-  assert.doesNotMatch(html, /schema_version|1\.0\.0/);
+test("an eligible issuer shows model variant, score on LOCAL (status-only on PUBLIC), zone and the boundary warning, all in Vietnamese", () => {
+  const htmlPublic = renderFinancialDistress(eligibleDistress, null);
+  assert.match(htmlPublic, /altman_z_prime_1983_private_firm/);
+  assert.match(htmlPublic, /Điểm Z'/);
+  assert.doesNotMatch(htmlPublic, /2,8976/);
+  assert.match(htmlPublic, /Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng \(giới hạn quyền dữ liệu nguồn\)/);
+  assert.match(htmlPublic, /Vùng cảnh báo/);
+  assert.match(htmlPublic, /dễ thay đổi khi số liệu đầu vào thay đổi nhỏ/i);
+  assert.match(htmlPublic, /không phải là xác suất phá sản/i);
+  assert.doesNotMatch(htmlPublic, /schema_version|1\.0\.0/);
+
+  const htmlLocal = renderFinancialDistress(eligibleDistress, null, { publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /2,8976/);
 });
 
 test("a financial filer is never shown a score", () => {

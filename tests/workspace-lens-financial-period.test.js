@@ -12,12 +12,18 @@ const evf = {
 };
 
 test("constructive tactical label under a non-constructive posture states which lens decides", () => {
-  const html = ws.lensReconciliationHtml(evf);
-  assert.match(html, /Hai lăng kính khác nhau — không phải tín hiệu mua/);
-  assert.match(html, /Quyết định tích hợp \(quyết định chính\)/);
-  assert.match(html, /11[.,]8/);
-  assert.match(html, /chưa thỏa điều kiện/);
-  assert.match(html, /data-lens-conflict="AVOID\|BUY_ON_CONFIRMATION"/);
+  // Default / PUBLIC hides provider trigger number and shows status note
+  const htmlPublic = ws.lensReconciliationHtml(evf);
+  assert.match(htmlPublic, /Hai lăng kính khác nhau — không phải tín hiệu mua/);
+  assert.match(htmlPublic, /Quyết định tích hợp \(quyết định chính\)/);
+  assert.doesNotMatch(htmlPublic, /11[.,]8/);
+  assert.match(htmlPublic, new RegExp(ws.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(htmlPublic, /chưa thỏa điều kiện/);
+  assert.match(htmlPublic, /data-lens-conflict="AVOID\|BUY_ON_CONFIRMATION"/);
+
+  // LOCAL displays full trigger level
+  const htmlLocal = ws.lensReconciliationHtml(evf, { publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /11[.,]8/);
 });
 
 test("no reconciliation note when lenses agree or tactical is not constructive", () => {
@@ -59,10 +65,16 @@ test("decision card renders both corrections", () => {
 
 test("P/B research proxy shows its NCI denominator and book period", () => {
   const val = { method_diagnostics: { "P/B_CURRENT_RESEARCH": { value: 0.4397, equity_definition: "TOTAL_OWNERS_EQUITY_AS_REPORTED_INCLUDES_NCI_WHERE_PRESENT", book_period: "2026-Q1", book_period_lag_quarters: 3 } } };
+  // Default / PUBLIC hides numeric multiple 0,4397 while keeping NCI denominator, book period, lag, and status note
   const html = ws.bookBasisNoteHtml(val);
+  assert.doesNotMatch(html, /0,4397/);
+  assert.match(html, new RegExp(ws.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(html, /gồm lợi ích cổ đông không kiểm soát/);
   assert.match(html, /kỳ sổ sách 2026-Q1, trễ 3 quý/);
   assert.match(html, /không phải P\/B trên vốn cổ đông công ty mẹ/);
+  // LOCAL displays numeric multiple
+  const htmlLocal = ws.bookBasisNoteHtml(val, { publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /0,4397×/);
   assert.equal(ws.bookBasisNoteHtml({}), "");
   const compared = { method_diagnostics: { "P/B_CURRENT_RESEARCH": { value: 0.4397, equity_definition: "TOTAL_OWNERS_EQUITY_AS_REPORTED_INCLUDES_NCI_WHERE_PRESENT", book_period: "2026-Q1", common_shareholder_comparison: { label: "COMMON_SHAREHOLDER_RESEARCH", periods_comparable: false, common_shareholder_pb: { status: "UNAVAILABLE", reason_codes: ["PARENT_EQUITY_NOT_ADMITTED"] } } } } };
   assert.match(ws.bookBasisNoteHtml(compared), /COMMON_SHAREHOLDER_RESEARCH/);

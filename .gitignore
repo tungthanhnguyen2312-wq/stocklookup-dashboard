@@ -122,6 +122,7 @@ tools/*
 !tools/verify_candlestick_release_binding.cjs
 !tools/ci_change_lane.py
 !tools/build_capability_sync_artifacts.py
+!tools/build_valuation_coverage.py
 
 # Local-only, identity-bound decision cockpit projections.  These are built from
 # an explicit Daily Research Session Operation; never treat a directory scan as

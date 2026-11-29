@@ -23,6 +23,54 @@
     return s === "up" ? "bs-green" : s === "side" ? "bs-amber" : s === "down" ? "bs-red" : "bs-gray";
   };
 
+  const PUBLIC_STATUS_ONLY_NOTE = "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)";
+
+  function getSessionCoherence() {
+    if (typeof window !== "undefined" && window.VSSessionCoherence) return window.VSSessionCoherence;
+    if (typeof require === "function") {
+      try { return require("./session-coherence.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
+  function resolvePublicationSurface(explicitOrBuildInfo) {
+    const sc = getSessionCoherence();
+    if (sc && typeof sc.resolvePublicationSurface === "function") {
+      return sc.resolvePublicationSurface(explicitOrBuildInfo);
+    }
+    const pick = (candidate) => {
+      if (typeof candidate === "string") {
+        const upper = candidate.trim().toUpperCase();
+        if (upper === "LOCAL" || upper === "PUBLIC") return upper;
+        return null;
+      }
+      if (candidate && typeof candidate === "object") {
+        const nested = candidate.publicationSurface ?? candidate.publication_surface ?? candidate.surface;
+        const found = pick(nested);
+        if (found) return found;
+        if (candidate.buildInfo && typeof candidate.buildInfo === "object") return pick(candidate.buildInfo);
+      }
+      return null;
+    };
+    const direct = pick(explicitOrBuildInfo);
+    if (direct) return direct;
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    const fromGlobal = scope ? pick(scope.BUILD_INFO || scope.STOCK_LOOKUP_BUILD_INFO) : null;
+    return fromGlobal || "PUBLIC";
+  }
+
+  function isLocalSurface(options) {
+    return resolvePublicationSurface(options) === "LOCAL";
+  }
+
+  function publicStatusOnlySpan(text) {
+    return `<span data-public-status-only="true">${esc(text || "Có dữ liệu (chỉ hiện trạng thái)")}</span>`;
+  }
+
+  function publicStatusNoteHtml() {
+    return `<div class="cp-ci-notice cp-ci-partial" data-public-status-note="true">${esc(PUBLIC_STATUS_ONLY_NOTE)}.</div>`;
+  }
+
   /* ---------- Phase 5A: URL-synced ticker state (pure, no browser globals —
    * testable directly from Node). VN tickers are 3-4 uppercase alnum chars;
    * accept up to 10 defensively and reject anything else so an invalid/hostile
@@ -174,9 +222,16 @@
     const bits = [item.source_name || item.source || item.provider, item.snapshot_date || item.provenance_date || item.as_of_date || item.update_date || item.fetched_at, item.source_reference || item.reference_scope || item.reference || item.provenance].filter((value) => value !== null && value !== undefined && value !== "").map(esc);
     return bits.length ? `<div class="cp-ci-meta">${bits.join(" · ")}</div>` : "";
   }
-  function fieldRows(item, fields) {
+  function fieldRows(item, fields, options) {
     if (!isObject(item)) return "";
-    const rows = fields.filter(({ key }) => Object.prototype.hasOwnProperty.call(item, key)).map(({ key, label, number }) => `<div class="cp-ci-field"><span>${esc(label)}</span><strong>${number ? displayNumber(item[key]) : displayValue(item[key])}</strong></div>`);
+    const local = isLocalSurface(options);
+    const rows = fields.filter(({ key }) => Object.prototype.hasOwnProperty.call(item, key)).map(({ key, label, number }) => {
+      const val = item[key];
+      const rendered = number
+        ? (local ? displayNumber(val) : (val === null || val === undefined || val === "" ? "-" : publicStatusOnlySpan()))
+        : displayValue(val);
+      return `<div class="cp-ci-field"><span>${esc(label)}</span><strong>${rendered}</strong></div>`;
+    });
     return rows.length ? `<div class="cp-ci-fields">${rows.join("")}</div>` : "";
   }
   function subsection(title, section, render) {
@@ -197,44 +252,46 @@
     website: "Trang web", address: "Địa chỉ", employee_count: "Số lượng nhân viên",
     company_name: "Tên doanh nghiệp", industry: "Lĩnh vực",
   };
-  function renderProfile(profile) {
+  function renderProfile(profile, options) {
+    const local = isLocalSurface(options);
     return sourceBlocks(profile).map(([source, item]) => { const values = isObject(item) ? item : {};
       const profileFields = isObject(values.record) && isObject(values.record.qualified_fields) ? values.record.qualified_fields : values;
       const fields = Object.entries(profileFields).filter(([key, value]) => !["source", "source_name", "provider", "snapshot_date", "provenance_date", "as_of_date", "update_date", "fetched_at", "reference", "reference_scope", "source_reference", "provenance", "status", "data"].includes(key) && (typeof value === "string" || typeof value === "number" || typeof value === "boolean"));
-      return `<div class="cp-ci-source"><h5>${esc(source)}</h5>${metadata(values)}${fields.length ? `<div class="cp-ci-fields">${fields.map(([key, value]) => `<div class="cp-ci-field"><span>${esc(PROFILE_FIELD_LABELS_VI[key] || titleCase(key))}</span><strong>${displayValue(value)}</strong></div>`).join("")}</div>` : ""}</div>`;
+      return `<div class="cp-ci-source"><h5>${esc(source)}</h5>${metadata(values)}${fields.length ? `<div class="cp-ci-fields">${fields.map(([key, value]) => `<div class="cp-ci-field"><span>${esc(PROFILE_FIELD_LABELS_VI[key] || titleCase(key))}</span><strong>${!local && typeof value === "number" ? publicStatusOnlySpan() : displayValue(value)}</strong></div>`).join("")}</div>` : ""}</div>`;
     }).join("");
   }
-  function renderOwnership(ownership) {
+  function renderOwnership(ownership, options) {
     return sourceBlocks(ownership).map(([source, item]) => { const rows = Array.isArray(item) ? item : (isObject(item) ? item.records || item.owners || item.items || item.holders || [] : []); if (!Array.isArray(rows)) return "";
-      return `<div class="cp-ci-source"><h5>${esc(source)}</h5>${metadata(item)}${rows.map((owner) => { const fields = isObject(owner) && isObject(owner.fields) ? owner.fields : owner; return isObject(fields) ? `<div class="cp-ci-record">${fieldRows(fields, [{ key: "owner_type", label: "Loại sở hữu" }, { key: "ownership_percentage", label: "Tỷ lệ sở hữu (%)", number: true }, { key: "shares_owned", label: "Số cổ phiếu sở hữu", number: true }, { key: "update_date", label: "Ngày cập nhật" }])}</div>` : ""; }).join("")}</div>`;
+      return `<div class="cp-ci-source"><h5>${esc(source)}</h5>${metadata(item)}${rows.map((owner) => { const fields = isObject(owner) && isObject(owner.fields) ? owner.fields : owner; return isObject(fields) ? `<div class="cp-ci-record">${fieldRows(fields, [{ key: "owner_type", label: "Loại sở hữu" }, { key: "ownership_percentage", label: "Tỷ lệ sở hữu (%)", number: true }, { key: "shares_owned", label: "Số cổ phiếu sở hữu", number: true }, { key: "update_date", label: "Ngày cập nhật" }], options)}</div>` : ""; }).join("")}</div>`;
     }).join("");
   }
   const SHAREHOLDER_CHANGE_TYPE_VI = { new_holder: "Cổ đông mới", disappeared_holder: "Cổ đông rút khỏi danh sách" };
-  function renderMajorShareholders(value) {
+  function renderMajorShareholders(value, options) {
     if (!isObject(value)) return "";
+    const local = isLocalSurface(options);
     if (Array.isArray(value.sources)) return value.sources.filter(isObject).map((source) => {
       const rows = Array.isArray(source.records) ? source.records : [];
-      const snapshot = rows.length ? `<div class="cp-ci-source"><h5>${esc(source.source_name || "Danh sách gần nhất")}</h5>${metadata(source)}${rows.map((holder) => isObject(holder) ? `<div class="cp-ci-record">${fieldRows(holder, [{ key: "holder_name", label: "Cổ đông" }, { key: "shares", label: "Số cổ phiếu", number: true }, { key: "ownership_pct", label: "Tỷ lệ sở hữu (%)", number: true }])}</div>` : "").join("")}</div>` : "";
+      const snapshot = rows.length ? `<div class="cp-ci-source"><h5>${esc(source.source_name || "Danh sách gần nhất")}</h5>${metadata(source)}${rows.map((holder) => isObject(holder) ? `<div class="cp-ci-record">${fieldRows(holder, [{ key: "holder_name", label: "Cổ đông" }, { key: "shares", label: "Số cổ phiếu", number: true }, { key: "ownership_pct", label: "Tỷ lệ sở hữu (%)", number: true }], options)}</div>` : "").join("")}</div>` : "";
       const delta = source.delta;
       if (!isObject(delta)) return snapshot;
       if (String(delta.status || "").startsWith("incomparable")) return `${snapshot}<div class="cp-ci-notice cp-ci-incomparable">${esc(statusMessage("incomparable"))}</div>`;
       const changes = Array.isArray(delta.changes) ? delta.changes : [];
-      return `${snapshot}${changes.map((change) => isObject(change) ? `<div class="cp-ci-source"><h5>${esc(SHAREHOLDER_CHANGE_TYPE_VI[change.change_type] || "Thay đổi cổ đông")}</h5>${fieldRows(change, [{ key: "holder_name_after", label: "Cổ đông" }, { key: "holder_name_before", label: "Cổ đông" }, { key: "shares_delta", label: "Thay đổi số cổ phiếu", number: true }, { key: "ownership_pct_delta", label: "Thay đổi tỷ lệ sở hữu (%)", number: true }])}</div>` : "").join("")}`;
+      return `${snapshot}${changes.map((change) => isObject(change) ? `<div class="cp-ci-source"><h5>${esc(SHAREHOLDER_CHANGE_TYPE_VI[change.change_type] || "Thay đổi cổ đông")}</h5>${fieldRows(change, [{ key: "holder_name_after", label: "Cổ đông" }, { key: "holder_name_before", label: "Cổ đông" }, { key: "shares_delta", label: "Thay đổi số cổ phiếu", number: true }, { key: "ownership_pct_delta", label: "Thay đổi tỷ lệ sở hữu (%)", number: true }], options)}</div>` : "").join("")}`;
     }).join("");
     const snapshot = value.latest_valid_snapshot || value.latest_snapshot || value.snapshot, delta = value.delta || value.snapshot_delta;
     const rows = Array.isArray(snapshot) ? snapshot : (isObject(snapshot) ? (snapshot.holders || snapshot.items || []) : []);
-    const snapshotHtml = Array.isArray(rows) && rows.length ? `<div class="cp-ci-source"><h5>Danh sách gần nhất</h5>${metadata(snapshot)}${rows.map((holder) => isObject(holder) ? `<div class="cp-ci-record">${fieldRows(holder, [{ key: "holder_name", label: "Cổ đông" }, { key: "name", label: "Cổ đông" }, { key: "shares_owned", label: "Số cổ phiếu", number: true }, { key: "ownership_percentage", label: "Tỷ lệ sở hữu (%)", number: true }])}</div>` : "").join("")}</div>` : "";
+    const snapshotHtml = Array.isArray(rows) && rows.length ? `<div class="cp-ci-source"><h5>Danh sách gần nhất</h5>${metadata(snapshot)}${rows.map((holder) => isObject(holder) ? `<div class="cp-ci-record">${fieldRows(holder, [{ key: "holder_name", label: "Cổ đông" }, { key: "name", label: "Cổ đông" }, { key: "shares_owned", label: "Số cổ phiếu", number: true }, { key: "ownership_percentage", label: "Tỷ lệ sở hữu (%)", number: true }], options)}</div>` : "").join("")}</div>` : "";
     if (!isObject(delta)) return snapshotHtml;
     if (sectionState(delta) === "incomparable" || value.status === "incomparable") return `${snapshotHtml}<div class="cp-ci-notice cp-ci-incomparable">${esc(statusMessage("incomparable"))}</div>`;
-    const changes = [["Cổ đông mới", delta.new_holder], ["Cổ đông rút khỏi danh sách", delta.disappeared_holder], ["Thay đổi số cổ phiếu", delta.shares_change ?? delta.change_shares], ["Thay đổi tỷ lệ sở hữu (%)", delta.ownership_percentage_change ?? delta.change_ownership_percentage]].filter(([, item]) => item !== undefined);
-    return `${snapshotHtml}${changes.length ? `<div class="cp-ci-source"><h5>Thay đổi so với kỳ trước</h5>${metadata(delta)}${changes.map(([label, item]) => `<div class="cp-ci-field"><span>${esc(label)}</span><strong>${Array.isArray(item) ? item.map(displayValue).join(", ") : displayValue(item)}</strong></div>`).join("")}</div>` : ""}`;
+    const changes = [["Cổ đông mới", delta.new_holder, false], ["Cổ đông rút khỏi danh sách", delta.disappeared_holder, false], ["Thay đổi số cổ phiếu", delta.shares_change ?? delta.change_shares, true], ["Thay đổi tỷ lệ sở hữu (%)", delta.ownership_percentage_change ?? delta.change_ownership_percentage, true]].filter(([, item]) => item !== undefined);
+    return `${snapshotHtml}${changes.length ? `<div class="cp-ci-source"><h5>Thay đổi so với kỳ trước</h5>${metadata(delta)}${changes.map(([label, item, isNum]) => `<div class="cp-ci-field"><span>${esc(label)}</span><strong>${!local && isNum ? publicStatusOnlySpan() : (Array.isArray(item) ? item.map(displayValue).join(", ") : displayValue(item))}</strong></div>`).join("")}</div>` : ""}`;
   }
-  function renderSubsidiaries(value) {
+  function renderSubsidiaries(value, options) {
     return sourceBlocks(value).map(([source, item]) => { const rows = Array.isArray(item) ? item : (isObject(item) ? item.records || item.subsidiaries || item.items || item.entities || [] : []); if (!Array.isArray(rows)) return "";
-      return `<div class="cp-ci-source"><h5>${esc(source)}</h5>${metadata(item)}${rows.map((entity) => { const fields = isObject(entity) && isObject(entity.fields) ? entity.fields : entity; return isObject(fields) ? `<div class="cp-ci-record">${fieldRows(fields, [{ key: "organization_name", label: "Tên đơn vị" }, { key: "entity_name", label: "Tên đơn vị" }, { key: "name", label: "Tên đơn vị" }, { key: "provider_record_id", label: "Mã đối tác" }, { key: "provider_local_identity", label: "Mã đối tác" }, { key: "relationship_type", label: "Quan hệ" }, { key: "ownership_percent", label: "Tỷ lệ sở hữu (%)", number: true }, { key: "ownership_percentage", label: "Tỷ lệ sở hữu (%)", number: true }, { key: "ownership", label: "Tỷ lệ sở hữu", number: true }, { key: "provenance", label: "Nguồn thông tin" }])}</div>` : ""; }).join("")}</div>`;
+      return `<div class="cp-ci-source"><h5>${esc(source)}</h5>${metadata(item)}${rows.map((entity) => { const fields = isObject(entity) && isObject(entity.fields) ? entity.fields : entity; return isObject(fields) ? `<div class="cp-ci-record">${fieldRows(fields, [{ key: "organization_name", label: "Tên đơn vị" }, { key: "entity_name", label: "Tên đơn vị" }, { key: "name", label: "Tên đơn vị" }, { key: "provider_record_id", label: "Mã đối tác" }, { key: "provider_local_identity", label: "Mã đối tác" }, { key: "relationship_type", label: "Quan hệ" }, { key: "ownership_percent", label: "Tỷ lệ sở hữu (%)", number: true }, { key: "ownership_percentage", label: "Tỷ lệ sở hữu (%)", number: true }, { key: "ownership", label: "Tỷ lệ sở hữu", number: true }, { key: "provenance", label: "Nguồn thông tin" }], options)}</div>` : ""; }).join("")}</div>`;
     }).join("");
   }
-  function renderCorporateEvents(value) {
+  function renderCorporateEvents(value, options) {
     if (!isObject(value)) return "";
     const warning = "Chỉ ghi nhận sự kiện sắp diễn ra, chưa đầy đủ; không phải toàn bộ lịch sử sự kiện.";
     return sourceBlocks(value).map(([source, item]) => {
@@ -253,7 +310,7 @@
           { key: "end_date", label: "Ngày kết thúc" }, { key: "payout_date", label: "Ngày thanh toán" },
           { key: "listing_date", label: "Ngày niêm yết" }, { key: "exercise_ratio", label: "Tỷ lệ thực hiện", number: true },
           { key: "value_per_share", label: "Giá trị mỗi cổ phiếu", number: true },
-        ]) }<div class="cp-ci-meta">${esc(provenance.provider || source)}${provenance.retrieved_at ? ` · ${esc(provenance.retrieved_at)}` : ""}</div></div>`;
+        ], options) }<div class="cp-ci-meta">${esc(provenance.provider || source)}${provenance.retrieved_at ? ` · ${esc(provenance.retrieved_at)}` : ""}</div></div>`;
       }).join("")}</div>`;
     }).join("");
   }
@@ -264,11 +321,20 @@
     const state = String(combined.state || "unknown");
     return `<div class="cp-ci-notice cp-ci-${esc(state.toLowerCase())}">Mức sẵn sàng phân tích: ${vi(state, "data_fitness")}.${combined.reason ? ` ${vi(combined.reason, "diagnostic_reason")}` : ""}${combined.is_actionable ? "" : " Suy luận còn hạn chế."}</div>`;
   }
-  function renderCorporateIntelligence(corporate) {
+  function renderCorporateIntelligence(corporate, options) {
     if (!isObject(corporate)) return `<section class="cp-ci"><h3>Thông tin doanh nghiệp</h3><div class="cp-ci-notice cp-ci-missing">${esc(statusMessage("missing"))}</div></section>`;
+    const local = isLocalSurface(options);
     const majorShareholders = corporate.major_shareholders || (corporate.major_shareholder_snapshot || corporate.major_shareholder_delta ? { latest_valid_snapshot: corporate.major_shareholder_snapshot, delta: corporate.major_shareholder_delta } : null);
-    const parts = [subsection("Hồ sơ doanh nghiệp", corporate.company_profile, renderProfile), subsection("Cấu trúc sở hữu", corporate.ownership_structure, renderOwnership), subsection("Cổ đông lớn", majorShareholders, renderMajorShareholders), subsection("Công ty con", corporate.company_subsidiaries, renderSubsidiaries), subsection("Sự kiện doanh nghiệp", corporate.corporate_events, renderCorporateEvents)].filter(Boolean);
-    return `<section class="cp-ci"><h3>Thông tin doanh nghiệp</h3>${parts.length ? parts.join("") : `<div class="cp-ci-notice cp-ci-missing">${esc(statusMessage("missing"))}</div>`}</section>`;
+    const parts = [
+      subsection("Hồ sơ doanh nghiệp", corporate.company_profile, (d) => renderProfile(d, options)),
+      subsection("Cấu trúc sở hữu", corporate.ownership_structure, (d) => renderOwnership(d, options)),
+      subsection("Cổ đông lớn", majorShareholders, (d) => renderMajorShareholders(d, options)),
+      subsection("Công ty con", corporate.company_subsidiaries, (d) => renderSubsidiaries(d, options)),
+      subsection("Sự kiện doanh nghiệp", corporate.corporate_events, (d) => renderCorporateEvents(d, options)),
+    ].filter(Boolean);
+    const body = parts.join("");
+    const note = !local && body.includes('data-public-status-only="true"') ? publicStatusNoteHtml() : "";
+    return `<section class="cp-ci"><h3>Thông tin doanh nghiệp</h3>${note}${parts.length ? body : `<div class="cp-ci-notice cp-ci-missing">${esc(statusMessage("missing"))}</div>`}</section>`;
   }
 
   const SCENARIO_LABEL_VI = { bear: "Xấu", base: "Cơ sở", bull: "Tốt" };
@@ -280,14 +346,16 @@
   function prohibitedClaimsVi(claims) {
     return Array.isArray(claims) && claims.length ? claims.map((claim) => esc(PROHIBITED_CLAIM_VI[claim] || vi(claim, "diagnostic_reason"))).join(", ") : "Không có";
   }
-  function renderQualifiedResearchBrief(brief) {
+  function renderQualifiedResearchBrief(brief, options) {
     if (!isObject(brief)) return '<section class="company-section research-brief"><h3>Luận điểm nghiên cứu lịch sử</h3><p>Chưa có luận điểm nghiên cứu cho phiên bản dữ liệu cũ này.</p></section>';
+    const local = isLocalSurface(options);
     const facts = Array.isArray(brief.qualified_facts) ? brief.qualified_facts.slice(0, 8) : [];
     const quality = isObject(brief.quality) ? Object.values(brief.quality) : [];
     const scenarios = isObject(brief.scenarios) ? ["bear", "base", "bull"].map((name) => [name, brief.scenarios[name]]).filter(([, value]) => isObject(value)) : [];
     const liquidity = isObject(brief.portfolio_risk_boundary) ? brief.portfolio_risk_boundary.liquidity : null;
     const conclusion = isObject(brief.historical_conclusion) ? brief.historical_conclusion : {};
-    return `<section class="company-section research-brief"><h3>Luận điểm nghiên cứu lịch sử</h3><p><b>${esc(brief.ticker || "")}</b> · ${vi(brief.entity_type, "entity_type")} · chỉ mang tính lịch sử, không dùng để hành động</p><p><b>Kết luận lịch sử:</b> ${vi(conclusion.status || "insufficient_evidence", "diagnostic_reason")} — ${conclusion.rationale ? esc(sanitizeFreeText(conclusion.rationale)) : ""}</p><h4>Dữ kiện đã xác nhận</h4><ul>${facts.map((f) => `<li>${esc(f.canonical_metric)} (${esc(f.reporting_period)}): ${displayValue(f.value)}</li>`).join("") || "<li>Chưa có dữ liệu</li>"}</ul><h4>Chất lượng dữ liệu</h4><ul>${quality.map((q) => `<li>${esc(q.dimension)}: ${vi(q.status, "diagnostic_reason")}${(q.reason_codes || []).length ? ` — ${viList(q.reason_codes, "diagnostic_reason")}` : ""}</li>`).join("") || "<li>Chưa có dữ liệu</li>"}</ul><h4>Rủi ro chính</h4><ul>${(brief.risks && brief.risks.phase_4b || []).map((r) => `<li>${esc(r.risk_id)}: ${r.inference || r.uncertainty ? esc(sanitizeFreeText(r.inference || r.uncertainty)) : ""}</li>`).join("") || "<li>Chưa ghi nhận rủi ro đã xác nhận bổ sung</li>"}</ul><h4>Điều kiện Xấu / Cơ sở / Tốt</h4>${scenarios.map(([n,s]) => `<p><b>${esc(SCENARIO_LABEL_VI[n] || titleCase(n))}:</b> ${s.thesis ? displayValue(s.thesis) : "Chưa có dữ liệu"}</p>`).join("")}<h4>Điều kiện làm mất hiệu lực luận điểm</h4><ul>${(brief.invalidation_conditions || []).map((x) => `<li>${displayValue(x)}</li>`).join("") || "<li>Chưa có dữ liệu</li>"}</ul><h4>Ranh giới rủi ro danh mục / thanh khoản</h4><p>Rủi ro cơ bản: ${(() => { const posture = (brief.risks && brief.risks.phase_4c || {}).aggregate_posture || "insufficient_evidence"; return esc(RISK_POSTURE_VI[posture] || "") || vi(posture, "diagnostic_reason"); })()}. Thanh khoản: ${vi((liquidity || {}).status || "unavailable", "liquidity_state")}${((liquidity || {}).reason_codes || []).length ? ` — ${viList((liquidity || {}).reason_codes, "diagnostic_reason")}` : ""}. Bối cảnh danh mục: ${vi(((brief.portfolio_risk_boundary || {}).portfolio_context || {}).status || "blocked_input", "diagnostic_reason")}. Phân bổ: ${vi(((brief.portfolio_risk_boundary || {}).allocation || {}).status || "allocation_blocked", "diagnostic_reason")}.</p><h4>Chưa thể kết luận</h4><p>${prohibitedClaimsVi(brief.prohibited_claims)}</p></section>`;
+    const hasHiddenNumericFact = !local && facts.some((f) => typeof f.value === "number");
+    return `<section class="company-section research-brief"><h3>Luận điểm nghiên cứu lịch sử</h3><p><b>${esc(brief.ticker || "")}</b> · ${vi(brief.entity_type, "entity_type")} · chỉ mang tính lịch sử, không dùng để hành động</p><p><b>Kết luận lịch sử:</b> ${vi(conclusion.status || "insufficient_evidence", "diagnostic_reason")} — ${conclusion.rationale ? esc(sanitizeFreeText(conclusion.rationale)) : ""}</p><h4>Dữ kiện đã xác nhận</h4>${hasHiddenNumericFact ? publicStatusNoteHtml() : ""}<ul>${facts.map((f) => `<li>${esc(f.canonical_metric)} (${esc(f.reporting_period)}): ${!local && typeof f.value === "number" ? publicStatusOnlySpan() : displayValue(f.value)}</li>`).join("") || "<li>Chưa có dữ liệu</li>"}</ul><h4>Chất lượng dữ liệu</h4><ul>${quality.map((q) => `<li>${esc(q.dimension)}: ${vi(q.status, "diagnostic_reason")}${(q.reason_codes || []).length ? ` — ${viList(q.reason_codes, "diagnostic_reason")}` : ""}</li>`).join("") || "<li>Chưa có dữ liệu</li>"}</ul><h4>Rủi ro chính</h4><ul>${(brief.risks && brief.risks.phase_4b || []).map((r) => `<li>${esc(r.risk_id)}: ${r.inference || r.uncertainty ? esc(sanitizeFreeText(r.inference || r.uncertainty)) : ""}</li>`).join("") || "<li>Chưa ghi nhận rủi ro đã xác nhận bổ sung</li>"}</ul><h4>Điều kiện Xấu / Cơ sở / Tốt</h4>${scenarios.map(([n,s]) => `<p><b>${esc(SCENARIO_LABEL_VI[n] || titleCase(n))}:</b> ${s.thesis ? displayValue(s.thesis) : "Chưa có dữ liệu"}</p>`).join("")}<h4>Điều kiện làm mất hiệu lực luận điểm</h4><ul>${(brief.invalidation_conditions || []).map((x) => `<li>${displayValue(x)}</li>`).join("") || "<li>Chưa có dữ liệu</li>"}</ul><h4>Ranh giới rủi ro danh mục / thanh khoản</h4><p>Rủi ro cơ bản: ${(() => { const posture = (brief.risks && brief.risks.phase_4c || {}).aggregate_posture || "insufficient_evidence"; return esc(RISK_POSTURE_VI[posture] || "") || vi(posture, "diagnostic_reason"); })()}. Thanh khoản: ${vi((liquidity || {}).status || "unavailable", "liquidity_state")}${((liquidity || {}).reason_codes || []).length ? ` — ${viList((liquidity || {}).reason_codes, "diagnostic_reason")}` : ""}. Bối cảnh danh mục: ${vi(((brief.portfolio_risk_boundary || {}).portfolio_context || {}).status || "blocked_input", "diagnostic_reason")}. Phân bổ: ${vi(((brief.portfolio_risk_boundary || {}).allocation || {}).status || "allocation_blocked", "diagnostic_reason")}.</p><h4>Chưa thể kết luận</h4><p>${prohibitedClaimsVi(brief.prohibited_claims)}</p></section>`;
   }
   function researchBriefForRow(row,bundle) { const e=bundleEntryForRow(row,bundle); return e && e.qualified_research_brief; }
   function renderQualifiedResearchDelta(delta) {
@@ -333,13 +401,14 @@
       + `<div class="cp-ci-notice cp-ci-partial">Đây là quan sát tự động về mẫu báo cáo, không phải loại hình doanh nghiệp đã được kiểm tra thủ công.</div>`
       + `</div>`;
   }
-  function renderFinancialDistress(distress, taxonomy) {
+  function renderFinancialDistress(distress, taxonomy, options) {
     const taxonomyHtml = renderStatementTaxonomy(taxonomy);
     if (!isObject(distress)) {
       return taxonomyHtml
         ? `<section class="cp-ci"><h3>Cảnh báo rủi ro tài chính (Altman Z′)</h3>${taxonomyHtml}<div class="cp-ci-notice cp-ci-missing">Chưa có kết quả mô hình cảnh báo rủi ro trong bản dữ liệu này.</div></section>`
         : "";
     }
+    const local = isLocalSurface(options);
     const applicability = isObject(distress.applicability) ? distress.applicability : {};
     const verdict = String(applicability.applicability || distress.status || "insufficient_evidence");
     const head = `<div class="cp-ci-meta">Mô hình: ${esc(distress.model || "Altman Z'")}`
@@ -355,16 +424,17 @@
       : "";
     // A score is only ever rendered when the model itself reported one. `status`
     // "available" without a numeric score still renders no number.
-    const score = distress.status === "available" && typeof distress.score === "number" && Number.isFinite(distress.score)
-      ? `<div class="cp-ci-source"><h5>Kết quả</h5><div class="cp-ci-fields">`
-        + `<div class="cp-ci-field"><span>Điểm Z'</span><strong>${displayNumber(distress.score, 4)}</strong></div>`
+    const hasScore = distress.status === "available" && ((typeof distress.score === "number" && Number.isFinite(distress.score)) || distress.value_redacted_for_public === true);
+    const score = hasScore
+      ? `<div class="cp-ci-source"><h5>Kết quả</h5>${!local ? publicStatusNoteHtml() : ""}<div class="cp-ci-fields">`
+        + `<div class="cp-ci-field"><span>Điểm Z'</span><strong>${local && typeof distress.score === "number" && Number.isFinite(distress.score) ? displayNumber(distress.score, 4) : publicStatusOnlySpan("Có kết quả (chỉ hiện trạng thái)")}</strong></div>`
         + `<div class="cp-ci-field"><span>Phân vùng</span><strong>${displayValue(ZONE_VI[distress.zone] || titleCase(distress.zone))}</strong></div>`
         + `<div class="cp-ci-field"><span>Kỳ báo cáo</span><strong>${displayValue(distress.period)}</strong></div>`
         + `</div></div>`
       : "";
     const proximity = isObject(distress.zone_proximity) ? distress.zone_proximity : null;
     const boundary = score && proximity && proximity.near_threshold
-      ? `<div class="cp-ci-notice cp-ci-partial">Điểm số gần ranh giới vùng ${esc(proximity.nearest_threshold || "zone")} (${displayNumber(proximity.nearest_threshold_value, 2)}); nhãn vùng cảnh báo dễ thay đổi khi số liệu đầu vào thay đổi nhỏ.</div>`
+      ? `<div class="cp-ci-notice cp-ci-partial">Điểm số gần ranh giới vùng ${esc(proximity.nearest_threshold || "zone")}${local && Number.isFinite(Number(proximity.nearest_threshold_value)) ? ` (${displayNumber(proximity.nearest_threshold_value, 2)})` : ""}; nhãn vùng cảnh báo dễ thay đổi khi số liệu đầu vào thay đổi nhỏ.</div>`
       : "";
     const limits = Array.isArray(distress.limitations) && distress.limitations.length
       ? `<div class="cp-ci-source"><h5>Giới hạn khi diễn giải</h5>${distress.limitations.map((l) => `<div class="cp-ci-notice cp-ci-partial">${displayValue(l)}</div>`).join("")}</div>`
@@ -454,13 +524,14 @@
     const records = entry && entry.financial_canonical && entry.financial_canonical.records;
     return Array.isArray(records) ? records.find((record) => isObject(record) && record.canonical_metric === "ebitda" && record.formula_version) || null : null;
   }
-  function renderHistoricalValuation(entry) {
+  function renderHistoricalValuation(entry, options) {
     const valuation = entry && entry.relative_valuation;
     if (!isObject(valuation) || !isObject(valuation.methods)) return "";
+    const local = isLocalSurface(options);
     const labels = { pe: "P/E", pb: "P/B", ps: "P/S", ev_sales: "EV/Doanh thu", ev_ebitda: "EV/EBITDA" };
     const ordered = ["pe", "pb", "ps", "ev_sales", "ev_ebitda"].map((key) => ({ key, method: valuation.methods[key] })).filter(({ method }) => isObject(method));
     if (!ordered.length) return "";
-    const available = ordered.filter(({ method }) => method.state === "available" && method.is_actionable !== false && Number.isFinite(Number(method.observed_multiple)));
+    const available = ordered.filter(({ method }) => method.state === "available" && method.is_actionable !== false && (Number.isFinite(Number(method.observed_multiple)) || method.value_redacted_for_public === true));
     if (!available.length) {
       const unavailable = ordered.find(({ method }) => method.state === "unavailable" || method.is_actionable === false);
       const reason = unavailable && Array.isArray(unavailable.method.missing_inputs) ? unavailable.method.missing_inputs.join(", ") : "historical_valuation_not_actionable";
@@ -468,7 +539,12 @@
     }
     const priceDate = available.find(({ method }) => method.price_as_of_date)?.method.price_as_of_date || "Chưa xác định";
     const ebitda = historicalEbitdaMetadata(entry);
-    const rows = available.map(({ key, method }) => `<div class="cp-ci-field"><span>${esc(labels[key])}${key === "ev_ebitda" ? " (EBITDA suy ra)" : ""}</span><strong>${displayNumber(method.observed_multiple, 2)}x</strong></div>`).join("");
+    const rows = available.map(({ key, method }) => {
+      const valHtml = local && Number.isFinite(Number(method.observed_multiple))
+        ? `${displayNumber(method.observed_multiple, 2)}x`
+        : publicStatusOnlySpan("Có dữ liệu lịch sử (chỉ hiện trạng thái)");
+      return `<div class="cp-ci-field"><span>${esc(labels[key])}${key === "ev_ebitda" ? " (EBITDA suy ra)" : ""}</span><strong>${valHtml}</strong></div>`;
+    }).join("");
     // Methods present in the artifact but not "available" (e.g. ps unavailable for a
     // bank with no revenue identity, ev_sales/ev_ebitda inapplicable for a bank archetype)
     // must still render explicitly here -- never silently dropped alongside the available
@@ -479,7 +555,7 @@
       return `<div class="cp-ci-notice cp-ci-${esc(state)}"><span>${esc(labels[key])}</span>: ${vi(state, "data_fitness")} — ${authoritativeReasonVi(method)}</div>`;
     }).join("");
     const ebitdaDetails = ebitda ? `<details class="cp-hv-details"><summary>Chi tiết EBITDA suy ra</summary>${Array.isArray(ebitda.warnings) && ebitda.warnings.length ? `<div class="cp-ci-notice cp-ci-incomparable">${ebitda.warnings.map((w) => vi(w, "diagnostic_reason")).join(" ")}</div>` : ""}</details>` : "";
-    return `<section class="cp-hv" data-valuation-state="historical"><h3>Định giá lịch sử</h3><div class="cp-ci-notice cp-ci-historical">Chỉ là hệ số định giá lịch sử — không phải hệ số hiện tại/trực tiếp.</div><div class="cp-ci-meta">Báo cáo tài chính ${esc(historicalValuationPeriod(available.map(({ method }) => method)))} · giá thị trường đã xác nhận tính đến ${esc(priceDate)}</div><div class="cp-ci-source"><div class="cp-ci-fields">${rows}</div></div>${notAvailableRows}${ebitdaDetails}</section>`;
+    return `<section class="cp-hv" data-valuation-state="historical"><h3>Định giá lịch sử</h3><div class="cp-ci-notice cp-ci-historical">Chỉ là hệ số định giá lịch sử — không phải hệ số hiện tại/trực tiếp.</div>${!local ? publicStatusNoteHtml() : ""}<div class="cp-ci-meta">Báo cáo tài chính ${esc(historicalValuationPeriod(available.map(({ method }) => method)))} · giá thị trường đã xác nhận tính đến ${esc(priceDate)}</div><div class="cp-ci-source"><div class="cp-ci-fields">${rows}</div></div>${notAvailableRows}${ebitdaDetails}</section>`;
   }
 
   /* ---------- Financial-analysis visibility (bounded closeout): render already-
@@ -507,9 +583,10 @@
     const first = Array.isArray(periods) ? periods.find((p) => p) : null;
     return first ? `FY${first}` : "Chưa có kỳ báo cáo tài chính";
   }
-  function renderFundamentalQuality(entry) {
+  function renderFundamentalQuality(entry, options) {
     const fq = entry && entry.fundamental_quality;
     if (!isObject(fq) || !isObject(fq.models)) return "";
+    const local = isLocalSurface(options);
     const models = Object.entries(fq.models).filter(([, model]) => isObject(model));
     if (!models.length) return "";
     const availableCount = models.filter(([, model]) => model.result_state === "available").length;
@@ -517,15 +594,17 @@
       const label = FUNDAMENTAL_QUALITY_LABELS[key] || titleCase(key);
       const state = String(model.result_state || model.applicability_state || "unknown");
       if (state === "available") {
-        return `<div class="cp-ci-source"><h5>${esc(label)}</h5><div class="cp-ci-fields"><div class="cp-ci-field"><span>Kết quả</span><strong>${displayNumber(model.score_or_value, 2)}</strong></div></div></div>`;
+        const val = local ? displayNumber(model.score_or_value, 2) : publicStatusOnlySpan("Có kết quả (chỉ hiện trạng thái)");
+        return `<div class="cp-ci-source"><h5>${esc(label)}</h5><div class="cp-ci-fields"><div class="cp-ci-field"><span>Kết quả</span><strong>${val}</strong></div></div></div>`;
       }
       return `<div class="cp-ci-source"><h5>${esc(label)}</h5><div class="cp-ci-notice cp-ci-${esc(state)}">${vi(state, "data_fitness")}: ${authoritativeReasonVi(model)}</div></div>`;
     }).join("");
-    return `<section class="cp-ci-section"><h4>Chất lượng cơ bản</h4><div class="cp-ci-meta">${availableCount}/${models.length} mô hình có kết quả</div>${rows}</section>`;
+    return `<section class="cp-ci-section"><h4>Chất lượng cơ bản</h4><div class="cp-ci-meta">${availableCount}/${models.length} mô hình có kết quả</div>${!local && availableCount > 0 ? publicStatusNoteHtml() : ""}${rows}</section>`;
   }
-  function renderNetNet(entry) {
+  function renderNetNet(entry, options) {
     const method = entry && entry.intrinsic_valuation && entry.intrinsic_valuation.methods && entry.intrinsic_valuation.methods.net_net;
     if (!isObject(method)) return "";
+    const local = isLocalSurface(options);
     const state = String(method.state || "unknown");
     if (state !== "available") {
       return `<section class="cp-ci-section"><h4>Giá trị thanh lý ước tính (Net-Net)</h4><div class="cp-ci-notice cp-ci-${esc(state)}">${vi(state, "data_fitness")}: ${authoritativeReasonVi(method)}</div></section>`;
@@ -533,25 +612,29 @@
     const currency = financialCurrency(entry);
     const period = periodLabelFromPeriods(method.historical_input_periods);
     const hasPerShare = method.per_share_value !== null && method.per_share_value !== undefined;
-    return `<section class="cp-ci-section"><h4>Giá trị thanh lý ước tính (Net-Net)</h4><div class="cp-ci-meta">${esc(period)}${currency ? ` · ${esc(currency)}` : ""}${method.statement_scope ? ` · ${esc(method.statement_scope)}` : ""}</div><div class="cp-ci-fields"><div class="cp-ci-field"><span>Kết quả Net-Net</span><strong>${displayNumber(method.equity_value, 0)}</strong></div>${hasPerShare ? `<div class="cp-ci-field"><span>Trên mỗi cổ phiếu</span><strong>${displayNumber(method.per_share_value, 2)}</strong></div>` : ""}</div></section>`;
+    return `<section class="cp-ci-section"><h4>Giá trị thanh lý ước tính (Net-Net)</h4><div class="cp-ci-meta">${esc(period)}${currency ? ` · ${esc(currency)}` : ""}${method.statement_scope ? ` · ${esc(method.statement_scope)}` : ""}</div>${!local ? publicStatusNoteHtml() : ""}<div class="cp-ci-fields"><div class="cp-ci-field"><span>Kết quả Net-Net</span><strong>${local ? displayNumber(method.equity_value, 0) : publicStatusOnlySpan("Có kết quả (chỉ hiện trạng thái)")}</strong></div>${hasPerShare ? `<div class="cp-ci-field"><span>Trên mỗi cổ phiếu</span><strong>${local ? displayNumber(method.per_share_value, 2) : publicStatusOnlySpan("Có kết quả (chỉ hiện trạng thái)")}</strong></div>` : ""}</div></section>`;
   }
-  function renderFcff(entry) {
+  function renderFcff(entry, options) {
     const method = entry && entry.intrinsic_valuation && entry.intrinsic_valuation.methods && entry.intrinsic_valuation.methods.fcff_dcf;
     if (!isObject(method)) return "";
+    const local = isLocalSurface(options);
     const state = String(method.state || "unknown");
     if (state !== "available") {
       return `<section class="cp-ci-section"><h4>Dòng tiền tự do (FCFF)</h4><div class="cp-ci-notice cp-ci-${esc(state)}">${vi(state, "data_fitness")}: ${authoritativeReasonVi(method)}</div></section>`;
     }
-    return `<section class="cp-ci-section"><h4>Dòng tiền tự do (FCFF)</h4><div class="cp-ci-fields"><div class="cp-ci-field"><span>Giá trị doanh nghiệp</span><strong>${displayNumber(method.enterprise_value, 0)}</strong></div><div class="cp-ci-field"><span>Giá trị vốn chủ sở hữu</span><strong>${displayNumber(method.equity_value, 0)}</strong></div><div class="cp-ci-field"><span>Trên mỗi cổ phiếu</span><strong>${displayNumber(method.per_share_value, 2)}</strong></div></div></section>`;
+    return `<section class="cp-ci-section"><h4>Dòng tiền tự do (FCFF)</h4>${!local ? publicStatusNoteHtml() : ""}<div class="cp-ci-fields"><div class="cp-ci-field"><span>Giá trị doanh nghiệp</span><strong>${local ? displayNumber(method.enterprise_value, 0) : publicStatusOnlySpan("Có kết quả (chỉ hiện trạng thái)")}</strong></div><div class="cp-ci-field"><span>Giá trị vốn chủ sở hữu</span><strong>${local ? displayNumber(method.equity_value, 0) : publicStatusOnlySpan("Có kết quả (chỉ hiện trạng thái)")}</strong></div><div class="cp-ci-field"><span>Trên mỗi cổ phiếu</span><strong>${local ? displayNumber(method.per_share_value, 2) : publicStatusOnlySpan("Có kết quả (chỉ hiện trạng thái)")}</strong></div></div></section>`;
   }
   function qualifiedMetric(row, name) {
     const metrics = isObject(row) && isObject(row.metrics) ? row.metrics : {};
     return isObject(metrics[name]) ? metrics[name] : null;
   }
-  function qualifiedMetricValue(metric, suffix = "") {
+  function qualifiedMetricValue(metric, suffix = "", options) {
     if (!isObject(metric)) return "Chưa có dữ liệu";
     if (metric.status !== "available") return vi(metric.status || metric.applicability || "unavailable", "diagnostic_reason");
-    return metric.value === null || metric.value === undefined ? "Chưa có dữ liệu" : `${displayNumber(metric.value, 2)}${suffix}`;
+    const hasVal = (metric.value !== null && metric.value !== undefined) || metric.value_redacted_for_public === true;
+    if (!hasVal) return "Chưa có dữ liệu";
+    if (!isLocalSurface(options)) return publicStatusOnlySpan("Có dữ liệu (chỉ hiện trạng thái)");
+    return `${displayNumber(metric.value, 2)}${suffix}`;
   }
   function predicateNames(items) {
     return Array.isArray(items) && items.length
@@ -568,10 +651,11 @@
       && value.market_dependent === false && value.is_actionable === false && value.ranking_prohibited === true
       && Array.isArray(value.rows) && value.cross_sectional_comparison === "available";
   }
-  function renderQualifiedHistoricalResearch(entry) {
+  function renderQualifiedHistoricalResearch(entry, options) {
     const comparison = entry && entry.qualified_cohort_comparison;
     if (comparison === undefined) return "";
     if (!validQualifiedComparison(comparison)) return `<section class="cp-ci-section" data-qualified-research-state="unavailable"><h4>Nghiên cứu cơ bản lịch sử đã xác nhận</h4><div class="cp-ci-notice cp-ci-missing">Chưa có dữ liệu.</div></section>`;
+    const local = isLocalSurface(options);
     const decision = isObject(entry.historical_decision_analysis) ? entry.historical_decision_analysis : {};
     const ticker = String(entry.ticker || decision.ticker || "").toUpperCase();
     const row = comparison.rows.find((item) => isObject(item) && String(item.ticker || "").toUpperCase() === ticker);
@@ -582,27 +666,27 @@
       cashDebt: qualifiedMetric(row, "cash_to_debt"), netDebtEquity: qualifiedMetric(row, "net_debt_to_equity"),
     };
     const stateText = (metric) => isObject(metric) && Array.isArray(metric.reason_codes) && metric.reason_codes.length
-      ? vi(metric.reason_codes[0], "diagnostic_reason") : qualifiedMetricValue(metric);
+      ? vi(metric.reason_codes[0], "diagnostic_reason") : qualifiedMetricValue(metric, "", options);
     const cards = [
       ["Khả năng sinh lời", stateText(metrics.earnings)], ["Dòng tiền từ HĐKD", stateText(metrics.ocf)],
-      ["Chuyển đổi tiền mặt (OCF / LNST)", qualifiedMetricValue(metrics.conversion, "x")], ["Nợ / Vốn chủ sở hữu", qualifiedMetricValue(metrics.debtEquity, "x")],
-      ["Tiền mặt / Nợ", qualifiedMetricValue(metrics.cashDebt, "x")], ["Nợ vay ròng / Vốn chủ sở hữu", qualifiedMetricValue(metrics.netDebtEquity, "x")],
+      ["Chuyển đổi tiền mặt (OCF / LNST)", qualifiedMetricValue(metrics.conversion, "x", options)], ["Nợ / Vốn chủ sở hữu", qualifiedMetricValue(metrics.debtEquity, "x", options)],
+      ["Tiền mặt / Nợ", qualifiedMetricValue(metrics.cashDebt, "x", options)], ["Nợ vay ròng / Vốn chủ sở hữu", qualifiedMetricValue(metrics.netDebtEquity, "x", options)],
       ["Kết luận lịch sử", vi(row.conclusion_code || "unavailable", "diagnostic_reason")], ["Mức độ đầy đủ xu hướng", vi(row.trend_status || "insufficient_history", "diagnostic_reason")],
     ].map(([label, value]) => `<div class="cp-ci-field"><span>${esc(label)}</span><strong>${value}</strong></div>`).join("");
     const comparisonRows = comparison.rows.map((item) => {
-      const value = (metricName) => qualifiedMetricValue(qualifiedMetric(item, metricName), "x");
+      const value = (metricName) => qualifiedMetricValue(qualifiedMetric(item, metricName), "x", options);
       return `<tr><td>${displayValue(item.ticker)}</td><td>${stateText(qualifiedMetric(item, "earnings_state"))}</td><td>${stateText(qualifiedMetric(item, "operating_cash_flow_state"))}</td><td>${value("operating_cash_flow_to_net_income")}</td><td>${value("debt_to_equity")}</td><td>${value("cash_to_debt")}</td><td>${value("net_debt_to_equity")}</td><td>${displayValue(vi(item.conclusion_code || "unavailable", "diagnostic_reason"))}</td></tr>`;
     }).join("");
     const scenarios = decision.scenarios;
     const limitations = Array.isArray(comparison.limitations) ? comparison.limitations.map((item) => `<div class="cp-ci-notice cp-ci-historical">${displayValue(item)}</div>`).join("") : "";
-    return `<section class="cp-ci-section" data-qualified-research-state="available"><h4>Nghiên cứu cơ bản lịch sử đã xác nhận</h4><div class="cp-ci-notice cp-ci-historical">Chỉ là dữ liệu cơ bản lịch sử đã xác nhận. Có bối cảnh đối sánh cùng nhóm; mức độ đầy đủ xu hướng nhiều kỳ: ${vi(comparison.multi_period_trend || "unavailable", "diagnostic_reason")}.</div><div class="cp-ci-meta">Năm tài chính ${displayValue(row.analysis_period)}${row.currency ? ` · ${displayValue(row.currency)}` : ""} · không phải định giá, khuyến nghị, xếp hạng hay nhận định thanh khoản thị trường</div><div class="cp-ci-fields">${cards}</div><div class="cp-ci-source"><h5>Điểm mạnh</h5><div class="cp-ci-meta">${predicateNames(row.strength_predicates)}</div><h5>Rủi ro</h5><div class="cp-ci-meta">${predicateNames(row.risk_predicates)}</div></div><div class="cp-ci-source"><h5>Điều kiện Xấu / Cơ sở / Tốt</h5><div class="cp-ci-field"><span>Xấu</span><strong>${displayValue(scenarioConditions(scenarios, "bear"))}</strong></div><div class="cp-ci-field"><span>Cơ sở</span><strong>${displayValue(scenarioConditions(scenarios, "base"))}</strong></div><div class="cp-ci-field"><span>Tốt</span><strong>${displayValue(scenarioConditions(scenarios, "bull"))}</strong></div></div><div class="cp-ci-source"><h5>Bối cảnh đối sánh cùng nhóm đã xác nhận</h5><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Mã</th><th>Khả năng sinh lời</th><th>Dòng tiền HĐKD</th><th>OCF/LNST</th><th>Nợ/VCSH</th><th>Tiền mặt/Nợ</th><th>Nợ vay ròng/VCSH</th><th>Kết luận</th></tr></thead><tbody>${comparisonRows}</tbody></table></div></div>${limitations}</section>`;
+    return `<section class="cp-ci-section" data-qualified-research-state="available"><h4>Nghiên cứu cơ bản lịch sử đã xác nhận</h4><div class="cp-ci-notice cp-ci-historical">Chỉ là dữ liệu cơ bản lịch sử đã xác nhận. Có bối cảnh đối sánh cùng nhóm; mức độ đầy đủ xu hướng nhiều kỳ: ${vi(comparison.multi_period_trend || "unavailable", "diagnostic_reason")}.</div>${!local ? publicStatusNoteHtml() : ""}<div class="cp-ci-meta">Năm tài chính ${displayValue(row.analysis_period)}${row.currency ? ` · ${displayValue(row.currency)}` : ""} · không phải định giá, khuyến nghị, xếp hạng hay nhận định thanh khoản thị trường</div><div class="cp-ci-fields">${cards}</div><div class="cp-ci-source"><h5>Điểm mạnh</h5><div class="cp-ci-meta">${predicateNames(row.strength_predicates)}</div><h5>Rủi ro</h5><div class="cp-ci-meta">${predicateNames(row.risk_predicates)}</div></div><div class="cp-ci-source"><h5>Điều kiện Xấu / Cơ sở / Tốt</h5><div class="cp-ci-field"><span>Xấu</span><strong>${displayValue(scenarioConditions(scenarios, "bear"))}</strong></div><div class="cp-ci-field"><span>Cơ sở</span><strong>${displayValue(scenarioConditions(scenarios, "base"))}</strong></div><div class="cp-ci-field"><span>Tốt</span><strong>${displayValue(scenarioConditions(scenarios, "bull"))}</strong></div></div><div class="cp-ci-source"><h5>Bối cảnh đối sánh cùng nhóm đã xác nhận</h5><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Mã</th><th>Khả năng sinh lời</th><th>Dòng tiền HĐKD</th><th>OCF/LNST</th><th>Nợ/VCSH</th><th>Tiền mặt/Nợ</th><th>Nợ vay ròng/VCSH</th><th>Kết luận</th></tr></thead><tbody>${comparisonRows}</tbody></table></div></div>${limitations}</section>`;
   }
   function financialAnalysisAvailable(entry) {
     return isObject(entry) && (isObject(entry.fundamental_quality) || isObject(entry.intrinsic_valuation) || entry.qualified_cohort_comparison !== undefined);
   }
-  function renderFinancialAnalysis(entry) {
+  function renderFinancialAnalysis(entry, options) {
     if (!financialAnalysisAvailable(entry)) return financialsPlaceholder();
-    const sections = [renderQualifiedHistoricalResearch(entry), renderFundamentalQuality(entry), renderNetNet(entry), renderFcff(entry)].filter(Boolean);
+    const sections = [renderQualifiedHistoricalResearch(entry, options), renderFundamentalQuality(entry, options), renderNetNet(entry, options), renderFcff(entry, options)].filter(Boolean);
     if (!sections.length) return financialsPlaceholder();
     return `<section class="cp-ci"><h3>Phân tích tài chính</h3>${sections.join("")}</section>`;
   }
@@ -613,12 +697,14 @@
   // lineage is shown). Left decoupled rather than folded into
   // renderHistoricalValuation so HPG's existing inline "Derived EBITDA details"
   // disclosure — and the test asserting it — stay untouched.
-  function renderEbitdaLineage(entry) {
+  function renderEbitdaLineage(entry, options) {
     const ebitda = historicalEbitdaMetadata(entry);
     if (!ebitda) return "";
+    const local = isLocalSurface(options);
     const period = isObject(ebitda.period_identity) && ebitda.period_identity.period ? `FY${ebitda.period_identity.period}` : "Chưa có kỳ báo cáo tài chính";
     const warnings = Array.isArray(ebitda.warnings) && ebitda.warnings.length ? `<div class="cp-ci-notice cp-ci-incomparable">${ebitda.warnings.map((w) => vi(w, "diagnostic_reason")).join(" ")}</div>` : "";
-    return `<section class="cp-ci" data-ebitda-state="${esc(String(ebitda.quality_state || "unknown"))}"><h3>Nguồn gốc EBITDA</h3><div class="cp-ci-meta">${esc(period)}${ebitda.currency ? ` · ${esc(ebitda.currency)}` : ""}${ebitda.statement_scope ? ` · ${esc(ebitda.statement_scope)}` : ""}</div><div class="cp-ci-fields"><div class="cp-ci-field"><span>EBITDA suy ra</span><strong>${displayNumber(ebitda.value, 0)}</strong></div><div class="cp-ci-field"><span>Trạng thái suy ra</span><strong>${ebitda.derivation_status ? vi(ebitda.derivation_status, "diagnostic_reason") : "-"}</strong></div></div>${warnings}</section>`;
+    const ebitdaVal = local ? displayNumber(ebitda.value, 0) : publicStatusOnlySpan("Có dữ liệu (chỉ hiện trạng thái)");
+    return `<section class="cp-ci" data-ebitda-state="${esc(String(ebitda.quality_state || "unknown"))}"><h3>Nguồn gốc EBITDA</h3><div class="cp-ci-meta">${esc(period)}${ebitda.currency ? ` · ${esc(ebitda.currency)}` : ""}${ebitda.statement_scope ? ` · ${esc(ebitda.statement_scope)}` : ""}</div>${!local ? publicStatusNoteHtml() : ""}<div class="cp-ci-fields"><div class="cp-ci-field"><span>EBITDA suy ra</span><strong>${ebitdaVal}</strong></div><div class="cp-ci-field"><span>Trạng thái suy ra</span><strong>${ebitda.derivation_status ? vi(ebitda.derivation_status, "diagnostic_reason") : "-"}</strong></div></div>${warnings}</section>`;
   }
 
   let chartRenderedFor = null; // ticker mà biểu đồ hiện đang hiển thị — tránh huỷ/tạo lại Chart.js
@@ -628,29 +714,38 @@
     return `<div><div class="vs-modal-stat-label">${esc(label)}</div><div class="vs-modal-stat-value">${valueHtml}</div></div>`;
   }
 
-  function renderOverview(r) {
+  function renderOverview(r, options) {
+    const local = isLocalSurface(options);
+    const hasNum = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+    const statNum = (v, localHtml) => (local ? localHtml : (hasNum(v) ? publicStatusOnlySpan("Có dữ liệu") : "–"));
     return `
-      <div class="mb-3" style="font-size:0.8rem; color:var(--text-muted);">
+      <div class="mb-3" style="font-size:0.8rem; color:var(--text-muted);" data-publication-surface="${esc(local ? "LOCAL" : "PUBLIC")}">
         ${esc(typeof displayExchange === "function" ? displayExchange(r.exchange) : (r.exchange || "–"))} · ${esc(r.industry || "–")}
       </div>
+      ${!local ? publicStatusNoteHtml() : ""}
       <div class="vs-modal-stat-grid">
-        ${stat("Giá đóng cửa", num(r.close, 0))}
-        ${stat("% phiên", `<span class="${valueSignClass(r.chg_today_pct ?? r.change_pct)}">${num(r.chg_today_pct ?? r.change_pct, 2)}%</span>`)}
-        ${stat("RS Rating", num(r.rs_rating, 0))}
-        ${stat("RSI 14", num(r.rsi14, 0))}
+        ${stat("Giá đóng cửa", statNum(r.close, num(r.close, 0)))}
+        ${stat("% phiên", statNum(r.chg_today_pct ?? r.change_pct, `<span class="${valueSignClass(r.chg_today_pct ?? r.change_pct)}">${num(r.chg_today_pct ?? r.change_pct, 2)}%</span>`))}
+        ${stat("RS Rating", statNum(r.rs_rating, num(r.rs_rating, 0)))}
+        ${stat("RSI 14", statNum(r.rsi14, num(r.rsi14, 0)))}
         ${stat("Cấu trúc", (typeof formatStructureBadge === "function" ? formatStructureBadge(r.structure) : `<span class="badge-soft ${structCls(r.structure)}">${esc(typeof formatStructure === "function" ? formatStructure(r.structure).label : (r.structure || "–"))}</span>`))}
-        ${stat("% từ đỉnh 52 tuần", `<span class="${valueSignClass(r.pct_from_52w_high)}">${num(r.pct_from_52w_high, 1)}%</span>`)}
-        ${stat("GTGD 20 phiên (tỷ)", num(r.gtgd20_ty, 1))}
-        ${stat("KL tương đối", num(r.rel_vol, 2))}
-        ${stat("P/E", num(r.pe, 1))}
-        ${stat("P/B", num(r.pb, 2))}
-        ${stat("ROE %", num(r.roe, 1))}
-        ${stat("Room ngoại %", num(r.foreign_room_pct, 1))}
+        ${stat("% từ đỉnh 52 tuần", statNum(r.pct_from_52w_high, `<span class="${valueSignClass(r.pct_from_52w_high)}">${num(r.pct_from_52w_high, 1)}%</span>`))}
+        ${stat("GTGD 20 phiên (tỷ)", statNum(r.gtgd20_ty, num(r.gtgd20_ty, 1)))}
+        ${stat("KL tương đối", statNum(r.rel_vol, num(r.rel_vol, 2)))}
+        ${stat("P/E", statNum(r.pe, num(r.pe, 1)))}
+        ${stat("P/B", statNum(r.pb, num(r.pb, 2)))}
+        ${stat("ROE %", statNum(r.roe, num(r.roe, 1)))}
+        ${stat("Room ngoại %", statNum(r.foreign_room_pct, num(r.foreign_room_pct, 1)))}
       </div>
       ${r.margin_status ? `<div class="mt-3"><span class="badge-margin">${esc(r.margin_status)}</span></div>` : ""}`;
   }
 
-  function renderChart(r) {
+  function renderChart(r, options) {
+    if (!isLocalSurface(options)) {
+      const panel = document.getElementById("cp-panel-chart");
+      if (panel) panel.innerHTML = `<div class="p-3">${publicStatusNoteHtml()}</div>`;
+      return;
+    }
     if (chartRenderedFor === r.ticker && chartInstance) return; // đã đúng biểu đồ rồi, khỏi vẽ lại
     const canvas = document.getElementById("cp-chart-canvas");
     if (!canvas || !window.Chart) return;
@@ -878,13 +973,14 @@
 
   // API dùng chung cho các bảng ngoài DataTables (ví dụ bảng mẫu hình nến ở signals.html).
   if (typeof window !== "undefined") {
-    window.VSCompanyPanel = { open: openPanel, close: closePanel, normalizeTicker, tickerFromSearch };
+    window.VSCompanyPanel = { open: openPanel, close: closePanel, normalizeTicker, tickerFromSearch, PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface };
     // Đồng bộ ?ticker= với Back/Forward — chỉ phản ứng khi tham số ticker thực sự
     // đổi (bỏ qua popstate do điều hướng hash-tab không liên quan, ví dụ signals.html).
     window.addEventListener("popstate", handlePopState);
   }
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+      PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface,
       renderCorporateIntelligence, renderAnalysisReadiness, renderHistoricalValuation, renderOverview, bundleEntryForRow, corporateForRow, readinessForRow, statusMessage,
       qualifiedResearchSnapshotForRow, snapshotRecordForTicker, renderQualifiedResearchSnapshotV2,
       normalizeTicker, tickerFromSearch, searchWithTicker, decideOpenAction, decideCloseAction,

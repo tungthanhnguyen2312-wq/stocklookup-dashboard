@@ -150,17 +150,22 @@ test("durability claims keep fact, derivation, inference and unknown apart", () 
 test("PAN retained observations display in the decision card with closed comparator authority", () => {
   const q3Successor = require("../data/q3_successor_research.json");
   const record = ws.q3SuccessorFor({ q3Successor }, "PAN");
-  const html = ws.decisionCardHtml({ ticker: "PAN" }, { ticker: "PAN", q3Successor });
+  // Default / PUBLIC keeps official HOSE PDF observations visible while hiding provider-price-derived 0,7621× multiple
+  const htmlPublic = ws.decisionCardHtml({ ticker: "PAN" }, { ticker: "PAN", q3Successor });
   assert.equal(record.observations.length, 23);
-  assert.match(html, /thuyết minh bộ phận/);
-  assert.match(html, /BCTC riêng/);
-  assert.match(html, /19\.968\.968\.615/);
-  assert.doesNotMatch(html, /963\.087\.575\.991/);
-  assert.match(html, /0,7621×/);
-  assert.match(html, /619\.520\.988\.619/);
-  assert.match(html, /561\.507\.166\.021/);
-  assert.match(html, /data-valuation-use="CLOSED"/);
-  assert.match(html, /9 tháng không qua kiểm tra cộng ngang/);
-  assert.match(html, /staticfile\.hsx\.vn/);
+  assert.match(htmlPublic, /thuyết minh bộ phận/);
+  assert.match(htmlPublic, /BCTC riêng/);
+  assert.match(htmlPublic, /19\.968\.968\.615/);
+  assert.doesNotMatch(htmlPublic, /963\.087\.575\.991/);
+  assert.doesNotMatch(htmlPublic, /0,7621×/);
+  assert.match(htmlPublic, new RegExp(ws.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(htmlPublic, /619\.520\.988\.619/);
+  assert.match(htmlPublic, /561\.507\.166\.021/);
+  assert.match(htmlPublic, /data-valuation-use="CLOSED"/);
+  assert.match(htmlPublic, /9 tháng không qua kiểm tra cộng ngang/);
+  assert.match(htmlPublic, /staticfile\.hsx\.vn/);
+  // LOCAL shows the illustrative provider-price-derived P/B multiple
+  const htmlLocal = ws.decisionCardHtml({ ticker: "PAN" }, { ticker: "PAN", q3Successor, publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /0,7621×/);
   assert.equal(ws.q3SuccessorHtml({ ...record, valuation_use: "AVAILABLE" }), "");
 });
