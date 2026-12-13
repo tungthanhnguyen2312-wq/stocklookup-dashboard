@@ -406,7 +406,7 @@
     }).join("");
     return `
       ${staleBanner}
-      <p class="product-muted mb-1">Phiên ${esc(session)} · ${esc(referenceScope)}.</p>
+      <p class="product-muted mb-1">Phiên ${esc(globalThis.VSShellNav?.sessionDate?.(session) || session)} · ${esc(referenceScope)}.</p>
       ${officialScopeLine}
       <p class="product-muted mb-3">${esc(priceCoverage)} · ${esc(tacticalCoverage)}. Đây là tóm tắt quyết định hành động nghiên cứu, không phải lệnh thực hiện.</p>
       <p class="product-muted mb-2">Độ mới bằng chứng: ${currencyLine}</p>
@@ -756,16 +756,17 @@
     return `<p class="mb-1" data-posthoc-session="${esc(bench.session)}" data-knowledge-at="${esc(bench.knowledge_available_at)}" data-publication-surface="${esc(surface)}"><strong>${esc(indexLine)}</strong></p>${publicNoteHtml}<p class="cockpit-note">${esc(whenLine)}</p>${missing.length ? `<p class="cockpit-note">Chưa có số liệu chính thức cho: ${esc(missing.join("; "))}.</p>` : ""}<details class="ws-tech home-tech"><summary>Chi tiết kỹ thuật về nguồn</summary><p class="cockpit-note">Nguồn chỉ số: ${esc(bench.authority || "chưa gắn")}.</p><p class="cockpit-note">${esc(closures.join("; ") || "Không có nguồn nào được đóng trong lần này.")}</p><p class="cockpit-note">Lý do không ghép: ${esc(compatibility)}.</p></details>`;
   }
 
-  function renderCurrentResearch(buildInfo) {
+  let currentResearchPromise;
+  async function renderCurrentResearch(buildInfo) {
     const host = typeof document !== "undefined" ? document.getElementById("home-current-research") : null;
     if (!host || typeof fetch !== "function") return;
-    fetch(CURRENT_RESEARCH_URL, { cache: "no-store" })
-      .then((response) => { if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.json(); })
-      .then((payload) => {
-        const html = currentResearchHtml(payload, buildInfo);
-        if (html) host.innerHTML = html;
-      })
-      .catch(() => {});
+    if (!currentResearchPromise) {
+      currentResearchPromise = fetch(CURRENT_RESEARCH_URL, { cache: "no-store" })
+        .then((response) => response.ok ? response.json() : null).catch(() => null);
+    }
+    const html = currentResearchHtml(await currentResearchPromise, buildInfo);
+    if (html) host.innerHTML = html;
+    else host.textContent = "Bản phát hành này chưa có dữ liệu nghiên cứu sau phiên.";
   }
 
   function turnoverProxyHtml(block, session, options) {
@@ -814,7 +815,7 @@
     const risks = document.getElementById("home-risks");
     if (risks) risks.innerHTML = investorRiskHtml(summary);
     fillText("home-coverage", `Phạm vi tham chiếu: ${summary.reference_ticker_count.toLocaleString("vi-VN")} mã. Có giá đúng phiên: ${summary.price_available_count.toLocaleString("vi-VN")} mã. Thanh khoản tham khảo: ${summary.liquidity.proxy_count.toLocaleString("vi-VN")} mã.`);
-    fillText("market-last-updated", `Phiên ${summary.as_of_session}`);
+    fillText("market-last-updated", `Phiên ${globalThis.VSShellNav?.sessionDate?.(summary.as_of_session) || summary.as_of_session}`);
   }
 
   function opportunityArticleHtml(ticker, card, workspaceApi, options) {
@@ -942,6 +943,6 @@
     validateHomeSummary,
     PUBLIC_STATUS_ONLY_NOTE,
     resolvePublicationSurface,
-    investorRiskHtml, homeOpportunitiesHtml, marketCloseHtml, turnoverProxyHtml, currentResearchHtml,
+    investorRiskHtml, homeOpportunitiesHtml, marketCloseHtml, turnoverProxyHtml, currentResearchHtml, renderCurrentResearch,
   };
 });

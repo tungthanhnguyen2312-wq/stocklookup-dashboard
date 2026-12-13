@@ -127,6 +127,9 @@
 
   if (typeof document !== "undefined") {
     document.addEventListener("DOMContentLoaded", function () {
+      const stamp = document.getElementById("release-session");
+      const session = (window.BUILD_INFO || window.STOCK_LOOKUP_BUILD_INFO)?.market_session;
+      if (stamp && session) stamp.textContent = "Phiên " + sessionDate(session);
       initActiveLink();
       initSidebarToggle();
       initSidebarCollapse();
@@ -134,7 +137,12 @@
     });
   }
 
+  function sessionDate(label) {
+    return String(label || "").replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, "$3/$2/$1");
+  }
+
   return {
+    sessionDate,
     CANONICAL_PRIMARY_NAV,
     CANONICAL_UTILITY_NAV,
     initActiveLink,

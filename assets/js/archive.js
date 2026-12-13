@@ -21,7 +21,7 @@ const LEGACY_ITEMS = [
 ];
 const DAILY_REPORT_FLOOR = "2026-08-25";
 const KIND_LABEL = { report: "Báo cáo phiên", playbook: "Kế hoạch phiên", crosscheck: "Đối chiếu dữ liệu" };
-let ARCHIVE_ITEMS = LEGACY_ITEMS.slice();
+let ARCHIVE_ITEMS = [];
 
 const MONTH_LABEL_VI = ["Tháng 1", "Tháng 2", "Tháng 3", "Tháng 4", "Tháng 5", "Tháng 6",
   "Tháng 7", "Tháng 8", "Tháng 9", "Tháng 10", "Tháng 11", "Tháng 12"];
@@ -50,24 +50,44 @@ function candidateSessions(latest, floor) {
   return out;
 }
 
+async function probe(item) {
+  try {
+    const response = await fetch(item.file, { method: "HEAD", cache: "no-cache" });
+    return response.ok ? item : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function discoverDailyReports() {
-  const known = new Set(LEGACY_ITEMS.map((it) => it.file));
-  const dates = candidateSessions(currentSession(), DAILY_REPORT_FLOOR);
   const found = [];
-  let next = 0;
-  async function worker() {
-    while (next < dates.length) {
-      const date = dates[next++];
-      const file = `report-${date}.html`;
-      if (known.has(file)) continue;
-      try {
-        const response = await fetch(file, { method: "HEAD", cache: "no-cache" });
-        if (response.ok) found.push({ file, date, kind: "report" });
-      } catch (_) { /* offline or blocked: keep the legacy list */ }
+  const known = new Set(LEGACY_ITEMS.map(item => item.file));
+  const dates = candidateSessions(currentSession(), DAILY_REPORT_FLOOR)
+    .filter(date => !known.has(`report-${date}.html`));
+
+  // Count misses in session order, regardless of network completion order.
+  let misses = 0;
+  for (let i = 0; i < dates.length && misses < 10;) {
+    const batch = dates.slice(i, i + Math.min(4, 10 - misses));
+    i += batch.length;
+    const results = await Promise.all(batch.map(date =>
+      probe({ file: `report-${date}.html`, date, kind: "report" })));
+    for (const item of results) {
+      if (item) {
+        found.push(item);
+        misses = 0;
+      } else if (found.length) {
+        misses++;
+      }
     }
   }
-  await Promise.all(Array.from({ length: 6 }, worker));
-  return found;
+
+  // Legacy files are independent of gaps in daily coverage.
+  for (let i = 0; i < LEGACY_ITEMS.length; i += 4) {
+    const results = await Promise.all(LEGACY_ITEMS.slice(i, i + 4).map(probe));
+    found.push(...results.filter(Boolean));
+  }
+  return found.sort((a, b) => b.date.localeCompare(a.date));
 }
 
 function groupByMonth(items) {
@@ -168,18 +188,17 @@ function initIndustryCompanyFilter() {
   box.style.display = hasData ? "" : "none";
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
+  ARCHIVE_ITEMS = await discoverDailyReports();
+  const status = document.getElementById("archive-discovery-status");
+  if (!ARCHIVE_ITEMS.length) {
+    status.textContent = "Bản phát hành này chưa có báo cáo lịch sử để tra cứu.";
+    document.querySelector(".archive-toolbar").hidden = true;
+    return;
+  }
+  status.hidden = true;
   render(ARCHIVE_ITEMS);
   initSearch();
   initQuarterChips();
   initIndustryCompanyFilter();
-  const status = document.getElementById("archive-discovery-status");
-  discoverDailyReports().then((found) => {
-    if (found.length) {
-      ARCHIVE_ITEMS = LEGACY_ITEMS.concat(found);
-      initQuarterChips();
-      applyFilters();
-    }
-    if (status) status.hidden = true;
-  });
 });
