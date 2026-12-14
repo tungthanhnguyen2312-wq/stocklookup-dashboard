@@ -1411,7 +1411,9 @@
             ${financialPeriodHtml(card)}
             ${valuationEvidenceSummaryHtml(val, surfOpts)}
             ${bookBasisNoteHtml(val, surfOpts)}
-            ${q3SuccessorHtml(q3SuccessorFor(opts, ticker), surfOpts)}
+            ${opts.q3Successor === null
+              ? '<p class="cockpit-note">Chưa có dữ liệu nghiên cứu bổ sung quý III/2026 trong bản phát hành này.</p>'
+              : q3SuccessorHtml(q3SuccessorFor(opts, ticker), surfOpts)}
             ${investorMetricsGridHtml(card, surfOpts, ["gross_margin", "net_margin", "revenue_growth_yoy", "net_income_growth_yoy", "operating_cash_flow_sign", "roe", "roa", "debt_to_equity", "ebitda"], "Cơ bản")}
             ${returnBalanceMetricsHtml(fundamental, surfOpts)}
             ${investorMetricsGridHtml(card, surfOpts, ["pe_ttm", "pb", "ps_ttm", "ev_sales", "ev_ebitda"], "Định giá")}
@@ -1577,6 +1579,28 @@
         return Object.keys(cards).filter((t) => matchesFilters(cards[t], ACTIVE_FILTERS) && matchesSearch(t, cards[t], SEARCH_QUERY)).sort();
       }
 
+      // capability-sync may finish before or after the workspace. Fill only
+      // missing cells, leaving the published cards and public surface untouched.
+      let technicalIndex;
+      function fillLocalCloses() {
+        if (!WORKSPACE || !technicalIndex || !isLocalSurface() ||
+            technicalIndex.as_of_session !== WORKSPACE.as_of_session ||
+            technicalIndex.as_of_session !== window.BUILD_INFO?.market_session) return;
+        const fmt = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 4 });
+        document.querySelectorAll("[data-missing-price]").forEach(cell => {
+          const record = technicalIndex.tickers?.[cell.dataset.missingPrice];
+          if (Number.isFinite(record?.close) && record.close > 0 && !record.value_redacted_for_public) {
+            cell.textContent = fmt.format(record.close);
+            cell.title = "Giá đóng cửa cùng phiên từ dữ liệu kỹ thuật";
+          }
+        });
+      }
+      document.addEventListener("vs:technical-index", event => {
+        if (event.detail?.contract_version !== "dashboard_technical_structure_index/v1") return;
+        technicalIndex = event.detail;
+        fillLocalCloses();
+      });
+
       function renderRow(ticker) {
         const card = WORKSPACE.cards[ticker];
         const local = isLocalSurface();
@@ -1597,7 +1621,7 @@
             <button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${esc(ticker)}" aria-label="Xem chi tiết ${esc(ticker)}">${esc(ticker)}</button>
           </td>
           <td>${pill(card.entry_state, "tactical_state")}<div class="cockpit-note">${sectorDisplayHtml(card.sector)}</div></td>
-          <td>${priceCell}</td>
+          <td${local && !hasPrice ? ` data-missing-price="${esc(ticker)}"` : ""}>${priceCell}</td>
           <td>${rowSignalVelocityHtml(card)}</td>
           <td>${rowFlowPriceHtml(card)}</td>
           <td data-label="Kích hoạt tham chiếu">${triggerCell}</td>
@@ -1626,6 +1650,7 @@
       function renderList() {
         const tickers = filteredTickers();
         document.getElementById("opportunity-rows").innerHTML = tickers.map(renderRow).join("");
+        fillLocalCloses();
         renderDecisionFocus();
         document.getElementById("row-count").textContent = `${tickers.length} / ${Object.keys(WORKSPACE.cards).length}`;
         document.getElementById("filter-count").textContent = ACTIVE_FILTERS.length ? `${ACTIVE_FILTERS.length} bộ lọc đang bật` : "";
@@ -1691,6 +1716,9 @@
           tab.setAttribute("aria-selected", active ? "true" : "false");
           tab.tabIndex = active ? 0 : -1;
         });
+        if (next === "dossier" && SELECTED_TICKER && DETAIL_LOADED_FOR !== SELECTED_TICKER && !opts?.selectingTicker) {
+          showDecisionCard(SELECTED_TICKER);
+        }
         if (next === "explore") renderAnalysisView();
         if (next === "portfolio") renderPortfolioView();
         if (next === "technical") renderTechnicalView();
@@ -1737,9 +1765,16 @@
               return;
             }
           }
-          if (!SIGNAL_SNAPSHOT_PROMISE) SIGNAL_SNAPSHOT_PROMISE = fetch("data/candle_signals.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null);
+          if (!SIGNAL_SNAPSHOT_PROMISE) {
+            SIGNAL_SNAPSHOT_PROMISE = fetch("data/candle_signals.json", { cache: "no-store" })
+              .then((r) => r.ok ? r.json() : null).catch(() => null);
+          }
           const snapshot = await SIGNAL_SNAPSHOT_PROMISE;
-          if (!snapshot || snapshot.scan_date !== WORKSPACE.as_of_session) {
+          if (!snapshot) {
+            write('<p class="ws-signal-unavailable">Bản phát hành này chưa có dữ liệu tín hiệu nến.</p>');
+            return;
+          }
+          if (snapshot.scan_date !== WORKSPACE.as_of_session) {
             write(selectedSignalEvidenceHtml(snapshot, ticker, WORKSPACE.as_of_session, {}, null));
             return;
           }
@@ -1796,7 +1831,6 @@
       // Monotonically increasing token: if the reader picks a different ticker while a shard
       // fetch for the previous one is still in flight, the stale response must never overwrite
       // what is now on screen for the newly-selected ticker.
-      const q3SuccessorPromise = q3Research ? q3Research.load() : Promise.resolve(null);
       let DECISION_CARD_REQUEST_TOKEN = 0;
       // Which ticker's full card has been requested into the drawer/print surfaces. Selecting a
       // ticker without opening its details only updates the header and links: a plain visit to
@@ -1824,7 +1858,7 @@
           exploreLink.href = `investment-workspace.html?view=explore&ticker=${encodeURIComponent(ticker)}`;
           if (typeof exploreLink.removeAttribute === "function") exploreLink.removeAttribute("aria-disabled");
         }
-        if (opts && opts.deferDetail) {
+        if (opts && opts.deferDetail && WORKSPACE_VIEW !== "dossier") {
           DETAIL_LOADED_FOR = null;
           DECISION_CARD_REQUEST_TOKEN++;
           const deferredHtml = '<div class="cockpit-note" data-detail-deferred="true">Mở chi tiết mã để tải thẻ đầy đủ.</div>';
@@ -1832,6 +1866,8 @@
           if (inPageEl) inPageEl.innerHTML = deferredHtml;
           return;
         }
+        const valuation = document.getElementById("ws-ticker-valuation-coverage");
+        if (valuation) valuation.textContent = "Đang tải định giá…";
         DETAIL_LOADED_FOR = ticker;
         const loadingHtml = '<div class="cockpit-note">Đang tải chi tiết…</div>';
         if (drawerEl) drawerEl.innerHTML = loadingHtml;
@@ -1842,10 +1878,11 @@
         const resolveDetail = readModel
           ? readModel.getTickerDetail(ticker, WORKSPACE)
           : Promise.resolve({ status: "unavailable", reason: "READ_MODEL_UNAVAILABLE" });
-        Promise.all([resolveDetail, q3SuccessorPromise]).then(([result, q3Successor]) => {
+        Promise.all([resolveDetail, q3Research ? q3Research.load() : null]).then(([result, q3Successor]) => {
           if (requestToken !== DECISION_CARD_REQUEST_TOKEN) return; // superseded by a newer selection
           if (result.status !== "ok") {
             const message = '<div class="cockpit-note" data-drawer-unavailable="true">Tạm chưa có dữ liệu chi tiết.</div>';
+            if (valuation) valuation.textContent = "Tạm chưa có dữ liệu định giá chi tiết.";
             if (drawerEl) drawerEl.innerHTML = message;
             if (inPageEl) inPageEl.innerHTML = message;
             return;
@@ -1864,6 +1901,7 @@
           if (drawerBadge) drawerBadge.innerHTML = actionPostureHtml(card);
           renderSelectedSignalEvidence(ticker);
           const vc = getValuationCoverage();
+          if (valuation) valuation.textContent = "Tạm chưa có dữ liệu định giá chi tiết.";
           if (vc && typeof vc.renderTickerPanelInto === "function") {
             vc.renderTickerPanelInto("ws-ticker-valuation-coverage", ticker, card, {
               session: card.as_of_session || (WORKSPACE && WORKSPACE.as_of_session),
@@ -1945,7 +1983,7 @@
         const referenceScope = scope
           ? scope.formatProductScope(Object.keys(data.cards).length)
           : `Phạm vi sản phẩm: ${Object.keys(data.cards).length.toLocaleString("vi-VN")} mã`;
-        document.getElementById("session-line").innerHTML = `${staleBanner}Phiên ${esc(sessionLabel)} · ${esc(referenceScope)}`;
+        document.getElementById("session-line").innerHTML = `${staleBanner}Phiên ${esc(window.VSShellNav?.sessionDate?.(sessionLabel) || sessionLabel)} · ${esc(referenceScope)}`;
         const systemDetail = document.getElementById("ws-system-status-detail");
         if (systemDetail) systemDetail.innerHTML = coherence && sc && sc.isConfirmedStale(coherence)
           ? "Dữ liệu không còn cùng phiên với bản phát hành; xem trạng thái độ mới ở từng trục."
@@ -1959,7 +1997,7 @@
           if (!WORKSPACE.cards[t]) return;
           closeDrawer();
           SELECTED_TICKER = t;
-          setView("dossier");
+          setView("dossier", { selectingTicker: true });
           selectTicker(t, { focusDossier: true });
         };
         if (caseDesk) {
@@ -1990,7 +2028,7 @@
           const linkTicker = selectedTickerForDeepLink(Object.keys(data.cards), new URLSearchParams(window.location.search).get("ticker"));
           if (queryView === "dossier" && new URLSearchParams(window.location.search).get("ticker") && linkTicker) SELECTED_TICKER = linkTicker;
         }
-        setView(queryView === "analysis" ? "explore" : queryView);
+        setView(queryView === "analysis" ? "explore" : queryView, { selectingTicker: true });
         const select = document.getElementById("ticker-select");
         const tickers = Object.keys(data.cards).sort();
         select.innerHTML = tickers.map((t) => `<option>${esc(t)}</option>`).join("");

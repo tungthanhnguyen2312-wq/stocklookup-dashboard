@@ -302,7 +302,7 @@
     if (!valuationState || UNQUALIFIED_VALUATION.has(String(valuationState)) || valuation.usable_relative_method_count === 0) {
       missing.push("Định giá tương đối chưa đủ điều kiện sử dụng.");
     }
-    if (triggerState !== "TRIGGERED") missing.push("Chưa có confirmation_trigger_state = TRIGGERED. Không suy ra điều kiện đã xảy ra.");
+    if (triggerState !== "TRIGGERED") missing.push("Chưa có xác nhận điều kiện đã kích hoạt.");
     return Object.assign(base, {
       coverage: "published",
       session: card.as_of_session || indexDoc.as_of_session || null,
@@ -313,7 +313,7 @@
       entry_state_raw: card.entry_state || null,
       entry_state_label: labelOf(card.entry_state, "tactical_state"),
       entry_action_raw: card.entry_action || null,
-      entry_action_label: labelOf(card.entry_action, "research_action_posture"),
+      entry_action_label: labelOf(card.entry_action, "entry_action"),
       condition_class_raw: card.posture_condition_class || null,
       condition_class_label: labelOf(card.posture_condition_class, "rule_condition"),
       evidence_currency_raw: card.evidence_currency || null,
@@ -380,7 +380,7 @@
     const covered = holdings.filter((holding) => holding.coverage === "published");
     if (!indexDoc || !indexDoc.cards) notes.push("Chưa tải được bản nghiên cứu đã công bố. Vị thế người dùng vẫn được giữ.");
     if (covered.length && covered.every((holding) => holding.confirmation.trigger_state_raw !== "TRIGGERED")) {
-      notes.push("Không mã nào có confirmation_trigger_state = TRIGGERED. trigger_condition_satisfied không được xem là kết quả đầu tư đã xảy ra.");
+      notes.push("Chưa có mã nào được xác nhận đã kích hoạt. Việc chạm mức tham chiếu chưa chứng minh kết quả đầu tư.");
     }
     notes.push("Bản tóm tắt không tính VaR, biến động, beta, tương quan, mức sụt giảm hay hạn mức phân bổ.");
     return notes;
@@ -779,7 +779,7 @@
       <p>Ủng hộ theo mã đã công bố: ${holding.positive && holding.positive.length ? esc(holding.positive.map((item) => item.label).join("; ")) : "Không thấy mã ủng hộ trên bản tóm tắt."}</p>
       <p>Bằng chứng kinh doanh: ${esc(holding.business && holding.business.state_label || "—")} (${esc(holding.business && holding.business.interpretation || "—")}).</p>
       <p>Định giá: ${esc(holding.valuation && holding.valuation.state_label || "—")}.</p>
-      <p>Xác nhận: ${esc(holding.confirmation && holding.confirmation.status_label || "—")}; trigger ${esc(holding.confirmation && holding.confirmation.trigger_state_raw || "—")}; mức tham chiếu đã chạm = ${holding.confirmation && holding.confirmation.reference_satisfied ? "true" : "false"}; diễn giải là đã kích hoạt = ${holding.confirmation && holding.confirmation.treated_as_fired ? "true" : "false"}.</p>
+      <p>Xác nhận: ${esc(holding.confirmation && holding.confirmation.status_label || "—")}; trạng thái kích hoạt ${esc(holding.confirmation && holding.confirmation.trigger_state_label || "—")}; mức tham chiếu đã chạm = ${holding.confirmation && holding.confirmation.reference_satisfied ? "có" : "không"}; diễn giải là đã kích hoạt = ${holding.confirmation && holding.confirmation.treated_as_fired ? "có" : "không"}.</p>
       <p>Vị thế do người dùng nhập: ${esc(holding.user.basis)}; ghi chú người dùng: ${esc(holding.user.note || "—")}</p>
       <p><a href="${esc(holding.dossier_href)}">Hồ sơ ${esc(holding.ticker)}</a></p>
     </section>`).join("");

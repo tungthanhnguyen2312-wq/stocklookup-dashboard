@@ -16,13 +16,15 @@ const html = fs.readFileSync(path.join(root, "shadow-recommendations.html"), "ut
 
 test("shadow-recommendations.html redirects to investment-workspace.html, preserving query params and hash", () => {
   assert.doesNotMatch(html, /<meta http-equiv="refresh"/);
-  assert.match(html, /window\.location\.replace\("investment-workspace\.html\?" \+ params\.toString\(\) \+ hash\)/);
-
   function simulateRedirect(search, hash) {
-    const params = new URLSearchParams(search || "");
-    return "investment-workspace.html?" + params.toString() + (hash || "");
+    let target;
+    const location = { search, hash, replace(url) { target = url; } };
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+    require("node:vm").runInNewContext(script, {window: {location}, URLSearchParams});
+    return target;
   }
-  assert.equal(simulateRedirect("", ""), "investment-workspace.html?");
+  assert.equal(simulateRedirect("", ""), "investment-workspace.html");
+  assert.equal(simulateRedirect("", "#panel"), "investment-workspace.html#panel");
   assert.equal(simulateRedirect("?foo=bar", "#panel"), "investment-workspace.html?foo=bar#panel");
 });
 

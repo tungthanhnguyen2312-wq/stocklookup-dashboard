@@ -1102,6 +1102,9 @@
           });
           return;
         }
+        if (resolvePublicationSurface(buildInfo) === "LOCAL") {
+          document.dispatchEvent(new CustomEvent("vs:technical-index", { detail: indexPayload }));
+        }
         bootWorkspacePage(summary, indexPayload);
       }
     });
