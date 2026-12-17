@@ -893,3 +893,32 @@ test("publication surface resolution fails safe to PUBLIC when BUILD_INFO flag i
     else globalThis.BUILD_INFO = prevBuildInfo;
   }
 });
+
+test("schema-incompatible workspace summary renders an explicit Vietnamese build warning, never a silent zero", () => {
+  // Shape written by tools/build_valuation_coverage.py when a populated workspace read model
+  // cannot be consumed (for example, detail shards under an unexpected key).
+  const summary = {
+    contract_version: "dashboard_valuation_coverage_summary/v1",
+    publication_surface: "LOCAL",
+    status: "UNAVAILABLE",
+    as_of_session: "2026-12-17",
+    denominator: null,
+    observed_ticker_count: 0,
+    metrics: [],
+    reason_codes: [
+      "WORKSPACE_DETAIL_SCHEMA_INCOMPATIBLE",
+      "WORKSPACE_DETAIL_SHARD_TICKERS_MISSING:H.json",
+    ],
+  };
+  const html = vc.renderMarketCoverageHtml(summary, "2026-12-17");
+  const visible = stripTags(html);
+  assert.match(html, /data-vc-status="unavailable"/);
+  assert.match(visible, /lệch cấu trúc với nguồn phát hành/);
+  assert.doesNotMatch(visible, /0\/0|\b0 mã\b/);
+  assert.doesNotMatch(visible, /\b[A-Z][A-Z0-9]*_[A-Z0-9_]{2,}\b/);
+
+  const legitimate = { ...summary, reason_codes: ["NO_VALUATION_METHOD_RECORDS"] };
+  const legitimateVisible = stripTags(vc.renderMarketCoverageHtml(legitimate, "2026-12-17"));
+  assert.match(legitimateVisible, /chưa có bản ghi phương pháp định giá/);
+  assert.doesNotMatch(legitimateVisible, /lệch cấu trúc/);
+});

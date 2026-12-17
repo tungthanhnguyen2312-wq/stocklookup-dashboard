@@ -18,6 +18,38 @@ import build_valuation_coverage as bvc
 import publish_dashboard
 
 
+def _producer_shard(session: str, shard_key: str, tickers: dict) -> dict:
+    """A detail shard in the exact shape stocklookup-engine writes (workspace_detail_shard/v1)."""
+    return {
+        "schema_version": "1.0.0",
+        "contract_version": "workspace_detail_shard/v1",
+        "as_of_session": session,
+        "source_artifact_identity": "investment_decision_workspace_projection/v1:test",
+        "shard_key": shard_key,
+        "ticker_count": len(tickers),
+        "tickers": tickers,
+    }
+
+
+def _producer_index(session: str, shards: dict, *, denominator: int | None = None) -> dict:
+    """A workspace index in the exact shape stocklookup-engine writes (workspace_index/v1).
+
+    The index legitimately keeps thin cards under ``cards``; only shards use ``tickers``.
+    """
+    tickers = [t for names in shards.values() for t in names]
+    return {
+        "schema_version": "1.0.0",
+        "contract_version": "workspace_index/v1",
+        "as_of_session": session,
+        "source_artifact_identity": "investment_decision_workspace_projection/v1:test",
+        "coverage": {"ticker_denominator": len(tickers) if denominator is None else denominator,
+                     "zero_silent_ticker_drops": True},
+        "shard_manifest": {key: {"path": f"data/workspace_detail/{key}.json", "ticker_count": len(names)}
+                           for key, names in shards.items()},
+        "cards": {t: {"ticker": t, "detail_shard": key} for key, names in shards.items() for t in names},
+    }
+
+
 SAMPLE_SIX_TICKERS = {
     "EVF": {
         "ticker": "EVF",
@@ -313,36 +345,25 @@ class ValuationCoverageBuilderTests(unittest.TestCase):
             detail_dir.mkdir(parents=True)
 
             (ws_dir / "workspace_index.json").write_text(
-                json.dumps({
-                    "as_of_session": "2026-11-27",
-                    "source_artifact_identity": "sha256:testws",
-                    "coverage": {"ticker_denominator": 2},
-                    "cards": {"HPG": {}, "SSI": {}},
-                }),
+                json.dumps(_producer_index("2026-11-27", {"H": ["HPG"], "S": ["SSI"]}, denominator=2)),
                 encoding="utf-8",
             )
             (detail_dir / "H.json").write_text(
-                json.dumps({
-                    "as_of_session": "2026-11-27",
-                    "cards": {
-                        "HPG": {
-                            "ticker": "HPG",
-                            "valuation": {"method_diagnostics": SAMPLE_SIX_TICKERS["HPG"]["valuation_methods"]},
-                        }
-                    },
-                }),
+                json.dumps(_producer_shard("2026-11-27", "H", {
+                    "HPG": {
+                        "ticker": "HPG",
+                        "valuation": {"method_diagnostics": SAMPLE_SIX_TICKERS["HPG"]["valuation_methods"]},
+                    }
+                })),
                 encoding="utf-8",
             )
             (detail_dir / "S.json").write_text(
-                json.dumps({
-                    "as_of_session": "2026-11-27",
-                    "cards": {
-                        "SSI": {
-                            "ticker": "SSI",
-                            "valuation": {"method_diagnostics": SAMPLE_SIX_TICKERS["SSI"]["valuation_methods"]},
-                        }
-                    },
-                }),
+                json.dumps(_producer_shard("2026-11-27", "S", {
+                    "SSI": {
+                        "ticker": "SSI",
+                        "valuation": {"method_diagnostics": SAMPLE_SIX_TICKERS["SSI"]["valuation_methods"]},
+                    }
+                })),
                 encoding="utf-8",
             )
 
@@ -476,6 +497,183 @@ class ValuationCoverageBuilderTests(unittest.TestCase):
         self.assertIn('"publication_surface":"LOCAL"', loc_js)
         self.assertIn("27500", loc_js)
         self.assertIn("12.5", loc_js)
+
+
+class WorkspaceDetailProducerContractTests(unittest.TestCase):
+    """--workspace-dir must read the real Producer read model and never report a silent zero.
+
+    Regression for the 2026-12-17 private Dashboard: the Engine writes shard cards under
+    ``tickers`` (workspace_detail_shard/v1) but this reader looked for ``cards``, so a
+    populated workspace produced ``UNAVAILABLE / 0`` with exit code 0.
+    """
+
+    SESSION = "2026-11-27"
+
+    def _write(self, ws_dir: Path, shards: dict, *, index: dict | None = None, session: str | None = None) -> None:
+        session = session or self.SESSION
+        detail_dir = ws_dir / "workspace_detail"
+        detail_dir.mkdir(parents=True, exist_ok=True)
+        layout = {key: list(cards) for key, cards in shards.items()}
+        (ws_dir / "workspace_index.json").write_text(
+            json.dumps(index if index is not None else _producer_index(session, layout)), encoding="utf-8")
+        for key, cards in shards.items():
+            (detail_dir / f"{key}.json").write_text(json.dumps(_producer_shard(session, key, cards)), encoding="utf-8")
+
+    @staticmethod
+    def _card(ticker: str) -> dict:
+        return {"ticker": ticker,
+                "valuation": {"method_diagnostics": SAMPLE_SIX_TICKERS[ticker]["valuation_methods"]}}
+
+    def _run(self, ws_dir: Path, *extra: str) -> tuple[int, dict, dict]:
+        out = ws_dir.parent / "summary.json"
+        proj = ws_dir.parent / "methods.json"
+        rc = bvc.main(["--workspace-dir", str(ws_dir), "--output", str(out),
+                       "--emit-ticker-projection", str(proj), *extra])
+        return rc, json.loads(out.read_text(encoding="utf-8")), json.loads(proj.read_text(encoding="utf-8"))
+
+    def _producer_layout(self) -> dict:
+        shards: dict = {}
+        for ticker in SAMPLE_SIX_TICKERS:
+            shards.setdefault(ticker[0], {})[ticker] = self._card(ticker)
+        return shards
+
+    def test_producer_shaped_shards_are_counted_with_consistent_projection(self) -> None:
+        for surface in ("PUBLIC", "LOCAL"):
+            with self.subTest(surface=surface), tempfile.TemporaryDirectory() as tmp:
+                ws_dir = Path(tmp) / "data"
+                self._write(ws_dir, self._producer_layout())
+                rc, summary, proj = self._run(ws_dir, "--surface", surface, "--session", self.SESSION)
+                self.assertEqual(rc, 0)
+                self.assertEqual(summary["status"], "AVAILABLE")
+                self.assertEqual(summary["reason_codes"], [])
+                self.assertEqual(summary["denominator"], len(SAMPLE_SIX_TICKERS))
+                self.assertEqual(summary["observed_ticker_count"], len(SAMPLE_SIX_TICKERS))
+                # The methods index and the summary describe the same ticker population.
+                self.assertEqual(set(proj["tickers"]), set(SAMPLE_SIX_TICKERS))
+                self.assertEqual(proj["ticker_count"], summary["observed_ticker_count"])
+                for metric in summary["metrics"]:
+                    buckets = sum(metric[k] for k in ("official", "research", "proxy", "blocked", "missing", "not_applicable"))
+                    self.assertEqual(buckets, summary["denominator"], metric["method_id"])
+                    projected_usable = sum(
+                        1 for methods in proj["tickers"].values()
+                        if bvc.classify_method_record(metric["method_id"], methods.get(metric["method_id"]))["coverage_bucket"]
+                        in ("official", "research", "proxy"))
+                    self.assertEqual(projected_usable, metric["usable"], metric["method_id"])
+                hpg = proj["tickers"]["HPG"]["P/B_CURRENT_RESEARCH"]
+                if surface == "PUBLIC":
+                    self.assertEqual(summary["publication_surface"], "PUBLIC")
+                    self.assertIn("data_rights_note", summary)
+                    self.assertIsNone(hpg["value"])
+                    self.assertTrue(hpg["value_redacted_for_public"])
+                    self.assertEqual(hpg["status"], "RESEARCH_USABLE")
+                else:
+                    self.assertEqual(summary["publication_surface"], "LOCAL")
+                    self.assertNotIn("data_rights_note", summary)
+                    self.assertEqual(hpg["value"], 1.2019)
+
+    def test_valid_empty_inputs_stay_unavailable_without_failing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            ws_dir.mkdir()
+            (ws_dir / "workspace_index.json").write_text(json.dumps(_producer_index(self.SESSION, {})), encoding="utf-8")
+            rc, summary, proj = self._run(ws_dir)
+            self.assertEqual(rc, 0)
+            self.assertEqual(summary["status"], "UNAVAILABLE")
+            self.assertEqual(summary["reason_codes"], ["NO_VALUATION_METHOD_RECORDS"])
+            self.assertIsNone(summary["denominator"])
+            self.assertEqual(proj["ticker_count"], 0)
+            self.assertNotIn("status", proj)
+
+    def test_cards_without_valuation_methods_are_a_legitimate_absence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            self._write(ws_dir, {"H": {"HPG": {"ticker": "HPG", "valuation": {}}}})
+            rc, summary, _ = self._run(ws_dir)
+            self.assertEqual(rc, 0)
+            self.assertEqual(summary["status"], "UNAVAILABLE")
+            self.assertEqual(summary["reason_codes"], ["NO_VALUATION_METHOD_RECORDS"])
+
+    def _assert_incompatible(self, ws_dir: Path, detail_prefix: str, *extra: str) -> dict:
+        rc, summary, proj = self._run(ws_dir, *extra)
+        self.assertEqual(rc, bvc.EXIT_WORKSPACE_SCHEMA_INCOMPATIBLE)
+        self.assertEqual(summary["status"], "UNAVAILABLE")
+        self.assertEqual(summary["reason_codes"][0], "WORKSPACE_DETAIL_SCHEMA_INCOMPATIBLE")
+        self.assertTrue(summary["reason_codes"][1].startswith(detail_prefix), summary["reason_codes"])
+        self.assertEqual(summary["observed_ticker_count"], 0)
+        self.assertEqual(proj["status"], "UNAVAILABLE")
+        self.assertEqual(proj["ticker_count"], 0)
+        bvc.assert_public_safe(summary)
+        return summary
+
+    def test_populated_shards_under_a_foreign_key_fail_visibly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            self._write(ws_dir, {"H": {"HPG": self._card("HPG")}})
+            shard_path = ws_dir / "workspace_detail" / "H.json"
+            shard = json.loads(shard_path.read_text(encoding="utf-8"))
+            shard["cards"] = shard.pop("tickers")  # the pre-fix reader's expectation
+            shard_path.write_text(json.dumps(shard), encoding="utf-8")
+            self._assert_incompatible(ws_dir, "WORKSPACE_DETAIL_SHARD_TICKERS_MISSING:H.json")
+
+    def test_missing_or_malformed_shard_payloads_fail_visibly(self) -> None:
+        cases = {
+            "unreadable_json": ("{not json", "WORKSPACE_DETAIL_SHARD_UNREADABLE:H.json"),
+            "not_an_object": ("[]", "WORKSPACE_DETAIL_SHARD_NOT_OBJECT:H.json"),
+            "foreign_contract": (None, "WORKSPACE_DETAIL_SHARD_CONTRACT_UNSUPPORTED:H.json"),
+            "card_not_object": (None, "WORKSPACE_DETAIL_CARD_NOT_OBJECT:H.json:HPG"),
+            "count_mismatch": (None, "WORKSPACE_DETAIL_SHARD_COUNT_MISMATCH:H.json"),
+            "shard_file_missing": (None, "WORKSPACE_DETAIL_NO_READABLE_TICKERS"),
+            "ticker_dropped": (None, "WORKSPACE_DETAIL_INDEX_TICKER_MISMATCH:missing=1:extra=0"),
+        }
+        for name, (raw, prefix) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+                ws_dir = Path(tmp) / "data"
+                self._write(ws_dir, {"H": {"HPG": self._card("HPG")}, "S": {"SSI": self._card("SSI")}})
+                shard_path = ws_dir / "workspace_detail" / "H.json"
+                shard = json.loads(shard_path.read_text(encoding="utf-8"))
+                if raw is not None:
+                    shard_path.write_text(raw, encoding="utf-8")
+                elif name == "foreign_contract":
+                    shard["contract_version"] = "workspace_detail_shard/v0"
+                elif name == "card_not_object":
+                    shard["tickers"]["HPG"] = "HPG"
+                elif name == "count_mismatch":
+                    shard["ticker_count"] = 2
+                elif name == "shard_file_missing":
+                    shard_path.unlink()
+                    (ws_dir / "workspace_detail" / "S.json").unlink()
+                elif name == "ticker_dropped":
+                    shard["tickers"] = {}
+                    shard["ticker_count"] = 0
+                if raw is None and shard_path.exists():
+                    shard_path.write_text(json.dumps(shard), encoding="utf-8")
+                self._assert_incompatible(ws_dir, prefix)
+
+    def test_manifest_shard_missing_fails_visibly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            self._write(ws_dir, {"H": {"HPG": self._card("HPG")}})
+            index = json.loads((ws_dir / "workspace_index.json").read_text(encoding="utf-8"))
+            index["shard_manifest"]["Z"] = {"path": "data/workspace_detail/Z.json", "ticker_count": 0}
+            (ws_dir / "workspace_index.json").write_text(json.dumps(index), encoding="utf-8")
+            self._assert_incompatible(ws_dir, "WORKSPACE_DETAIL_MANIFEST_SHARD_MISSING:Z.json")
+
+    def test_session_mismatch_fails_visibly_and_replaces_stale_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            self._write(ws_dir, {"H": {"HPG": self._card("HPG")}})
+            rc, summary, _ = self._run(ws_dir)
+            self.assertEqual((rc, summary["status"]), (0, "AVAILABLE"))
+            # Shard from another session than its index.
+            shard_path = ws_dir / "workspace_detail" / "H.json"
+            shard = json.loads(shard_path.read_text(encoding="utf-8"))
+            shard_path.write_text(json.dumps({**shard, "as_of_session": "2026-11-26"}), encoding="utf-8")
+            self._assert_incompatible(ws_dir, "WORKSPACE_DETAIL_SESSION_MISMATCH:H.json")
+            # Whole read model from another session than the requested one: the previous
+            # AVAILABLE summary is replaced by an UNAVAILABLE one for the requested session.
+            shard_path.write_text(json.dumps(shard), encoding="utf-8")
+            summary = self._assert_incompatible(ws_dir, "WORKSPACE_SESSION_MISMATCH", "--session", "2026-12-17")
+            self.assertEqual(summary["as_of_session"], "2026-12-17")
 
 
 if __name__ == "__main__":

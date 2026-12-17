@@ -12,8 +12,10 @@ Owner rules enforced:
 Supported source artifact paths:
 1. Published workspace read-model inside this repository:
      data/workspace_index.json + data/workspace_detail/<A-Z|_>.json
-   (each ticker card carries card.valuation.method_diagnostics projected from
-    integrated_decision_v1.valuation_methods).
+   (workspace_index/v1 thin cards under "cards"; workspace_detail_shard/v1 full cards under
+    "tickers", each carrying card.valuation.method_diagnostics projected from
+    integrated_decision_v1.valuation_methods). An unreadable populated read model exits 3
+    after writing an UNAVAILABLE summary with WORKSPACE_DETAIL_SCHEMA_INCOMPATIBLE.
 2. Producer retained-evidence artifacts (via --integrated-decision or
    --retained-evidence-root / STOCK_LOOKUP_RUNTIME_ROOT):
      operations-review/integrated-investment-decision-product-v1-<YYYYMMDD>/integrated_decision_v1_artifact.json
@@ -36,6 +38,22 @@ from typing import Any, Mapping
 CONTRACT_VERSION = "dashboard_valuation_coverage_summary/v1"
 PROJECTION_CONTRACT_VERSION = "dashboard_valuation_methods_projection/v1"
 SCHEMA_VERSION = "1.0.0"
+
+# Producer read-model contracts (stocklookup-engine workspace_public_read_model and the LOCAL
+# private Owner surface write the same shapes): the index lists thin cards under "cards"; each
+# detail shard lists full per-ticker cards under "tickers".
+WORKSPACE_INDEX_CONTRACT_VERSION = "workspace_index/v1"
+WORKSPACE_SHARD_CONTRACT_VERSION = "workspace_detail_shard/v1"
+EXIT_WORKSPACE_SCHEMA_INCOMPATIBLE = 3
+WORKSPACE_SCHEMA_INCOMPATIBLE_REASON = "WORKSPACE_DETAIL_SCHEMA_INCOMPATIBLE"
+
+
+class WorkspaceSchemaError(ValueError):
+    """A populated workspace read model that this reader cannot consume.
+
+    Raised instead of silently counting zero tickers, so a Producer/Dashboard contract
+    mismatch can never publish a successful-looking ``UNAVAILABLE / 0`` summary.
+    """
 
 PUBLICATION_SURFACE_PUBLIC = "PUBLIC"
 PUBLICATION_SURFACE_LOCAL = "LOCAL"
@@ -665,28 +683,91 @@ def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> str:
     return _sha256_bytes(encoded)
 
 
+def _load_shard_tickers(shard_path: Path, *, session: str) -> Mapping[str, Any]:
+    """Return one ``workspace_detail_shard/v1`` shard's ``tickers`` map, or raise.
+
+    Every Producer shard published since the read model was introduced carries its full
+    cards under ``tickers``; an absent/foreign shape is a contract mismatch, never zero.
+    """
+    name = shard_path.name
+    try:
+        shard = _load_json(shard_path)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_UNREADABLE:{name}:{type(exc).__name__}") from exc
+    if not isinstance(shard, Mapping):
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_NOT_OBJECT:{name}")
+    contract = shard.get("contract_version")
+    if contract != WORKSPACE_SHARD_CONTRACT_VERSION:
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_CONTRACT_UNSUPPORTED:{name}:{contract}")
+    shard_session = _norm_str(shard.get("as_of_session"))
+    if session and shard_session != session:
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SESSION_MISMATCH:{name}:{shard_session}!={session}")
+    tickers = shard.get("tickers")
+    if not isinstance(tickers, Mapping):
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_TICKERS_MISSING:{name}")
+    declared = shard.get("ticker_count")
+    if isinstance(declared, int) and not isinstance(declared, bool) and declared != len(tickers):
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_COUNT_MISMATCH:{name}:{declared}!={len(tickers)}")
+    for ticker, card in tickers.items():
+        if not isinstance(card, Mapping):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_CARD_NOT_OBJECT:{name}:{ticker}")
+    return tickers
+
+
 def load_from_workspace_dir(workspace_dir: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     """Load ticker valuation_methods from published data/workspace_index.json + workspace_detail/*.json."""
     index_path = workspace_dir / "workspace_index.json"
-    index_doc = _load_json(index_path)
+    try:
+        index_doc = _load_json(index_path)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise WorkspaceSchemaError(f"WORKSPACE_INDEX_UNREADABLE:{type(exc).__name__}") from exc
+    if not isinstance(index_doc, Mapping):
+        raise WorkspaceSchemaError("WORKSPACE_INDEX_NOT_OBJECT")
+    index_contract = index_doc.get("contract_version")
+    if index_contract is not None and index_contract != WORKSPACE_INDEX_CONTRACT_VERSION:
+        raise WorkspaceSchemaError(f"WORKSPACE_INDEX_CONTRACT_UNSUPPORTED:{index_contract}")
     session = _norm_str(index_doc.get("as_of_session"))
+    index_cards = index_doc.get("cards")
+    if index_cards is None:
+        index_cards = {}
+    if not isinstance(index_cards, Mapping):
+        raise WorkspaceSchemaError("WORKSPACE_INDEX_CARDS_NOT_OBJECT")
     coverage = index_doc.get("coverage") if isinstance(index_doc.get("coverage"), Mapping) else {}
     denom = coverage.get("ticker_denominator")
     if not (isinstance(denom, int) and not isinstance(denom, bool) and denom > 0):
-        cards = index_doc.get("cards") if isinstance(index_doc.get("cards"), Mapping) else {}
-        denom = len(cards) if cards else None
+        denom = len(index_cards) if index_cards else None
 
     detail_dir = workspace_dir / "workspace_detail"
     records: dict[str, Any] = {}
+    shard_ticker_counts: dict[str, int] = {}
     if detail_dir.is_dir():
         for shard_path in sorted(detail_dir.glob("*.json")):
-            shard = _load_json(shard_path)
-            shard_session = _norm_str(shard.get("as_of_session"))
-            if session and shard_session and shard_session != session:
-                raise ValueError(f"WORKSPACE_DETAIL_SESSION_MISMATCH:{shard_path.name}:{shard_session}!={session}")
-            cards = shard.get("cards") if isinstance(shard.get("cards"), Mapping) else {}
-            for ticker, card in cards.items():
+            tickers = _load_shard_tickers(shard_path, session=session)
+            shard_ticker_counts[shard_path.name] = len(tickers)
+            for ticker, card in tickers.items():
+                if str(ticker) in records:
+                    raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_DUPLICATE_TICKER:{ticker}")
                 records[str(ticker)] = card
+
+    # Zero-silent-drop reconciliation: every index ticker must have exactly one detail card,
+    # and every manifest shard must exist with its declared ticker count.
+    if index_cards and not records:
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_NO_READABLE_TICKERS:index_cards={len(index_cards)}")
+    if set(records) != {str(t) for t in index_cards}:
+        missing = len({str(t) for t in index_cards} - set(records))
+        extra = len(set(records) - {str(t) for t in index_cards})
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_INDEX_TICKER_MISMATCH:missing={missing}:extra={extra}")
+    manifest = index_doc.get("shard_manifest")
+    if isinstance(manifest, Mapping):
+        for shard_key, entry in sorted(manifest.items()):
+            declared = entry.get("ticker_count") if isinstance(entry, Mapping) else None
+            name = f"{shard_key}.json"
+            if name not in shard_ticker_counts:
+                raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_MANIFEST_SHARD_MISSING:{name}")
+            if isinstance(declared, int) and declared != shard_ticker_counts[name]:
+                raise WorkspaceSchemaError(
+                    f"WORKSPACE_DETAIL_MANIFEST_COUNT_MISMATCH:{name}:{declared}!={shard_ticker_counts[name]}"
+                )
 
     meta = {
         "session": session,
@@ -794,8 +875,25 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     market_close_doc: Mapping[str, Any] | None = None
 
+    schema_error: str | None = None
     if args.workspace_dir:
-        records, meta = load_from_workspace_dir(args.workspace_dir)
+        try:
+            records, meta = load_from_workspace_dir(args.workspace_dir)
+            index_session = _norm_str(meta.get("session"))
+            if args.session and index_session and index_session != args.session:
+                raise WorkspaceSchemaError(f"WORKSPACE_SESSION_MISMATCH:{index_session}!={args.session}")
+        except WorkspaceSchemaError as exc:
+            # Fail visibly (non-zero exit) but still replace the outputs with an honest
+            # current-session UNAVAILABLE record, so no stale or zero summary looks valid.
+            schema_error = str(exc)
+            records = {}
+            meta = {
+                "session": args.session,
+                "denominator": None,
+                "source_artifact_identity": None,
+                "source_artifact_path_hint": "data/workspace_index.json + data/workspace_detail/*.json",
+                "denominator_source": "workspace_index.coverage.ticker_denominator",
+            }
     elif args.integrated_decision:
         records, meta = load_from_integrated_decision(args.integrated_decision)
     else:
@@ -833,12 +931,14 @@ def main(argv: list[str] | None = None) -> int:
         market_close=market_close_doc,
         publication_surface=surface,
     )
+    if schema_error is not None:
+        summary["reason_codes"] = [WORKSPACE_SCHEMA_INCOMPATIBLE_REASON, schema_error]
     summary["generated_at_utc"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert_public_safe(summary)
 
     if args.dry_run:
         print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
-        return 0
+        return EXIT_WORKSPACE_SCHEMA_INCOMPATIBLE if schema_error is not None else 0
 
     digest = _write_json_atomic(args.output, summary)
     print(f"Wrote {args.output} (surface={surface}, status={summary['status']}, metrics={len(summary['metrics'])}, sha256={digest[:12]})")
@@ -851,9 +951,15 @@ def main(argv: list[str] | None = None) -> int:
             source_artifact_path_hint=meta.get("source_artifact_path_hint"),
             publication_surface=surface,
         )
+        if schema_error is not None:
+            proj["status"] = "UNAVAILABLE"
+            proj["reason_codes"] = [WORKSPACE_SCHEMA_INCOMPATIBLE_REASON, schema_error]
         proj_digest = _write_json_atomic(args.emit_ticker_projection, proj)
         print(f"Wrote {args.emit_ticker_projection} (surface={surface}, tickers={proj['ticker_count']}, sha256={proj_digest[:12]})")
 
+    if schema_error is not None:
+        print(f"Error: {WORKSPACE_SCHEMA_INCOMPATIBLE_REASON}: {schema_error}", file=sys.stderr)
+        return EXIT_WORKSPACE_SCHEMA_INCOMPATIBLE
     return 0
 
 

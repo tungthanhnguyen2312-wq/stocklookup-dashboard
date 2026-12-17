@@ -273,6 +273,9 @@
   };
 
   const REASON_LABELS_VI = {
+    NO_VALUATION_METHOD_RECORDS: "Nguồn phát hành chưa có bản ghi phương pháp định giá cho phiên này",
+    PRODUCER_DENOMINATOR_UNAVAILABLE: "Nguồn phát hành chưa cung cấp mẫu số toàn thị trường",
+    WORKSPACE_DETAIL_SCHEMA_INCOMPATIBLE: "Dữ liệu chi tiết mã không đọc được do lệch cấu trúc với nguồn phát hành — cần kiểm tra bản dựng",
     SECTOR_ENTITY_METHOD_NOT_SUPPORTED: "Phương pháp không áp dụng cho loại hình doanh nghiệp hoặc ngành này",
     PARENT_PROFIT_NOT_QUALIFIED: "Lợi nhuận sau thuế cổ đông công ty mẹ chưa đủ điều kiện định giá",
     EXACT_EBITDA_COMPARABILITY_NOT_RETAINED: "Chưa giữ lại đủ dữ liệu EBITDA tương đương để tính chính xác",
@@ -1259,7 +1262,7 @@
     if (summary.status !== "AVAILABLE" || !isFiniteNumber(summary.denominator) || summary.denominator <= 0 || !Array.isArray(summary.metrics) || !summary.metrics.length) {
       const reasons = Array.isArray(summary.reason_codes) ? summary.reason_codes : [];
       const reasonText = reasons.length
-        ? reasons.map((c) => mapCodeLabel(c, "reason").label).join("; ")
+        ? Array.from(new Set(reasons.map((c) => mapCodeLabel(c, "reason").label))).join("; ")
         : "Chưa có thống kê trạng thái từ nguồn phát hành.";
       return `<div class="vc-panel" data-vc-panel="market-coverage" data-vc-status="unavailable" data-vc-surface="${esc(surface)}">` +
         `<p class="cockpit-note mb-2">${MISSING_VALUE_TEXT} độ phủ định giá toàn thị trường. ${esc(reasonText)}</p>` +
