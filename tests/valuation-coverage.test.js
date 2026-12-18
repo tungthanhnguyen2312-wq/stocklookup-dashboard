@@ -922,3 +922,80 @@ test("schema-incompatible workspace summary renders an explicit Vietnamese build
   assert.match(legitimateVisible, /chưa có bản ghi phương pháp định giá/);
   assert.doesNotMatch(legitimateVisible, /lệch cấu trúc/);
 });
+
+test("separates research-eligible without value from numeric values on LOCAL and PUBLIC without implying a number", () => {
+  const records = {
+    AAA: {
+      ticker: "AAA",
+      valuation: {
+        method_diagnostics: {
+          market_cap: { status: "RESEARCH_USABLE", value: 1200000000000 },
+        },
+      },
+    },
+    BBB: {
+      ticker: "BBB",
+      valuation: {
+        method_diagnostics: {
+          market_cap: {
+            status: "RESEARCH_USABLE",
+            distribution_status: "STATUS_ONLY",
+            distribution_surface: "LOCAL",
+            availability_state: "AVAILABLE_QUALIFIED",
+            value: null,
+          },
+        },
+      },
+    },
+    CCC: {
+      ticker: "CCC",
+      valuation: {
+        method_diagnostics: {
+          market_cap: {
+            status: "RESEARCH_USABLE",
+            distribution_status: "STATUS_ONLY",
+            value_hidden_reason: "DATA_RIGHTS_RESTRICTED",
+            value: null,
+          },
+        },
+      },
+    },
+    DDD: {
+      ticker: "DDD",
+      valuation: {
+        method_diagnostics: {
+          market_cap: { status: null, value: null },
+        },
+      },
+    },
+  };
+
+  const summary = vc.computeValuationCoverage(records, { session: "2026-12-17", denominator: 4 });
+  assert.equal(summary.status, "AVAILABLE");
+  const m = summary.metrics[0];
+  assert.equal(m.usable, 1);
+  assert.equal(m.research_eligible_no_value, 2);
+  assert.equal(m.missing, 1);
+  assert.equal(m.official + m.research + m.proxy + m.research_eligible_no_value + m.blocked + m.missing + m.not_applicable, 4);
+  assert.equal(m.usable_ratio, 0.25);
+
+  const tableHtml = vc.renderMarketCoverageHtml(summary, "2026-12-17", { publicationSurface: "PUBLIC" });
+  const tableText = stripTags(tableHtml);
+  assert.match(tableText, /Có giá trị/);
+  assert.match(tableText, /Đủ điều kiện nghiên cứu \(chưa có số\)/);
+  assert.match(tableText, /Thiếu dữ liệu/);
+  assert.doesNotMatch(tableText, /1\.200/);
+
+  // On LOCAL, STATUS_ONLY + value:null shows "Đủ điều kiện nghiên cứu (chưa có số)", never guesses "Ẩn theo quyền dữ liệu".
+  const bbbLocalHtml = vc.renderTickerValuationMethodsHtml("BBB", records.BBB, { session: "2026-12-17", publicationSurface: "LOCAL" });
+  assert.match(bbbLocalHtml, /data-vc-usable="false"/);
+  assert.match(bbbLocalHtml, /data-vc-value-state="research-eligible-no-value"/);
+  assert.match(stripTags(bbbLocalHtml), /Đủ điều kiện nghiên cứu \(chưa có số\)/);
+  assert.doesNotMatch(stripTags(bbbLocalHtml), /Ẩn theo quyền dữ liệu/);
+
+  // Only when input explicitly provides a rights hidden reason does LOCAL render "Ẩn theo quyền dữ liệu".
+  const cccLocalHtml = vc.renderTickerValuationMethodsHtml("CCC", records.CCC, { session: "2026-12-17", publicationSurface: "LOCAL" });
+  assert.match(stripTags(cccLocalHtml), /Ẩn theo quyền dữ liệu/);
+  assert.match(cccLocalHtml, /data-vc-usable="false"/);
+});
+

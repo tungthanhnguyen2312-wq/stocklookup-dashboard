@@ -552,7 +552,18 @@ class WorkspaceDetailProducerContractTests(unittest.TestCase):
                 self.assertEqual(set(proj["tickers"]), set(SAMPLE_SIX_TICKERS))
                 self.assertEqual(proj["ticker_count"], summary["observed_ticker_count"])
                 for metric in summary["metrics"]:
-                    buckets = sum(metric[k] for k in ("official", "research", "proxy", "blocked", "missing", "not_applicable"))
+                    buckets = sum(
+                        metric[k]
+                        for k in (
+                            "official",
+                            "research",
+                            "proxy",
+                            "research_eligible_no_value",
+                            "blocked",
+                            "missing",
+                            "not_applicable",
+                        )
+                    )
                     self.assertEqual(buckets, summary["denominator"], metric["method_id"])
                     projected_usable = sum(
                         1 for methods in proj["tickers"].values()
@@ -749,7 +760,11 @@ class WorkspaceDetailProducerContractTests(unittest.TestCase):
             self.assertIsNone(pub[mid]["value"], mid)
             self.assertTrue(pub[mid]["value_redacted_for_public"], mid)
         self.assertTrue(pub["market_cap"].get("value_available"))
-        self.assertNotIn("value_available", pub["P/E_TTM"])
+        self.assertIs(pub["P/E_TTM"].get("value_available"), False)
+        self.assertEqual(
+            bvc.classify_method_record("P/E_TTM", pub["P/E_TTM"])["coverage_bucket"],
+            "research_eligible_no_value",
+        )
 
         # Defense-in-depth: assert_public_safe rejects any non-null PUBLIC value or proxy ratio.
         with self.assertRaisesRegex(ValueError, "PUBLIC_VALUE_LEAK"):
@@ -764,6 +779,93 @@ class WorkspaceDetailProducerContractTests(unittest.TestCase):
                 "contract_version": bvc.CONTRACT_VERSION,
                 "market_close_turnover_proxy": {"ratio": "0.15"},
             })
+
+    def test_research_eligible_no_value_bucket_is_separate_from_usable_and_missing(self) -> None:
+        """Blocker (3): RESEARCH_USABLE with null value goes to research_eligible_no_value, not usable or missing."""
+        records = {
+            "AAA": {
+                "ticker": "AAA",
+                "valuation": {
+                    "method_diagnostics": {
+                        "P/B_CURRENT_RESEARCH": {"status": "RESEARCH_USABLE", "value": 1.25},
+                    }
+                },
+            },
+            "BBB": {
+                "ticker": "BBB",
+                "valuation": {
+                    "method_diagnostics": {
+                        "P/B_CURRENT_RESEARCH": {
+                            "status": "RESEARCH_USABLE",
+                            "distribution_status": "STATUS_ONLY",
+                            "availability_state": "AVAILABLE_QUALIFIED",
+                            "value": None,
+                        },
+                    }
+                },
+            },
+            "CCC": {
+                "ticker": "CCC",
+                "valuation": {
+                    "method_diagnostics": {
+                        "P/B_CURRENT_RESEARCH": {"status": "INPUT_BLOCKED", "blocker_reason_codes": ["MISSING_PRICE"], "value": None},
+                    }
+                },
+            },
+            "DDD": {
+                "ticker": "DDD",
+                "valuation": {
+                    "method_diagnostics": {
+                        "P/B_CURRENT_RESEARCH": {"status": None, "value": None},
+                    }
+                },
+            },
+        }
+        for surface in ("LOCAL", "PUBLIC"):
+            with self.subTest(surface=surface):
+                summary = bvc.compute_valuation_coverage(
+                    records, session="2026-12-17", denominator=5, publication_surface=surface
+                )
+                self.assertEqual(summary["schema_version"], "1.1.0")
+                self.assertEqual(summary["status"], "AVAILABLE")
+                self.assertEqual(len(summary["metrics"]), 1)
+                m = summary["metrics"][0]
+                self.assertEqual(m["usable"], 1)
+                self.assertEqual(m["research"], 1)
+                self.assertEqual(m["research_eligible_no_value"], 1)
+                self.assertEqual(m["blocked"], 1)
+                self.assertEqual(m["missing"], 2)  # DDD + 1 absent from denominator=5
+                self.assertEqual(m["not_applicable"], 0)
+                total = (
+                    m["official"]
+                    + m["research"]
+                    + m["proxy"]
+                    + m["research_eligible_no_value"]
+                    + m["blocked"]
+                    + m["missing"]
+                    + m["not_applicable"]
+                )
+                self.assertEqual(total, 5)
+                self.assertAlmostEqual(m["usable_ratio"], 0.2, places=6)
+                bvc.assert_public_safe(summary)
+
+        # Projection on PUBLIC must keep value=None and never leak numeric values.
+        proj = bvc.build_ticker_projection_payload(
+            records,
+            session="2026-12-17",
+            source_artifact_identity="unit",
+            source_artifact_path_hint="unit",
+            publication_surface="PUBLIC",
+        )
+        bvc.assert_public_safe(proj)
+        self.assertIsNone(proj["tickers"]["AAA"]["P/B_CURRENT_RESEARCH"]["value"])
+        self.assertTrue(proj["tickers"]["AAA"]["P/B_CURRENT_RESEARCH"]["value_available"])
+        self.assertIsNone(proj["tickers"]["BBB"]["P/B_CURRENT_RESEARCH"]["value"])
+        self.assertNotIn("value_available", proj["tickers"]["BBB"]["P/B_CURRENT_RESEARCH"])
+        self.assertEqual(
+            bvc.classify_method_record("P/B_CURRENT_RESEARCH", proj["tickers"]["BBB"]["P/B_CURRENT_RESEARCH"])["coverage_bucket"],
+            "research_eligible_no_value",
+        )
 
 
 if __name__ == "__main__":

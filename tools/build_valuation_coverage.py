@@ -37,7 +37,8 @@ from typing import Any, Mapping
 
 CONTRACT_VERSION = "dashboard_valuation_coverage_summary/v1"
 PROJECTION_CONTRACT_VERSION = "dashboard_valuation_methods_projection/v1"
-SCHEMA_VERSION = "1.0.0"
+# 1.1.0: adds metrics[].research_eligible_no_value (additive only; existing fields unchanged).
+SCHEMA_VERSION = "1.1.0"
 
 # Producer read-model contracts (stocklookup-engine workspace_public_read_model and the LOCAL
 # private Owner surface write the same shapes): the index lists thin cards under "cards"; each
@@ -135,6 +136,7 @@ PROJECTION_METHOD_FIELDS = (
     "equity_definition",
     "transcription_basis",
     "review_status",
+    "distribution_status",
     "blocker_reason_codes",
     "reason_codes",
     "limitations",
@@ -297,7 +299,10 @@ def classify_method_record(method_id: str, record: Mapping[str, Any] | None) -> 
     source_status_upper = _norm_str(record.get("source_status")).upper()
     p3f_upper = _norm_str(record.get("p3f_method_status")).upper()
     has_numeric = _is_finite_number(record.get("value"))
-    is_redacted_public = record.get("value_redacted_for_public") is True or record.get("value_available") is True
+    is_redacted_public = (
+        record.get("value_available") is True
+        or (record.get("value_redacted_for_public") is True and record.get("value_available") is not False)
+    )
     has_usable_value = has_numeric or is_redacted_public
     reason_codes = _collect_reason_codes(record)
 
@@ -324,11 +329,34 @@ def classify_method_record(method_id: str, record: Mapping[str, Any] | None) -> 
     )
     is_missing = status_upper in MISSING_STATUSES or (not status_upper and not has_usable_value)
 
-    if is_blocked or is_missing or not has_usable_value:
+    if is_blocked or is_missing:
         return {
             "method_id": _norm_str(method_id),
             "authority_class": "MISSING",
             "coverage_bucket": "blocked" if (is_blocked or reason_codes) else "missing",
+            "is_research_tier": False,
+            "has_numeric_value": False,
+            "has_usable_value": False,
+            "is_redacted_public": False,
+            "reason_codes": reason_codes,
+        }
+
+    if not has_usable_value:
+        if status_upper == "RESEARCH_USABLE":
+            return {
+                "method_id": _norm_str(method_id),
+                "authority_class": "RESEARCH_ELIGIBLE_NO_VALUE",
+                "coverage_bucket": "research_eligible_no_value",
+                "is_research_tier": True,
+                "has_numeric_value": False,
+                "has_usable_value": False,
+                "is_redacted_public": False,
+                "reason_codes": reason_codes,
+            }
+        return {
+            "method_id": _norm_str(method_id),
+            "authority_class": "MISSING",
+            "coverage_bucket": "blocked" if reason_codes else "missing",
             "is_research_tier": False,
             "has_numeric_value": False,
             "has_usable_value": False,
@@ -479,6 +507,8 @@ def project_valuation_methods(
                     or rec.get("value_available") is True
                 ):
                     slim["value_available"] = True
+                else:
+                    slim["value_available"] = False
         projected[str(method_id)] = slim
     return projected
 
@@ -588,6 +618,7 @@ def compute_valuation_coverage(
         official = 0
         research = 0
         proxy = 0
+        research_eligible_no_value = 0
         blocked = 0
         missing = 0
         not_applicable = 0
@@ -603,6 +634,8 @@ def compute_valuation_coverage(
                 research += 1
             elif bucket == "proxy":
                 proxy += 1
+            elif bucket == "research_eligible_no_value":
+                research_eligible_no_value += 1
             elif bucket == "not_applicable":
                 not_applicable += 1
             elif bucket == "blocked":
@@ -628,6 +661,7 @@ def compute_valuation_coverage(
             "research": research,
             "proxy": proxy,
             "usable": usable,
+            "research_eligible_no_value": research_eligible_no_value,
             "blocked": blocked,
             "missing": missing,
             "not_applicable": not_applicable,

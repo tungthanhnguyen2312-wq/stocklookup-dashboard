@@ -42,6 +42,8 @@
   const UNKNOWN_CODE_FALLBACK = "Điều kiện dữ liệu chưa có nhãn tiếng Việt";
   const MISSING_VALUE_TEXT = "Chưa có dữ liệu";
   const NA_VALUE_TEXT = "Không áp dụng";
+  const RESEARCH_ELIGIBLE_NO_VALUE_TEXT = "Đủ điều kiện nghiên cứu (chưa có số)";
+  const DATA_RIGHTS_HIDDEN_TEXT = "Ẩn theo quyền dữ liệu";
   const PUBLIC_STATUS_ONLY_NOTE =
     (sessionCoherenceApi && sessionCoherenceApi.PUBLIC_STATUS_ONLY_NOTE) ||
     "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)";
@@ -161,6 +163,12 @@
       label: "Ước tính tham khảo (Proxy)",
       badgeClass: "vc-badge-proxy",
       shortLabel: "Ước tính tham khảo (Proxy)",
+    },
+    RESEARCH_ELIGIBLE_NO_VALUE: {
+      code: "RESEARCH_ELIGIBLE_NO_VALUE",
+      label: RESEARCH_ELIGIBLE_NO_VALUE_TEXT,
+      badgeClass: "vc-badge-research",
+      shortLabel: RESEARCH_ELIGIBLE_NO_VALUE_TEXT,
     },
     MISSING: {
       code: "MISSING",
@@ -691,7 +699,9 @@
     const sourceStatusUpper = normStr(record.source_status).toUpperCase();
     const p3fUpper = normStr(record.p3f_method_status).toUpperCase();
     const hasNumericValue = isFiniteNumber(record.value);
-    const isRedactedPublicValue = record.value_redacted_for_public === true || record.value_available === true;
+    const isRedactedPublicValue =
+      record.value_available === true ||
+      (record.value_redacted_for_public === true && record.value_available !== false);
     const hasUsableValue = hasNumericValue || isRedactedPublicValue;
     const reasonCodes = collectReasonCodes(record);
     const limitationCodes = collectLimitationCodes(record);
@@ -728,7 +738,7 @@
       MISSING_STATUSES.has(statusUpper) ||
       (!statusUpper && !hasUsableValue);
 
-    if (isBlockedStatus || isMissingStatus || !hasUsableValue) {
+    if (isBlockedStatus || isMissingStatus) {
       return {
         methodId: normStr(methodId),
         authorityClass: "MISSING",
@@ -739,6 +749,39 @@
         isRedactedPublicValue: false,
         numericValue: null,
         statusRaw: statusRaw || (isBlockedStatus ? "INPUT_BLOCKED" : "MISSING"),
+        tierRaw: tierRaw || "MISSING",
+        reasonCodes,
+        limitationCodes,
+      };
+    }
+
+    if (!hasUsableValue) {
+      if (statusUpper === "RESEARCH_USABLE") {
+        return {
+          methodId: normStr(methodId),
+          authorityClass: "RESEARCH_ELIGIBLE_NO_VALUE",
+          coverageBucket: "research_eligible_no_value",
+          isResearchTier: true,
+          hasNumericValue: false,
+          hasUsableValue: false,
+          isRedactedPublicValue: false,
+          numericValue: null,
+          statusRaw: statusRaw || "RESEARCH_USABLE",
+          tierRaw: tierRaw || "RESEARCH",
+          reasonCodes,
+          limitationCodes,
+        };
+      }
+      return {
+        methodId: normStr(methodId),
+        authorityClass: "MISSING",
+        coverageBucket: reasonCodes.length > 0 ? "blocked" : "missing",
+        isResearchTier: false,
+        hasNumericValue: false,
+        hasUsableValue: false,
+        isRedactedPublicValue: false,
+        numericValue: null,
+        statusRaw: statusRaw || "MISSING",
         tierRaw: tierRaw || "MISSING",
         reasonCodes,
         limitationCodes,
@@ -842,8 +885,20 @@
     };
   }
 
+  function hasExplicitDataRightsHiddenReason(record) {
+    if (!record || typeof record !== "object") return false;
+    for (const key of ["value_hidden_reason", "redaction_reason", "value_redacted_reason"]) {
+      const val = normStr(record[key]).toUpperCase();
+      if (val && (val.includes("RIGHTS") || val.includes("LICEN"))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function formatMethodValue(methodId, value, authorityClass) {
     if (authorityClass === "NOT_APPLICABLE") return NA_VALUE_TEXT;
+    if (authorityClass === "RESEARCH_ELIGIBLE_NO_VALUE") return RESEARCH_ELIGIBLE_NO_VALUE_TEXT;
     if (authorityClass === "MISSING" || !isFiniteNumber(value)) return MISSING_VALUE_TEXT;
 
     const idLower = normStr(methodId).toLowerCase();
@@ -995,6 +1050,7 @@
     let officialCount = 0;
     let researchCount = 0;
     let proxyCount = 0;
+    let researchEligibleNoValueCount = 0;
     let missingCount = 0;
     let naCount = 0;
     let anyRedactedOnPublic = false;
@@ -1005,19 +1061,25 @@
       if (cls.authorityClass === "OFFICIAL") officialCount += 1;
       else if (cls.authorityClass === "RESEARCH") researchCount += 1;
       else if (cls.authorityClass === "PROXY") proxyCount += 1;
+      else if (cls.authorityClass === "RESEARCH_ELIGIBLE_NO_VALUE") researchEligibleNoValueCount += 1;
       else if (cls.authorityClass === "NOT_APPLICABLE") naCount += 1;
       else missingCount += 1;
 
       const meta = AUTHORITY_CLASS_META[cls.authorityClass] || AUTHORITY_CLASS_META.MISSING;
       const methodLabel = mapCodeLabel(methodId, "method").label;
+      const isEligibleNoValue = cls.coverageBucket === "research_eligible_no_value";
       const hideNumericValue = cls.hasUsableValue && (isPublic || !cls.hasNumericValue);
       if (hideNumericValue) anyRedactedOnPublic = true;
-      const valueText = hideNumericValue
-        ? formatPublicStatusValue(cls.authorityClass)
-        : formatMethodValue(methodId, cls.numericValue, cls.authorityClass);
-      const valueStateAttr = hideNumericValue
-        ? "status-only"
-        : (cls.hasNumericValue ? "numeric" : cls.authorityClass.toLowerCase());
+      const valueText = isEligibleNoValue
+        ? (hasExplicitDataRightsHiddenReason(rec) ? DATA_RIGHTS_HIDDEN_TEXT : RESEARCH_ELIGIBLE_NO_VALUE_TEXT)
+        : (hideNumericValue
+          ? formatPublicStatusValue(cls.authorityClass)
+          : formatMethodValue(methodId, cls.numericValue, cls.authorityClass));
+      const valueStateAttr = isEligibleNoValue
+        ? "research-eligible-no-value"
+        : (hideNumericValue
+          ? "status-only"
+          : (cls.hasNumericValue ? "numeric" : cls.authorityClass.toLowerCase()));
       const statusLabel = mapCodeLabel(cls.statusRaw, "status").label;
       const periodText = buildPeriodBasisText(rec);
       const sourceText = buildSourceAndBasisText(rec, cls);
@@ -1079,6 +1141,7 @@
       `<span class="vc-badge vc-badge-official">Chính thức: ${formatInt(officialCount)}</span>`,
       `<span class="vc-badge vc-badge-research">Nghiên cứu: ${formatInt(researchCount)}</span>`,
       proxyCount > 0 ? `<span class="vc-badge vc-badge-proxy">Ước tính tham khảo (Proxy): ${formatInt(proxyCount)}</span>` : "",
+      researchEligibleNoValueCount > 0 ? `<span class="vc-badge vc-badge-research">${esc(RESEARCH_ELIGIBLE_NO_VALUE_TEXT)}: ${formatInt(researchEligibleNoValueCount)}</span>` : "",
       `<span class="vc-badge vc-badge-missing">Thiếu / bị chặn: ${formatInt(missingCount)}</span>`,
       `<span class="vc-badge vc-badge-na">Không áp dụng: ${formatInt(naCount)}</span>`,
     ].filter(Boolean).join(" ");
@@ -1176,6 +1239,7 @@
       let official = 0;
       let research = 0;
       let proxy = 0;
+      let researchEligibleNoValue = 0;
       let blocked = 0;
       let missing = 0;
       let notApplicable = 0;
@@ -1187,6 +1251,7 @@
         if (cls.coverageBucket === "official") official += 1;
         else if (cls.coverageBucket === "research") research += 1;
         else if (cls.coverageBucket === "proxy") proxy += 1;
+        else if (cls.coverageBucket === "research_eligible_no_value") researchEligibleNoValue += 1;
         else if (cls.coverageBucket === "not_applicable") notApplicable += 1;
         else if (cls.coverageBucket === "blocked") {
           blocked += 1;
@@ -1216,6 +1281,7 @@
         research,
         proxy,
         usable,
+        research_eligible_no_value: researchEligibleNoValue,
         blocked,
         missing,
         not_applicable: notApplicable,
@@ -1277,6 +1343,7 @@
       const research = isFiniteNumber(row.research) ? row.research : null;
       const proxy = isFiniteNumber(row.proxy) ? row.proxy : null;
       const usable = isFiniteNumber(row.usable) ? row.usable : null;
+      const researchEligibleNoValue = isFiniteNumber(row.research_eligible_no_value) ? row.research_eligible_no_value : null;
       const blocked = isFiniteNumber(row.blocked) ? row.blocked : null;
       const missing = isFiniteNumber(row.missing) ? row.missing : null;
       const na = isFiniteNumber(row.not_applicable) ? row.not_applicable : null;
@@ -1295,7 +1362,8 @@
             .join("")}</ul>`
         : `<span class="vc-muted-note">Không có lý do chặn nổi bật</span>`;
 
-      const researchTag = researchOrProxy !== null && researchOrProxy > 0 && (official === null || official === 0)
+      const hasResearchOnly = ((researchOrProxy !== null && researchOrProxy > 0) || (researchEligibleNoValue !== null && researchEligibleNoValue > 0)) && (official === null || official === 0);
+      const researchTag = hasResearchOnly
         ? `<div><span class="vc-research-warning" data-research-badge="true">${esc(RESEARCH_BADGE_TEXT)}</span></div>`
         : "";
 
@@ -1304,6 +1372,7 @@
         `<td class="vc-num">${usable !== null ? `${formatInt(usable)}/${formatInt(denom)} <span class="vc-muted-note">(${esc(usablePct)})</span>` : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${official !== null ? formatInt(official) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${researchOrProxy !== null ? formatInt(researchOrProxy) : MISSING_VALUE_TEXT}</td>` +
+        `<td class="vc-num">${researchEligibleNoValue !== null ? formatInt(researchEligibleNoValue) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${blocked !== null ? formatInt(blocked) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${missing !== null ? formatInt(missing) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${na !== null ? formatInt(na) : MISSING_VALUE_TEXT}</td>` +
@@ -1326,9 +1395,10 @@
         `<table class="cockpit-table vc-table">` +
           `<thead><tr>` +
             `<th>Chỉ tiêu định giá</th>` +
-            `<th class="vc-num">Khả dụng</th>` +
+            `<th class="vc-num">Có giá trị</th>` +
             `<th class="vc-num">Chính thức</th>` +
             `<th class="vc-num">Nghiên cứu / Proxy</th>` +
+            `<th class="vc-num">${esc(RESEARCH_ELIGIBLE_NO_VALUE_TEXT)}</th>` +
             `<th class="vc-num">Bị chặn</th>` +
             `<th class="vc-num">Thiếu dữ liệu</th>` +
             `<th class="vc-num">Không áp dụng</th>` +
