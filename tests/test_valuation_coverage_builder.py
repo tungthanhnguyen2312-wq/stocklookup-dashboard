@@ -675,6 +675,67 @@ class WorkspaceDetailProducerContractTests(unittest.TestCase):
             summary = self._assert_incompatible(ws_dir, "WORKSPACE_SESSION_MISMATCH", "--session", "2026-12-17")
             self.assertEqual(summary["as_of_session"], "2026-12-17")
 
+    def test_inconsistent_populated_inputs_fail_visibly(self) -> None:
+        """Blocker (1): a populated read model that is internally inconsistent is never AVAILABLE."""
+        import hashlib
+
+        def pin_sha(ws_dir: Path, index: dict) -> None:
+            for key in index["shard_manifest"]:
+                raw = (ws_dir / "workspace_detail" / f"{key}.json").read_bytes()
+                index["shard_manifest"][key]["sha256"] = hashlib.sha256(raw).hexdigest()
+
+        cases = {
+            "index_session_missing": "WORKSPACE_INDEX_SESSION_MISSING",
+            "denominator_mismatch": "WORKSPACE_INDEX_DENOMINATOR_MISMATCH:500!=2",
+            "manifest_sha256_mismatch": "WORKSPACE_DETAIL_MANIFEST_SHA256_MISMATCH:H.json",
+            "card_ticker_mismatch": "WORKSPACE_DETAIL_CARD_TICKER_MISMATCH:H.json:HPG",
+            "method_not_object": "WORKSPACE_DETAIL_METHOD_NOT_OBJECT:H.json:HPG:P/E",
+            "methods_not_object": "WORKSPACE_DETAIL_METHODS_NOT_OBJECT:H.json:HPG",
+            "source_identity_mismatch": "WORKSPACE_DETAIL_SOURCE_IDENTITY_MISMATCH:H.json",
+        }
+        for name, prefix in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+                ws_dir = Path(tmp) / "data"
+                self._write(ws_dir, {"H": {"HPG": self._card("HPG")}, "S": {"SSI": self._card("SSI")}})
+                index_path = ws_dir / "workspace_index.json"
+                shard_path = ws_dir / "workspace_detail" / "H.json"
+                index = json.loads(index_path.read_text(encoding="utf-8"))
+                shard = json.loads(shard_path.read_text(encoding="utf-8"))
+                if name == "index_session_missing":
+                    index.pop("as_of_session")
+                    shard["as_of_session"] = "2026-11-25"
+                elif name == "denominator_mismatch":
+                    index["coverage"]["ticker_denominator"] = 500
+                elif name == "card_ticker_mismatch":
+                    shard["tickers"]["HPG"]["ticker"] = "DEF"
+                elif name == "method_not_object":
+                    shard["tickers"]["HPG"]["valuation"]["method_diagnostics"]["P/E"] = "invalid"
+                elif name == "methods_not_object":
+                    shard["tickers"]["HPG"]["valuation"]["method_diagnostics"] = []
+                elif name == "source_identity_mismatch":
+                    shard["source_artifact_identity"] = "stale"
+                shard_path.write_text(json.dumps(shard), encoding="utf-8")
+                pin_sha(ws_dir, index)
+                if name == "manifest_sha256_mismatch":
+                    index["shard_manifest"]["H"]["sha256"] = "0" * 64
+                index_path.write_text(json.dumps(index), encoding="utf-8")
+                self._assert_incompatible(ws_dir, prefix)
+
+    def test_pinned_consistent_inputs_stay_available(self) -> None:
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            self._write(ws_dir, self._producer_layout())
+            index_path = ws_dir / "workspace_index.json"
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            for key in index["shard_manifest"]:
+                raw = (ws_dir / "workspace_detail" / f"{key}.json").read_bytes()
+                index["shard_manifest"][key]["sha256"] = hashlib.sha256(raw).hexdigest()
+            index_path.write_text(json.dumps(index), encoding="utf-8")
+            rc, summary, _ = self._run(ws_dir, "--session", self.SESSION)
+            self.assertEqual((rc, summary["status"], summary["reason_codes"]), (0, "AVAILABLE", []))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -683,17 +683,36 @@ def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> str:
     return _sha256_bytes(encoded)
 
 
-def _load_shard_tickers(shard_path: Path, *, session: str) -> Mapping[str, Any]:
+def _canonical_json_sha256(obj: Any) -> str:
+    encoded = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return _sha256_bytes(encoded)
+
+
+def _load_shard_tickers(
+    shard_path: Path,
+    *,
+    session: str,
+    expected_sha256: str | None = None,
+    expected_identity: str | None = None,
+) -> Mapping[str, Any]:
     """Return one ``workspace_detail_shard/v1`` shard's ``tickers`` map, or raise.
 
     Every Producer shard published since the read model was introduced carries its full
     cards under ``tickers``; an absent/foreign shape is a contract mismatch, never zero.
+    When the index pins a shard (``shard_manifest[*].sha256``) or names a source artifact
+    identity, the shard must match both; per-card ``ticker`` must match its key and each
+    present ``valuation.method_diagnostics`` must be an object of method objects.
     """
     name = shard_path.name
     try:
-        shard = _load_json(shard_path)
-    except (OSError, json.JSONDecodeError) as exc:
+        raw = shard_path.read_bytes()
+        shard = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_UNREADABLE:{name}:{type(exc).__name__}") from exc
+    if expected_sha256 is not None:
+        pinned = expected_sha256.strip().lower()
+        if not pinned or (_sha256_bytes(raw) != pinned and _canonical_json_sha256(shard) != pinned):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_MANIFEST_SHA256_MISMATCH:{name}")
     if not isinstance(shard, Mapping):
         raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_NOT_OBJECT:{name}")
     contract = shard.get("contract_version")
@@ -708,9 +727,22 @@ def _load_shard_tickers(shard_path: Path, *, session: str) -> Mapping[str, Any]:
     declared = shard.get("ticker_count")
     if isinstance(declared, int) and not isinstance(declared, bool) and declared != len(tickers):
         raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_COUNT_MISMATCH:{name}:{declared}!={len(tickers)}")
+    shard_identity = _norm_str(shard.get("source_artifact_identity"))
+    if expected_identity and shard_identity != expected_identity:
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SOURCE_IDENTITY_MISMATCH:{name}")
     for ticker, card in tickers.items():
         if not isinstance(card, Mapping):
             raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_CARD_NOT_OBJECT:{name}:{ticker}")
+        if "ticker" in card and _norm_str(card.get("ticker")) != str(ticker):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_CARD_TICKER_MISMATCH:{name}:{ticker}")
+        valuation = card.get("valuation")
+        if isinstance(valuation, Mapping) and "method_diagnostics" in valuation:
+            diagnostics = valuation.get("method_diagnostics")
+            if not isinstance(diagnostics, Mapping):
+                raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHODS_NOT_OBJECT:{name}:{ticker}")
+            for method_id, record in diagnostics.items():
+                if not isinstance(record, Mapping):
+                    raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_NOT_OBJECT:{name}:{ticker}:{method_id}")
     return tickers
 
 
@@ -732,17 +764,34 @@ def load_from_workspace_dir(workspace_dir: Path) -> tuple[dict[str, Any], dict[s
         index_cards = {}
     if not isinstance(index_cards, Mapping):
         raise WorkspaceSchemaError("WORKSPACE_INDEX_CARDS_NOT_OBJECT")
+    if index_cards and not session:
+        raise WorkspaceSchemaError("WORKSPACE_INDEX_SESSION_MISSING")
     coverage = index_doc.get("coverage") if isinstance(index_doc.get("coverage"), Mapping) else {}
     denom = coverage.get("ticker_denominator")
     if not (isinstance(denom, int) and not isinstance(denom, bool) and denom > 0):
         denom = len(index_cards) if index_cards else None
+    elif index_cards and denom != len(index_cards):
+        raise WorkspaceSchemaError(f"WORKSPACE_INDEX_DENOMINATOR_MISMATCH:{denom}!={len(index_cards)}")
+    index_identity = _norm_str(index_doc.get("source_artifact_identity"))
+    manifest = index_doc.get("shard_manifest")
+    pinned_sha: dict[str, str] = {}
+    if isinstance(manifest, Mapping):
+        for shard_key, entry in manifest.items():
+            if isinstance(entry, Mapping) and "sha256" in entry and entry["sha256"] is not None:
+                val = entry["sha256"]
+                pinned_sha[f"{shard_key}.json"] = val if isinstance(val, str) else ""
 
     detail_dir = workspace_dir / "workspace_detail"
     records: dict[str, Any] = {}
     shard_ticker_counts: dict[str, int] = {}
     if detail_dir.is_dir():
         for shard_path in sorted(detail_dir.glob("*.json")):
-            tickers = _load_shard_tickers(shard_path, session=session)
+            tickers = _load_shard_tickers(
+                shard_path,
+                session=session,
+                expected_sha256=pinned_sha.get(shard_path.name),
+                expected_identity=index_identity or None,
+            )
             shard_ticker_counts[shard_path.name] = len(tickers)
             for ticker, card in tickers.items():
                 if str(ticker) in records:
@@ -757,7 +806,6 @@ def load_from_workspace_dir(workspace_dir: Path) -> tuple[dict[str, Any], dict[s
         missing = len({str(t) for t in index_cards} - set(records))
         extra = len(set(records) - {str(t) for t in index_cards})
         raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_INDEX_TICKER_MISMATCH:missing={missing}:extra={extra}")
-    manifest = index_doc.get("shard_manifest")
     if isinstance(manifest, Mapping):
         for shard_key, entry in sorted(manifest.items()):
             declared = entry.get("ticker_count") if isinstance(entry, Mapping) else None
