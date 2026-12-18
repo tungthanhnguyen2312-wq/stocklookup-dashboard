@@ -998,4 +998,3 @@ test("separates research-eligible without value from numeric values on LOCAL and
   assert.match(stripTags(cccLocalHtml), /Ẩn theo quyền dữ liệu/);
   assert.match(cccLocalHtml, /data-vc-usable="false"/);
 });
-
