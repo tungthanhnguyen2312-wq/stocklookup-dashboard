@@ -468,10 +468,17 @@ def project_valuation_methods(
             slim["method_id"] = method_id
         if "value" not in slim:
             slim["value"] = None
-        if is_public and (_is_finite_number(slim.get("value")) or rec.get("value_redacted_for_public") is True):
-            slim["value"] = None
-            slim["value_redacted_for_public"] = True
-            slim["value_available"] = True
+        if is_public:
+            raw_value = slim.get("value")
+            if raw_value is not None or rec.get("value_redacted_for_public") is True:
+                slim["value"] = None
+                slim["value_redacted_for_public"] = True
+                if (
+                    _is_finite_number(raw_value)
+                    or rec.get("value_redacted_for_public") is True
+                    or rec.get("value_available") is True
+                ):
+                    slim["value_available"] = True
         projected[str(method_id)] = slim
     return projected
 
@@ -649,8 +656,18 @@ def compute_valuation_coverage(
 
 
 def assert_public_safe(obj: Any, path: str = "$") -> None:
-    """Reject forbidden internal keys or local machine filesystem paths."""
+    """Reject forbidden internal keys, local filesystem paths, or PUBLIC value leaks."""
     if isinstance(obj, Mapping):
+        if obj.get("publication_surface") == PUBLICATION_SURFACE_PUBLIC:
+            if obj.get("contract_version") == PROJECTION_CONTRACT_VERSION and isinstance(obj.get("tickers"), Mapping):
+                for ticker, methods in obj["tickers"].items():
+                    if isinstance(methods, Mapping):
+                        for method_id, rec in methods.items():
+                            if isinstance(rec, Mapping) and rec.get("value") is not None:
+                                raise ValueError(f"PUBLIC_VALUE_LEAK:{path}.tickers.{ticker}.{method_id}.value")
+            proxy = obj.get("market_close_turnover_proxy")
+            if isinstance(proxy, Mapping) and proxy.get("ratio") is not None:
+                raise ValueError(f"PUBLIC_VALUE_LEAK:{path}.market_close_turnover_proxy.ratio")
         for key, value in obj.items():
             k_lower = str(key).lower()
             if k_lower in FORBIDDEN_PUBLIC_KEYS:

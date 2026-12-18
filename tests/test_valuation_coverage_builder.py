@@ -736,6 +736,35 @@ class WorkspaceDetailProducerContractTests(unittest.TestCase):
             rc, summary, _ = self._run(ws_dir, "--session", self.SESSION)
             self.assertEqual((rc, summary["status"], summary["reason_codes"]), (0, "AVAILABLE", []))
 
+    def test_public_projection_redacts_non_numeric_values_and_guard_rejects_leaks(self) -> None:
+        """Blocker (2): PUBLIC projection must never leak stringified or non-null values."""
+        raw = {
+            "P/E_TTM": {"status": "RESEARCH_USABLE", "value": "12.3456789"},
+            "P/B": {"status": "RESEARCH_USABLE", "value": float("nan")},
+            "P/S": {"status": "RESEARCH_USABLE", "value": {"raw": 3.5}},
+            "market_cap": {"status": "RESEARCH_USABLE", "value": 1000.0},
+        }
+        pub = bvc.project_valuation_methods(raw, publication_surface="PUBLIC")
+        for mid in raw:
+            self.assertIsNone(pub[mid]["value"], mid)
+            self.assertTrue(pub[mid]["value_redacted_for_public"], mid)
+        self.assertTrue(pub["market_cap"].get("value_available"))
+        self.assertNotIn("value_available", pub["P/E_TTM"])
+
+        # Defense-in-depth: assert_public_safe rejects any non-null PUBLIC value or proxy ratio.
+        with self.assertRaisesRegex(ValueError, "PUBLIC_VALUE_LEAK"):
+            bvc.assert_public_safe({
+                "publication_surface": "PUBLIC",
+                "contract_version": bvc.PROJECTION_CONTRACT_VERSION,
+                "tickers": {"ABC": {"P/E_TTM": {"value": "12.3456789"}}},
+            })
+        with self.assertRaisesRegex(ValueError, "PUBLIC_VALUE_LEAK"):
+            bvc.assert_public_safe({
+                "publication_surface": "PUBLIC",
+                "contract_version": bvc.CONTRACT_VERSION,
+                "market_close_turnover_proxy": {"ratio": "0.15"},
+            })
+
 
 if __name__ == "__main__":
     unittest.main()
