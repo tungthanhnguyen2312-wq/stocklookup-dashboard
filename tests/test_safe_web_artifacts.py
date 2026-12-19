@@ -265,5 +265,135 @@ class PagesWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("screener_master_projection", required_block.split("FILES=(")[-1])
 
 
+
+# LOCAL-only artifacts the Engine writes into the private surface (outside this checkout). GitHub
+# Pages uploads the whole checkout, so a tracked copy of any of these would be public.
+LOCAL_ONLY_ARTIFACT_RE = re.compile(
+    r"^(?:data/local_valuation_index\.(?:json|js)|data/private_[^/]+|data/vowner_[^/]+|assets/js/private-[^/]+\.js)$"
+)
+
+
+class PublicOnlyPublicationBoundaryTests(unittest.TestCase):
+    """The tracked checkout is the PUBLIC site: no LOCAL artifact, no LOCAL build identity."""
+
+    def _tracked(self) -> list[str]:
+        import subprocess
+        try:
+            out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("git checkout not available")
+        return [p for p in out.decode("utf-8").split("\0") if p]
+
+    def test_local_only_artifacts_are_never_tracked(self):
+        leaked = [p for p in self._tracked() if LOCAL_ONLY_ARTIFACT_RE.match(p)]
+        self.assertEqual(leaked, [])
+
+    def test_local_only_pattern_matches_engine_private_files(self):
+        for path in ("data/local_valuation_index.json", "data/local_valuation_index.js",
+                     "data/private_owner_brief.json", "data/vowner_research_screen.js",
+                     "assets/js/private-local-valuation.js"):
+            self.assertRegex(path, LOCAL_ONLY_ARTIFACT_RE)
+        for path in ("data/valuation_coverage_summary.json", "assets/js/valuation-coverage.js", "data/workspace_index.json"):
+            self.assertNotRegex(path, LOCAL_ONLY_ARTIFACT_RE)
+
+    def test_local_only_artifacts_are_not_publishable(self):
+        for path in ("data/local_valuation_index.json", "data/private_owner_brief.json", "assets/js/private-local-valuation.js"):
+            self.assertNotIn(path, publisher.SAFE_WEB_ARTIFACTS)
+            self.assertNotIn(path, publisher.OPTIONAL_SAFE_WEB_ARTIFACTS)
+
+    def test_tracked_build_identity_is_not_local(self):
+        import json
+        for name in ("data/build_info.json",):
+            path = ROOT / name
+            if not path.is_file():
+                continue
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            self.assertNotEqual(str(doc.get("publication_surface") or "").upper(), "LOCAL")
+            self.assertIsNot(doc.get("local_only"), True)
+            self.assertNotIn("LOCAL_PRIVATE", str(doc.get("distribution_boundary") or ""))
+
+
+def _load_path_hygiene():
+    spec = importlib.util.spec_from_file_location("public_path_hygiene", ROOT / "tools/public_path_hygiene.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+path_hygiene = _load_path_hygiene()
+
+
+class PublicPathHygieneTests(unittest.TestCase):
+    """GitHub Pages serves every tracked data artifact: none may carry an absolute local path."""
+
+    def test_tracked_public_artifacts_carry_no_local_paths(self):
+        self.assertEqual(path_hygiene.find_leaks(ROOT), {})
+
+    def test_deploy_workflow_refuses_local_paths_before_upload(self):
+        workflow = (ROOT / ".github/workflows/deploy-pages.yml").read_text(encoding="utf-8")
+        check = workflow.index("tools/public_path_hygiene.py . --check")
+        self.assertLess(check, workflow.index("actions/upload-pages-artifact"))
+
+    def test_locator_drops_machine_root_but_keeps_evidence_relative_path(self):
+        cases = {
+            "D:\\work\\stage\\retained-evidence\\ops\\run\\a.json": "retained-evidence/ops/run/a.json",
+            "E:/srv/build/retained-evidence/ops/a.json": "retained-evidence/ops/a.json",
+            "C:\\src\\example\\stock-core-private\\tools\\x.py": "stock-core-private/tools/x.py",
+            "C:\\Users\\someone\\Desktop\\notes.json": "notes.json",
+            "/home/someone/private/file.json": "file.json",
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(path_hygiene.public_locator(raw), expected, raw)
+
+    def test_urls_and_identities_are_not_paths(self):
+        for text in ("https://example.github.io/stocklookup-dashboard/dashboard.html",
+                     "daily_producer_run:6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b",
+                     "market_wide_current_valuation:abc", "2026-11-27T19:30:11+07:00", "ratio 1:2"):
+            self.assertIsNone(path_hygiene.ABS_PATH_RE.search(text), text)
+
+    def test_fix_preserves_format_identity_and_build_digest(self):
+        import hashlib
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "data").mkdir()
+            lineage = {"lineage": {"run": {"path": "Z:\\x\\retained-evidence\\r\\m.json",
+                                           "run_identity": "daily_producer_run:" + "a" * 64, "sha256": "b" * 64}},
+                       "note": "Phiên giao dịch"}
+            raw = json.dumps(lineage, ensure_ascii=False, indent=2).replace("\n", "\r\n").encode("utf-8")
+            (root / "analysis_latest.json").write_bytes(raw)
+            session = {"dashboard_session": "2026-11-27", "source_artifacts": [{"path": "/home/x/y/z.json", "identity": "k:1"}]}
+            (root / "data/session_2026_11_27_manifest.json").write_text(json.dumps(session, indent=2) + "\n", encoding="utf-8")
+            info = {"build_id": "b1", "files": {"analysis_latest.json": {"sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}}}
+            (root / "data/build_info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            (root / "data/build_info.js").write_text(
+                "window.STOCK_LOOKUP_BUILD_INFO = " + json.dumps(info, ensure_ascii=False, separators=(",", ":")) + ";\n"
+                "window.BUILD_INFO = window.STOCK_LOOKUP_BUILD_INFO;\n", encoding="utf-8")
+            self.assertEqual(set(path_hygiene.find_leaks(root)), {"analysis_latest.json", "data/session_2026_11_27_manifest.json"})
+
+            path_hygiene.fix(root)
+            self.assertEqual(path_hygiene.find_leaks(root), {})
+            fixed = (root / "analysis_latest.json").read_bytes()
+            self.assertIn(b"\r\n", fixed)
+            doc = json.loads(fixed)
+            self.assertEqual(doc["lineage"]["run"]["path"], "retained-evidence/r/m.json")
+            self.assertEqual(doc["lineage"]["run"]["run_identity"], lineage["lineage"]["run"]["run_identity"])
+            self.assertEqual(doc["lineage"]["run"]["sha256"], "b" * 64)
+            self.assertEqual(doc["note"], "Phiên giao dịch")
+            session_doc = json.loads((root / "data/session_2026_11_27_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(session_doc["source_artifacts"][0], {"path": "z.json", "identity": "k:1"})
+            new_info = json.loads((root / "data/build_info.json").read_text(encoding="utf-8"))
+            self.assertEqual(new_info["files"]["analysis_latest.json"]["sha256"], hashlib.sha256(fixed).hexdigest())
+            self.assertEqual(new_info["files"]["analysis_latest.json"]["size"], len(fixed))
+            self.assertEqual(new_info["build_id"], "b1")
+            js = (root / "data/build_info.js").read_text(encoding="utf-8")
+            self.assertEqual(json.loads(js.splitlines()[0].split("=", 1)[1].strip().rstrip(";")), new_info)
+            self.assertTrue(js.endswith("window.BUILD_INFO = window.STOCK_LOOKUP_BUILD_INFO;\n"))
+
+            before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            self.assertEqual(path_hygiene.fix(root), [])
+            self.assertEqual(before, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -73,6 +73,14 @@
     return fromGlobal || "PUBLIC";
   }
 
+  function getValuationCoverage() {
+    if (typeof window !== "undefined" && window.VSValuationCoverage) return window.VSValuationCoverage;
+    if (typeof require === "function") {
+      try { return require("./valuation-coverage.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
   function isLocalSurface(opts) {
     return resolvePublicationSurface(opts) === "LOCAL";
   }
@@ -381,6 +389,12 @@
       }
     }
     if (/^\d{4}(?:-(?:Q[1-4]|H[12]|\d{2}-\d{2}))?$/.test(raw)) return { raw, label: raw, known: true };
+    // Valuation reason/limitation codes share one Vietnamese vocabulary with the coverage panel.
+    const vc = getValuationCoverage();
+    if (vc && typeof vc.mapCodeLabel === "function") {
+      const mapped = vc.mapCodeLabel(raw, "reason");
+      if (mapped && mapped.known) return { raw, label: mapped.label, known: true };
+    }
     return { raw, label: "Điều kiện dữ liệu chưa có nhãn tiếng Việt", known: false };
   }
   function featureLabel(id) {
@@ -394,7 +408,12 @@
     const label = vf && typeof vf.formatAxisLabel === "function" ? vf.formatAxisLabel(raw) : "";
     return label && label !== raw ? label : "Trục dữ liệu khác";
   }
-  function methodLabel(id) { return VALUATION_METHOD_LABELS[id] || "Phương pháp định giá khác"; }
+  function methodLabel(id) {
+    if (VALUATION_METHOD_LABELS[id]) return VALUATION_METHOD_LABELS[id];
+    const vc = getValuationCoverage();
+    const mapped = vc && typeof vc.mapCodeLabel === "function" ? vc.mapCodeLabel(id, "method") : null;
+    return mapped && mapped.known ? mapped.label : "Phương pháp định giá khác";
+  }
 
   // Polarity of a Producer code, read from the code's own wording. Adverse wording wins so an
   // adverse fact can never be shown as support.
@@ -730,12 +749,35 @@
     };
   }
 
-  function valuationBlock(c) {
+  // LOCAL private valuation index row (display-only research values the workspace layer withholds).
+  // `localCtx` is the validated loader result; absent on PUBLIC, where the index is never requested.
+  function localValuationBlock(localCtx) {
+    const lc = obj(localCtx);
+    if (!Object.keys(lc).length) return { status: "NOT_REQUESTED", metrics: [] };
+    if (!lc.ok) return { status: "UNAVAILABLE", reason: codeLabel(lc.reason || "LOCAL_VALUATION_INDEX_NOT_AVAILABLE").label, metrics: [] };
+    const row = lc.row;
+    if (!row) return { status: "NO_ROW", metrics: [] };
+    const vc = getValuationCoverage();
+    const metrics = vc && typeof vc.describeLocalRow === "function" ? vc.describeLocalRow(row) : [];
+    return {
+      status: metrics.length ? "LOADED" : "NO_ROW",
+      metrics,
+      rowWarnings: arr(row.row_warnings).filter((w) => typeof w === "string").map((w) => codeLabel(w).label),
+      shareStatus: str(row.share_status) ? codeLabel(row.share_status).label : "",
+      priceBasisReview: str(row.price_basis_review) || "",
+      periods: Array.from(new Set(metrics.map((x) => x.periodText).filter(Boolean))),
+    };
+  }
+
+  function valuationBlock(c, localCtx) {
     const va = obj(c.valuation);
     const summary = obj(va.valuation_summary);
     const methods = obj(va.method_diagnostics);
     const establishes = [];
     const unavailable = [];
+    // Methods whose value the Producer withholds from this layer (STATUS_ONLY research status, or a
+    // DENY policy projection): not missing data, so never turned into gaps or verification questions.
+    const withheld = [];
     Object.keys(methods).forEach((id) => {
       const m = obj(methods[id]);
       const peer = obj(m.peer_relative);
@@ -751,6 +793,18 @@
           peer: peer.status ? { status: codeLabel(peer.status, "diagnostic_reason"), count: typeof peer.peer_count === "number" ? peer.peer_count : null, percentile: typeof peer.percentile === "number" ? peer.percentile : null } : null,
           citation, numeric: true,
         }));
+      } else if (!hasValue(m.value) && (str(m.status) === "RESEARCH_USABLE" || (str(m.distribution_status) === "DENY" && !str(m.status)))) {
+        const denied = str(m.distribution_status) === "DENY";
+        const codes = arr(m.reason_codes).concat(arr(m.blocker_reason_codes)).filter((b) => typeof b === "string");
+        withheld.push(item("LIMITATION", "valuation", methodLabel(id), {
+          raw: id,
+          policy: denied,
+          detail: denied
+            ? `Giữ lại theo chính sách nguồn dữ liệu${codes[0] ? ` — ${codeLabel(codes[0], "diagnostic_reason").label}` : ""}`
+            : "Có trạng thái dùng được cho nghiên cứu, nhưng lớp dữ liệu chung chỉ phát hành trạng thái, không phát hành số",
+          reasonRaw: denied ? (codes[0] || "DENY") : "STATUS_ONLY",
+          period: str(m.period_basis) ? codeLabel(m.period_basis).label : "",
+        }));
       } else {
         const blockers = arr(m.blocker_reason_codes).filter((b) => typeof b === "string");
         const reason = blockers[0] || str(m.status) || str(m.availability_state);
@@ -759,6 +813,11 @@
     });
     const rr = obj(va.research_readiness);
     const intrinsic = obj(rr.intrinsic_value);
+    const local = localValuationBlock(localCtx);
+    // A method that carries a LOCAL index value is counted once, under LOCAL; it is not counted
+    // again as withheld or unavailable (the workspace-layer status is still shown per method).
+    const localIds = new Set((local.metrics || []).map((d) => d.methodId));
+    const outsideLocal = (list) => list.filter((x) => !localIds.has(x.raw));
     return {
       relativeState: va.relative_research_state || null,
       displayState: summary.valuation_display_state ? codeLabel(summary.valuation_display_state) : null,
@@ -767,7 +826,10 @@
       entityClass: str(va.entity_class) || null,
       shareBasis: str(va.share_basis) ? codeLabel(va.share_basis) : null,
       freshness: str(va.freshness_status) || null,
-      establishes, unavailable,
+      establishes, unavailable, withheld,
+      withheldOutsideLocal: outsideLocal(withheld),
+      unavailableOutsideLocal: outsideLocal(unavailable),
+      local,
       intrinsic: intrinsic.readiness ? { readiness: codeLabel(intrinsic.readiness, "research_readiness"), reason: codeLabel(intrinsic.reason_code) } : null,
       targetPrice: codeLabel(rr.official_target_price_status || "NOT_EMITTED"),
       probability: codeLabel(rr.probability_status || "NOT_EMITTED"),
@@ -982,7 +1044,7 @@
     const qctx = { ticker, postureLabel: posture.label };
     const evidence = evidenceBlock(c);
     const fundamentals = fundamentalsBlock(c);
-    const valuation = valuationBlock(c);
+    const valuation = valuationBlock(c, context.localValuation);
     const gaps = gapsBlock(c, fundamentals, valuation, qctx);
     return {
       ticker,
@@ -1133,6 +1195,9 @@
     else data.push(`Tài chính: số liệu kỳ ${f.period}.`);
     if (f.limitations.some((l) => /thời điểm/.test(l))) data.push("Chưa xác minh được thời điểm số liệu tài chính được công bố ra thị trường, nên chỉ dùng để tham khảo hiện tại.");
     if (f.establishes.some((e) => e.kind === "RESEARCH_ONLY") || m.valuation.establishes.length) data.push("Các con số tài chính và định giá là số liệu tham khảo tính từ dữ liệu nhà cung cấp, chưa phải số liệu chính thức đã kiểm toán.");
+    if (local && m.valuation.local.status === "LOADED" && m.valuation.local.periods.length) {
+      data.push(`Định giá LOCAL: số liệu ${m.valuation.local.periods.join(", ")}${f.period && !m.valuation.local.periods.some((x) => x.includes(String(f.period).replace(/^(\d{4})-Q(\d)$/, "Quý $2/$1"))) ? ` — khác kỳ tài chính ${f.period} ở trên; hai nguồn được giữ riêng` : ""}.`);
+    }
     if (m.freshness.sessionMismatch) data.push(`Dữ liệu chi tiết thuộc phiên ${m.freshness.cardSession}, khác phiên đang hiển thị ${m.freshness.indexSession}; hai phiên không được ghép.`);
 
     const t = m.technical;
@@ -1173,7 +1238,8 @@
       watch,
       valuation: {
         relative: v.relativeState && !/UNAVAILABLE|INSUFFICIENT/.test(String(v.relativeState)) ? codeLabel(v.relativeState, "valuation_state").label : null,
-        usable, blocked: v.unavailable,
+        usable, blocked: v.unavailable, withheld: v.withheld, local: v.local,
+        blockedOutsideLocal: v.unavailableOutsideLocal, withheldOutsideLocal: v.withheldOutsideLocal,
         sameMethodDifferentBasis: (() => { const seen = {}; let dup = ""; usable.slice(0, 4).forEach((e) => { const base = e.label.split(" · ")[0]; if (seen[base] && seen[base] !== (e.period || "-")) dup = base; seen[base] = e.period || "-"; }); return dup; })(),
         fairValue: intrinsicBlocked ? `Chưa đủ căn cứ để xác định giá trị hợp lý: ${v.intrinsic.reason.label.charAt(0).toLowerCase()}${v.intrinsic.reason.label.slice(1)}.` : (v.intrinsic ? `Định giá giá trị hợp lý: ${v.intrinsic.readiness.label}.` : "Chưa có đánh giá giá trị hợp lý cho mã này."),
       },
@@ -1351,19 +1417,35 @@
         ? `${briefListHtml(b.watch.map((w) => `<li data-watch-role="${h(w.role)}"><span class="wb-watch-role">${h(w.role)}</span> ${h(w.text)} ${WATCH_STATE[w.state]}</li>`), 4, "#wb-sec-conditions", "điều kiện")}${!local && hasWatchNumeric ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}<p class="wb-brief-foot">Điều kiện "chưa xảy ra" chỉ là mốc để theo dõi, không phải dự báo.</p>`
         : '<p class="wb-brief-empty">Chưa có điều kiện xác nhận hay vô hiệu nào được công bố cho mã này.</p>');
     const val = b.valuation;
+    const hasLocalFigures = local && val.local && (val.local.metrics || []).length > 0;
+    const blockedShown = hasLocalFigures ? val.blockedOutsideLocal : val.blocked;
+    const withheldShown = hasLocalFigures ? val.withheldOutsideLocal : val.withheld;
     const renderValFigure = (e) => {
       const valueMarkup = local && e.value && !e.valueRedacted
         ? `<b>${h(e.value)}</b>`
         : '<span class="cockpit-note" data-public-status-only="true">Có dữ liệu nghiên cứu (chỉ hiện trạng thái)</span>';
       return `<li data-code="${h(e.raw)}"><span>${h(e.label)}</span> ${valueMarkup} <span class="cockpit-note">${h(e.period ? (/^\d/.test(e.period) ? `kỳ ${e.period}` : `theo ${e.period.toLowerCase()}`) : "")}</span></li>`;
     };
+    const localVal = local ? val.local : { status: "NOT_REQUESTED", metrics: [] };
+    const localFigures = localVal.metrics || [];
+    const renderLocalFigure = (d) => `<li data-code="${h(d.methodId)}" data-local-eligible="${d.eligible ? "true" : "false"}"><span>${h(d.columnLabel)}</span> <b>${h(d.valueText)}</b> <span class="wb-tag" data-local-usage="${d.eligible ? "screen" : "research-only"}">${h(d.eligibilityText)}</span> <span class="cockpit-note">${h(d.periodText)}</span></li>`;
+    const ineligibleNotes = Array.from(new Set(localFigures.filter((d) => !d.eligible).flatMap((d) => d.reasons))).slice(0, 3);
+    const emptyValuation = localVal.status === "NO_ROW"
+      ? '<p class="wb-brief-empty">Chưa có chỉ số định giá nghiên cứu nào cho mã này, kể cả trong bản LOCAL.</p>'
+      : (val.withheld.length && !local
+        ? `<p class="wb-brief-empty">${val.withheld.length} phương pháp có trạng thái nghiên cứu nhưng bản công khai chỉ hiện trạng thái, không hiện số.</p>`
+        : '<p class="wb-brief-empty">Chưa có chỉ số định giá nào tính được.</p>');
     const valuation = briefCard("wb-brief-valuation", "Định giá cho biết gì?",
       `<p class="wb-brief-strong">${h(val.fairValue)}</p>
       ${val.relative ? `<p>So với nhóm doanh nghiệp tương tự: <b>${h(val.relative)}</b> <span class="cockpit-note">(chỉ để tham khảo)</span></p>` : ""}
-      ${val.usable.length ? `<ul class="wb-brief-list wb-brief-figures">${val.usable.slice(0, 4).map(renderValFigure).join("")}</ul>` : '<p class="wb-brief-empty">Chưa có chỉ số định giá nào tính được.</p>'}
+      ${localFigures.length ? `<ul class="wb-brief-list wb-brief-figures" data-local-valuation="true">${localFigures.slice(0, 8).map(renderLocalFigure).join("")}</ul>
+        <p class="cockpit-note" data-local-valuation-note="true">Số liệu nghiên cứu từ chỉ số định giá LOCAL (bản riêng), không phải số liệu chính thức.${ineligibleNotes.length ? ` Chưa đủ điều kiện sàng lọc vì: ${h(ineligibleNotes.join("; "))}.` : ""}</p>` : ""}
+      ${local && localVal.status === "UNAVAILABLE" ? `<p class="cockpit-note" data-local-valuation-unavailable="true">Chỉ số định giá LOCAL: ${h(localVal.reason)}.</p>` : ""}
+      ${val.usable.length ? `<ul class="wb-brief-list wb-brief-figures">${val.usable.slice(0, 4).map(renderValFigure).join("")}</ul>` : (localFigures.length ? "" : emptyValuation)}
       ${!local && val.usable.length ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}
       ${val.sameMethodDifferentBasis ? `<p class="cockpit-note">${h(val.sameMethodDifferentBasis)} có hai giá trị vì dùng số liệu ở hai thời điểm khác nhau; không so trực tiếp hai con số này.</p>` : ""}
-      ${val.blocked.length ? `<p class="cockpit-note">Chưa tính được ${val.blocked.length} chỉ số: ${h(val.blocked.slice(0, 4).map((x) => x.label).join(", "))}${val.blocked.length > 4 ? ` và ${val.blocked.length - 4} chỉ số khác` : ""}.</p>` : ""}
+      ${blockedShown.length ? `<p class="cockpit-note">Chưa tính được ${blockedShown.length} chỉ số${hasLocalFigures ? " khác" : ""}: ${h(blockedShown.slice(0, 4).map((x) => x.label).join(", "))}${blockedShown.length > 4 ? ` và ${blockedShown.length - 4} chỉ số khác` : ""}.</p>` : ""}
+      ${local && withheldShown.length ? `<p class="cockpit-note" data-withheld-count="${withheldShown.length}">${withheldShown.length} phương pháp ${hasLocalFigures ? "khác " : ""}bị lớp dữ liệu chung giữ lại (chỉ phát hành trạng thái hoặc theo chính sách nguồn) — không phải thiếu dữ liệu.</p>` : ""}
       <p class="wb-brief-foot">Các chỉ số là số liệu tham khảo, không phải giá trị hợp lý. Trang không đưa ra giá mục tiêu.</p>`);
     const mainDetail = (g) => (g.mainDetail ? g.mainDetail.charAt(0).toLowerCase() + g.mainDetail.slice(1) : "");
     const unknownRows = b.unknowns.filter((g) => g.items.length).map((g) => `<li data-theme="${h(g.theme)}"><b>${h(g.label)}</b>: ${g.items.length} chỉ tiêu chưa dùng được — ${h(REASON_CATEGORIES[g.mainCategory].label.toLowerCase())}${mainDetail(g) ? ` (chủ yếu: ${h(mainDetail(g))})` : ""}.</li>`);
@@ -1503,17 +1585,56 @@
       ${f.notApplicableCount ? `<p class="cockpit-note">${f.notApplicableCount} chỉ tiêu không áp dụng cho loại hình doanh nghiệp này (không tính là thiếu).</p>` : ""}`;
   }
 
+  function valuationCountText(m, local) {
+    const v = m.valuation;
+    const parts = [];
+    const hasLocal = local && v.local.metrics.length > 0;
+    if (hasLocal) parts.push(`${v.local.metrics.length} chỉ số LOCAL có số`);
+    if (!hasLocal || v.establishes.length) parts.push(`${v.establishes.length} ${hasLocal ? "có số ở lớp dữ liệu chung" : "tính được"}`);
+    const withheld = hasLocal ? v.withheldOutsideLocal : v.withheld;
+    const unavailable = hasLocal ? v.unavailableOutsideLocal : v.unavailable;
+    if (withheld.length) parts.push(`${withheld.length} ${hasLocal ? "khác " : ""}bị giữ lại`);
+    parts.push(`${unavailable.length} ${hasLocal ? "khác " : ""}chưa tính được`);
+    return parts.join(" · ");
+  }
+
+  function localValuationHtml(lv) {
+    if (lv.status === "UNAVAILABLE") return `<p class="cockpit-note" data-local-valuation-unavailable="true">${h(lv.reason)}.</p>`;
+    if (lv.status === "NO_ROW") return '<p class="cockpit-note">Chỉ số định giá LOCAL chưa có số cho mã này.</p>';
+    if (lv.status !== "LOADED") return "";
+    const rows = lv.metrics.map((d) => `<tr data-local-method="${h(d.methodId)}">
+        <td><b>${h(d.columnLabel)}</b><div class="cockpit-note">${h(d.methodLabel)}</div></td>
+        <td><b>${h(d.valueText)}</b>${d.normalizedText ? `<div class="cockpit-note">Nếu thay quý đột biến bằng trung vị các quý còn lại: ${h(d.normalizedText)}</div>` : ""}</td>
+        <td><span class="cockpit-state tone-${d.eligible ? "constructive" : "neutral"}">${h(d.eligibilityText)}</span>${d.inconsistent ? '<div class="cockpit-note">Không nhất quán giữa các chỉ số — không ghép</div>' : ""}</td>
+        <td>${h([d.periodText, d.tierLabel, d.providerLabel].filter(Boolean).join(" · "))}${d.shareBasisDate ? `<div class="cockpit-note">Số cổ phiếu tính đến ${h(d.shareBasisDate)}</div>` : ""}</td>
+        <td>${d.reasons.length ? `<ul class="wb-reason-list">${d.reasons.map((r) => `<li>${h(r)}</li>`).join("")}</ul>` : '<span class="cockpit-note">Không có</span>'}</td>
+      </tr>`).join("");
+    return `<div class="table-responsive"><table class="cockpit-table wb-table" data-local-valuation-table="true"><thead><tr><th>Chỉ số</th><th>Giá trị</th><th>Mức dùng</th><th>Kỳ, bậc &amp; nguồn</th><th>Lý do chưa đủ điều kiện sàng lọc</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${lv.shareStatus ? `<p class="cockpit-note">Cơ sở số cổ phiếu: ${h(lv.shareStatus)}.</p>` : ""}
+      ${lv.rowWarnings.length ? `<p class="cockpit-note">Cảnh báo chung: ${h(lv.rowWarnings.join("; "))}.</p>` : ""}
+      ${lv.priceBasisReview ? `<p class="cockpit-note" data-price-basis-review="true" title="${h(lv.priceBasisReview)}">Cơ sở giá phiên đang được rà soát độc lập — các chỉ số dựa trên giá chỉ để quan sát.</p>` : ""}
+      <p class="cockpit-note">"Đủ điều kiện sàng lọc" vẫn là số liệu nghiên cứu, không phải giá trị hợp lý hay khuyến nghị. "Chỉ để tham khảo": đọc kèm lý do bên cạnh.</p>`;
+  }
+
   function valuationHtml(m, opts) {
     const local = isLocalSurface(opts);
     const v = m.valuation;
+    const localSection = local && v.local.status !== "NOT_REQUESTED"
+      ? `<h6>Chỉ số định giá LOCAL (bản nghiên cứu riêng)</h6>${localValuationHtml(v.local)}`
+      : "";
+    const withheldSection = v.withheld.length
+      ? `<h6 class="mt-3">Phương pháp bị lớp dữ liệu chung giữ lại</h6><p class="cockpit-note">${local ? "Lớp dữ liệu chung (workspace) không phát hành số cho các phương pháp này; khi có, số liệu nghiên cứu nằm ở bảng LOCAL phía trên." : "Bản công khai chỉ hiện trạng thái cho các phương pháp này."} Đây không phải thiếu dữ liệu.</p>${itemListHtml(v.withheld, { hideNumericValue: true })}`
+      : "";
     const g = unknownGroups(m).find((x) => x.theme === "valuation");
     const valEst = v.establishes.length ? itemListHtml(v.establishes.map((e) => Object.assign({}, e, {
       detail: [e.availability ? e.availability.label : "", e.shareBasis, e.peer ? `So với nhóm tương tự: ${e.peer.status.label}${e.peer.count !== null ? ` · ${e.peer.count} mã` : ""}` : ""].filter(Boolean).join(" · "),
     })), { hideNumericValue: !local }) : '<p class="cockpit-note">Chưa có phương pháp định giá nào có giá trị được giữ lại.</p>';
     return `<div class="wb-keyline">${pillHtml(v.relativeState, "valuation_state")} ${v.displayState ? `<span class="cockpit-note">${h(v.displayState.label)}</span>` : ""} ${v.shareBasis ? `<span class="cockpit-note">${h(v.shareBasis.label)}</span>` : ""}</div>
       <div class="wb-dim-caveat">${h(DIMENSIONS.valuation.caveat)} Giá trị hợp lý: ${v.intrinsic ? `${h(v.intrinsic.readiness.label)} — ${h(v.intrinsic.reason.label)}` : "chưa được công bố"}. Giá mục tiêu: ${h(v.targetPrice.label)}.</div>
-      <h6>Chỉ số tính được (để tham khảo)</h6>
+      ${localSection}
+      <h6${localSection ? ' class="mt-3"' : ""}>${local ? "Chỉ số có số ở lớp dữ liệu chung" : "Chỉ số tính được (để tham khảo)"}</h6>
       ${!local && v.establishes.length ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}${valEst}
+      ${withheldSection}
       <h6 class="mt-3">Chỉ số chưa tính được</h6>${g && g.items.length ? unknownThemeHtml(g) : '<p class="cockpit-note">Không có phương pháp nào bị thiếu.</p>'}
       ${g && g.notApplicable.length ? `<p class="cockpit-note" data-reason-category="NOT_APPLICABLE">Không áp dụng cho loại hình doanh nghiệp này (không phải thiếu dữ liệu): ${g.notApplicable.map((x) => `<span data-code="${h(x.raw)}" title="${h(x.reasonRaw)}">${h(x.label)}</span>`).join(", ")}.</p>` : ""}`;
   }
@@ -1619,7 +1740,7 @@
       ${sectionHtml("wb-sec-posture", "Trạng thái hành động và các kịch bản", "", strategyHtml(m), false)}
       ${sectionHtml("wb-sec-technical", "Giá, kỹ thuật và thị trường", "", technicalHtml(m, surfOpts), false)}
       ${sectionHtml("wb-sec-fundamentals", "Số liệu tài chính", `${m.fundamentals.establishes.length} có số liệu · ${fundUnavailable} chưa dùng được`, fundamentalsHtml(m, surfOpts), false)}
-      ${sectionHtml("wb-sec-valuation", "Định giá chi tiết", `${m.valuation.establishes.length} tính được · ${m.valuation.unavailable.length} chưa tính được`, valuationHtml(m, surfOpts), false)}
+      ${sectionHtml("wb-sec-valuation", "Định giá chi tiết", valuationCountText(m, surface === "LOCAL"), valuationHtml(m, surfOpts), false)}
       ${sectionHtml("wb-sec-questions", "Câu hỏi cần kiểm chứng", `${m.gaps.length} câu hỏi`, questionsHtml(m, entry), false)}
       ${sectionHtml("wb-sec-freshness", "Độ mới của dữ liệu", `${m.freshness.currentAxes}/${m.freshness.axes.length} nhóm thuộc phiên hiện tại`, freshnessHtml(m), false)}
       ${sectionHtml("wb-sec-history", "Lịch sử công khai", "", o.historyHtml || historyPlaceholderHtml(), false)}
@@ -2359,8 +2480,10 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
       historyHtml: UI.history[model.ticker] ? historyHtml(UI.history[model.ticker]) : null,
     })}`;
     if (typeof window !== "undefined" && window.VSValuationCoverage && typeof window.VSValuationCoverage.renderTickerPanelInto === "function") {
+      const li = UI.localIndex;
       window.VSValuationCoverage.renderTickerPanelInto("ws-ticker-valuation-coverage", model.ticker, UI.dossierCard || null, {
         session: doc && doc.as_of_session,
+        localValuationRow: li && li.ok ? (li.rowsByTicker[model.ticker] || null) : undefined,
       });
     }
     if (focus) focusHeading("wb-dossier-heading");
@@ -2422,7 +2545,16 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     UI.dossierPending = pending;
     root.innerHTML = `<p class="cockpit-note" role="status">Đang tải hồ sơ ${h(ticker)}…</p>`;
     const readModel = UI.ctx.readModel;
-    const resolve = readModel ? readModel.getTickerDetail(ticker, doc) : Promise.resolve({ status: "unavailable" });
+    const detailPromise = readModel ? readModel.getTickerDetail(ticker, doc) : Promise.resolve({ status: "unavailable" });
+    const vc = getValuationCoverage();
+    // LOCAL pages only: the private valuation index is never requested on PUBLIC.
+    const localPromise = isLocalSurface() && vc && typeof vc.loadLocalIndex === "function"
+      ? vc.loadLocalIndex(doc.as_of_session).catch(() => null)
+      : Promise.resolve(null);
+    const resolve = Promise.all([detailPromise, localPromise]).then(([detail, localIndex]) => {
+      UI.localIndex = localIndex;
+      return detail;
+    });
     resolve.then((result) => {
       if (token !== UI.dossierToken || !currentView("dossier", doc)
           || (UI.ctx.getSelectedTicker && normTicker(UI.ctx.getSelectedTicker()) !== ticker)) return;
@@ -2430,7 +2562,9 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
       let card = result && result.status === "ok" ? result.card : null;
       let partial = false;
       if (!card) { card = doc.cards[ticker]; partial = true; }
-      const model = buildDossier(card, { ticker, session: doc.as_of_session, sourceArtifactIdentity: doc.source_artifact_identity, decisionSource: obj(doc.decision_authority).primary_action_decision_source });
+      const li = UI.localIndex;
+      const localValuation = li ? (li.ok ? { ok: true, row: li.rowsByTicker[ticker] || null } : { ok: false, reason: li.reason }) : undefined;
+      const model = buildDossier(card, { ticker, session: doc.as_of_session, sourceArtifactIdentity: doc.source_artifact_identity, decisionSource: obj(doc.decision_authority).primary_action_decision_source, localValuation });
       UI.dossier = model;
       UI.dossierCard = card;
       UI.dossierKey = partial ? null : key;

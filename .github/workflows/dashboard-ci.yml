@@ -276,7 +276,7 @@ jobs:
         if: steps.lane.outputs.lane == 'full'
         run: |
           python -m unittest tests/test_valuation_coverage_builder.py
-          node --test tests/valuation-coverage.test.js
+          node --test tests/valuation-coverage.test.js tests/valuation-coverage-local-layer.test.js
 
       - name: JavaScript syntax checks
         if: steps.lane.outputs.lane == 'full'

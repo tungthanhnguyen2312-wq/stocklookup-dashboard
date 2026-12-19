@@ -72,7 +72,7 @@
         "execution_disposition": "REUSE_CURRENT_VALID_RETAINED",
         "freshness": "EXACT_SESSION",
         "identity": "market_wide_current_corporate_intelligence:884b0e03f3d35a6480e925ee088fc9fbdecbbaeaa3f8d824509477d29bce98fe",
-        "path": "T:/StockLookup/production-v1/retained-evidence/operations-review/market-wide-current-corporate-intelligence-v1-20261022/market_wide_current_corporate_intelligence_artifact.json",
+        "path": "retained-evidence/operations-review/market-wide-current-corporate-intelligence-v1-20261022/market_wide_current_corporate_intelligence_artifact.json",
         "session": "2026-10-22"
       },
       {
@@ -80,7 +80,7 @@
         "execution_disposition": "REUSE_CURRENT_VALID_RETAINED",
         "freshness": "EXACT_SESSION",
         "identity": "market_wide_current_descriptive_research:3743e2e87490173be86b8788aaeafc4ef8e4b9a0276be232a65895f0b32bf3f5",
-        "path": "T:/StockLookup/production-v1/retained-evidence/operations-review/market-wide-current-descriptive-research-v1-20261022/market_wide_current_descriptive_research_artifact.json",
+        "path": "retained-evidence/operations-review/market-wide-current-descriptive-research-v1-20261022/market_wide_current_descriptive_research_artifact.json",
         "session": "2026-10-22"
       },
       {
@@ -96,7 +96,7 @@
         "execution_disposition": "REUSE_CURRENT_VALID_RETAINED",
         "freshness": "EXACT_SESSION",
         "identity": "current_market_screening_opportunity_comparison_foundation:479df892243f6f3ede27043c01be020c94a6d59bb562043c90d30c1538dae3b8",
-        "path": "T:/StockLookup/production-v1/retained-evidence/operations-review/current-market-screening-opportunity-comparison-foundation-v1-20261022/current_market_screening_opportunity_comparison_foundation_artifact.json",
+        "path": "retained-evidence/operations-review/current-market-screening-opportunity-comparison-foundation-v1-20261022/current_market_screening_opportunity_comparison_foundation_artifact.json",
         "session": "2026-10-22"
       },
       {
@@ -104,7 +104,7 @@
         "execution_disposition": "REUSE_CURRENT_VALID_RETAINED",
         "freshness": "EXACT_SESSION",
         "identity": "watchlist_tactical_entry_classifier:21865bdfcc6081ce029ca7fb5876dc5c79ae9819d5a648aadc0f0bbd61852e36",
-        "path": "T:/StockLookup/production-v1/retained-evidence/operations-review/watchlist-tactical-entry-decision-v1-20261022/watchlist_tactical_entry_classifier_artifact.json",
+        "path": "retained-evidence/operations-review/watchlist-tactical-entry-decision-v1-20261022/watchlist_tactical_entry_classifier_artifact.json",
         "session": "2026-10-22"
       },
       {
@@ -112,7 +112,7 @@
         "execution_disposition": "REUSE_CURRENT_VALID_RETAINED",
         "freshness": "EXACT_SESSION",
         "identity": "full_universe_entry_candidate_triage:e23e01f13b04230d09b394167b5cb9f82a7ca2681a20d0a2a98311058c85e7ef",
-        "path": "T:/StockLookup/production-v1/retained-evidence/operations-review/full-universe-entry-candidate-triage-v1-20261022/full_universe_entry_candidate_triage_20261022.json",
+        "path": "retained-evidence/operations-review/full-universe-entry-candidate-triage-v1-20261022/full_universe_entry_candidate_triage_20261022.json",
         "session": "2026-10-22"
       },
       {
@@ -120,16 +120,16 @@
         "execution_disposition": "BLOCKED",
         "freshness": "EXACT_SESSION",
         "identity": "market_wide_current_valuation:1c590e35c0df561e51636ee17c5d6a18e8c72631e6b5df525179bcc0c6fc9dd0",
-        "path": "T:/StockLookup/production-v1/retained-evidence/operations-review/market-wide-current-valuation-v1-20261022-session20261022/market_wide_current_valuation_artifact.json",
+        "path": "retained-evidence/operations-review/market-wide-current-valuation-v1-20261022-session20261022/market_wide_current_valuation_artifact.json",
         "session": "2026-10-22"
       }
     ],
     "daily_producer_run_manifest": {
-      "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\daily-producer-runs-v1\\2026-10-22\\78211b58dd804b5514ed76203ba6cdb465dc34dda735eae17b16f7b5da3cfab1\\run_manifest.json",
+      "path": "retained-evidence/operations-review/daily-producer-runs-v1/2026-10-22/78211b58dd804b5514ed76203ba6cdb465dc34dda735eae17b16f7b5da3cfab1/run_manifest.json",
       "run_identity": "daily_producer_run:78211b58dd804b5514ed76203ba6cdb465dc34dda735eae17b16f7b5da3cfab1"
     },
     "retained_tier_handoff": {
-      "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\canonical-post-close-v1\\2026-10-22\\session_handoff_bundle.json",
+      "path": "retained-evidence/operations-review/canonical-post-close-v1/2026-10-22/session_handoff_bundle.json",
       "session": "2026-10-22"
     },
     "reusable_prior_context": [
@@ -138,7 +138,7 @@
         "execution_disposition": "REUSE_HISTORICAL_CONTEXT",
         "freshness": "ACCEPTED_DEGRADED",
         "identity": "catalyst_event_research_context:fcbada853866b0136a6c106da17b687dced1a8fe1a5c4021923b7582ed0c50fb",
-        "path": "T:/StockLookup/production-v1/retained-evidence/operations-review/catalyst-event-research-context-v1-20260820/catalyst_event_research_context_artifact.json",
+        "path": "retained-evidence/operations-review/catalyst-event-research-context-v1-20260820/catalyst_event_research_context_artifact.json",
         "session": "2026-08-20"
       },
       {
@@ -146,7 +146,7 @@
         "execution_disposition": "REUSE_HISTORICAL_CONTEXT",
         "freshness": "ACCEPTED_UNDATED_RETAINED_CONTEXT",
         "identity": "market_wide_current_fundamental_research:a6bdd78a36489aff45811268168d508ed2fed0c4b572fc43bf1ce4b88816bfad",
-        "path": "T:/StockLookup/production-v1/retained-evidence/operations-review/market-wide-current-fundamental-research-v1-20261022/market_wide_current_fundamental_research_artifact.json",
+        "path": "retained-evidence/operations-review/market-wide-current-fundamental-research-v1-20261022/market_wide_current_fundamental_research_artifact.json",
         "session": "2026-10-22"
       },
       {

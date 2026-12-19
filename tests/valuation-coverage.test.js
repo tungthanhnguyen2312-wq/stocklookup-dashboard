@@ -893,3 +893,130 @@ test("publication surface resolution fails safe to PUBLIC when BUILD_INFO flag i
     else globalThis.BUILD_INFO = prevBuildInfo;
   }
 });
+
+test("schema-incompatible workspace summary renders an explicit Vietnamese build warning, never a silent zero", () => {
+  // Shape written by tools/build_valuation_coverage.py when a populated workspace read model
+  // cannot be consumed (for example, detail shards under an unexpected key).
+  const summary = {
+    contract_version: "dashboard_valuation_coverage_summary/v1",
+    publication_surface: "LOCAL",
+    status: "UNAVAILABLE",
+    as_of_session: "2026-12-17",
+    denominator: null,
+    observed_ticker_count: 0,
+    metrics: [],
+    reason_codes: [
+      "WORKSPACE_DETAIL_SCHEMA_INCOMPATIBLE",
+      "WORKSPACE_DETAIL_SHARD_TICKERS_MISSING:H.json",
+    ],
+  };
+  const html = vc.renderMarketCoverageHtml(summary, "2026-12-17");
+  const visible = stripTags(html);
+  assert.match(html, /data-vc-status="unavailable"/);
+  assert.match(visible, /lệch cấu trúc với nguồn phát hành/);
+  assert.doesNotMatch(visible, /0\/0|\b0 mã\b/);
+  assert.doesNotMatch(visible, /\b[A-Z][A-Z0-9]*_[A-Z0-9_]{2,}\b/);
+
+  const legitimate = { ...summary, reason_codes: ["NO_VALUATION_METHOD_RECORDS"] };
+  const legitimateVisible = stripTags(vc.renderMarketCoverageHtml(legitimate, "2026-12-17"));
+  assert.match(legitimateVisible, /chưa có bản ghi phương pháp định giá/);
+  assert.doesNotMatch(legitimateVisible, /lệch cấu trúc/);
+});
+
+test("separates research-eligible without value from numeric values on LOCAL and PUBLIC without implying a number", () => {
+  const records = {
+    AAA: {
+      ticker: "AAA",
+      valuation: {
+        method_diagnostics: {
+          market_cap: { status: "RESEARCH_USABLE", value: 1200000000000 },
+        },
+      },
+    },
+    BBB: {
+      ticker: "BBB",
+      valuation: {
+        method_diagnostics: {
+          market_cap: {
+            status: "RESEARCH_USABLE",
+            distribution_status: "STATUS_ONLY",
+            distribution_surface: "LOCAL",
+            availability_state: "AVAILABLE_QUALIFIED",
+            value: null,
+          },
+        },
+      },
+    },
+    CCC: {
+      ticker: "CCC",
+      valuation: {
+        method_diagnostics: {
+          market_cap: {
+            status: "RESEARCH_USABLE",
+            distribution_status: "STATUS_ONLY",
+            value_hidden_reason: "DATA_RIGHTS_RESTRICTED",
+            value: null,
+          },
+        },
+      },
+    },
+    DDD: {
+      ticker: "DDD",
+      valuation: {
+        method_diagnostics: {
+          market_cap: { status: null, value: null },
+        },
+      },
+    },
+  };
+
+  const summary = vc.computeValuationCoverage(records, { session: "2026-12-17", denominator: 4 });
+  assert.equal(summary.status, "AVAILABLE");
+  const m = summary.metrics[0];
+  assert.equal(m.usable, 1);
+  assert.equal(m.research_eligible_no_value, 2);
+  assert.equal(m.missing, 1);
+  assert.equal(m.official + m.research + m.proxy + m.research_eligible_no_value + m.blocked + m.missing + m.not_applicable, 4);
+  assert.equal(m.usable_ratio, 0.25);
+
+  const tableHtml = vc.renderMarketCoverageHtml(summary, "2026-12-17", { publicationSurface: "PUBLIC" });
+  const tableText = stripTags(tableHtml);
+  assert.match(tableText, /Có giá trị/);
+  assert.match(tableText, /Đủ điều kiện nghiên cứu \(chưa có số\)/);
+  assert.match(tableText, /Thiếu dữ liệu/);
+  assert.doesNotMatch(tableText, /1\.200/);
+
+  // On LOCAL, STATUS_ONLY + value:null shows "Đủ điều kiện nghiên cứu (chưa có số)", never guesses "Ẩn theo quyền dữ liệu".
+  const bbbLocalHtml = vc.renderTickerValuationMethodsHtml("BBB", records.BBB, { session: "2026-12-17", publicationSurface: "LOCAL" });
+  assert.match(bbbLocalHtml, /data-vc-usable="false"/);
+  assert.match(bbbLocalHtml, /data-vc-value-state="research-eligible-no-value"/);
+  assert.match(stripTags(bbbLocalHtml), /Đủ điều kiện nghiên cứu \(chưa có số\)/);
+  assert.doesNotMatch(stripTags(bbbLocalHtml), /Ẩn theo quyền dữ liệu/);
+
+  // Only when input explicitly provides a rights hidden reason does LOCAL render "Ẩn theo quyền dữ liệu".
+  const cccLocalHtml = vc.renderTickerValuationMethodsHtml("CCC", records.CCC, { session: "2026-12-17", publicationSurface: "LOCAL" });
+  assert.match(stripTags(cccLocalHtml), /Ẩn theo quyền dữ liệu/);
+  assert.match(cccLocalHtml, /data-vc-usable="false"/);
+});
+
+test("Producer STATUS_ONLY/DENY projections never count as value-available and render the distribution split", () => {
+  const withheld = { status: "RESEARCH_USABLE", value: null, distribution_status: "STATUS_ONLY", value_redacted_for_public: true };
+  const cls = vc.classifyMethodRecord("P/B_CURRENT_RESEARCH", withheld);
+  assert.equal(cls.hasUsableValue, false);
+  assert.equal(cls.coverageBucket, "research_eligible_no_value");
+  const denied = vc.classifyMethodRecord("P/B_CURRENT_RESEARCH", { availability: "UNAVAILABLE", value: null, distribution_status: "DENY", value_available: true });
+  assert.equal(denied.hasUsableValue, false);
+
+  const summary = {
+    status: "AVAILABLE", as_of_session: "2026-12-17", denominator: 2, publication_surface: "LOCAL",
+    metrics: [{ method_id: "P/B_CURRENT_RESEARCH", usable: 0, official: 0, research: 0, proxy: 0,
+      research_eligible_no_value: 2, research_eligible_withheld_by_distribution: 2, blocked: 0, missing: 0, not_applicable: 0, top_blockers: [] }],
+  };
+  const html = vc.renderMarketCoverageHtml(summary, "2026-12-17", { publicationSurface: "LOCAL" });
+  assert.match(html, /data-vc-withheld-by-distribution="2"/);
+  assert.match(html.replace(/<[^>]+>/g, ""), /2 giữ lại theo quyền phân phối/);
+
+  // Older summaries without the split render unchanged.
+  delete summary.metrics[0].research_eligible_withheld_by_distribution;
+  assert.doesNotMatch(vc.renderMarketCoverageHtml(summary, "2026-12-17", { publicationSurface: "LOCAL" }), /data-vc-withheld-by-distribution/);
+});

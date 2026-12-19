@@ -12,8 +12,10 @@ Owner rules enforced:
 Supported source artifact paths:
 1. Published workspace read-model inside this repository:
      data/workspace_index.json + data/workspace_detail/<A-Z|_>.json
-   (each ticker card carries card.valuation.method_diagnostics projected from
-    integrated_decision_v1.valuation_methods).
+   (workspace_index/v1 thin cards under "cards"; workspace_detail_shard/v1 full cards under
+    "tickers", each carrying card.valuation.method_diagnostics projected from
+    integrated_decision_v1.valuation_methods). An unreadable populated read model exits 3
+    after writing an UNAVAILABLE summary with WORKSPACE_DETAIL_SCHEMA_INCOMPATIBLE.
 2. Producer retained-evidence artifacts (via --integrated-decision or
    --retained-evidence-root / STOCK_LOOKUP_RUNTIME_ROOT):
      operations-review/integrated-investment-decision-product-v1-<YYYYMMDD>/integrated_decision_v1_artifact.json
@@ -35,10 +37,39 @@ from typing import Any, Mapping
 
 CONTRACT_VERSION = "dashboard_valuation_coverage_summary/v1"
 PROJECTION_CONTRACT_VERSION = "dashboard_valuation_methods_projection/v1"
-SCHEMA_VERSION = "1.0.0"
+# 1.1.0: adds metrics[].research_eligible_no_value (additive only; existing fields unchanged).
+# 1.2.0: adds metrics[].withheld_by_policy (Producer DENY records, previously counted as blocked),
+#        LOCAL-only metrics[].local_research_values/_screen_eligible and summary.local_research_layer.
+SCHEMA_VERSION = "1.2.0"
+
+# Producer read-model contracts (stocklookup-engine workspace_public_read_model and the LOCAL
+# private Owner surface write the same shapes): the index lists thin cards under "cards"; each
+# detail shard lists full per-ticker cards under "tickers".
+WORKSPACE_INDEX_CONTRACT_VERSION = "workspace_index/v1"
+WORKSPACE_SHARD_CONTRACT_VERSION = "workspace_detail_shard/v1"
+EXIT_WORKSPACE_SCHEMA_INCOMPATIBLE = 3
+WORKSPACE_SCHEMA_INCOMPATIBLE_REASON = "WORKSPACE_DETAIL_SCHEMA_INCOMPATIBLE"
+# Integrated-decision path: artifact missing or of another session than requested.
+SOURCE_ARTIFACT_INCOMPATIBLE_REASON = "SOURCE_ARTIFACT_INCOMPATIBLE"
+
+
+class WorkspaceSchemaError(ValueError):
+    """A populated workspace read model that this reader cannot consume.
+
+    Raised instead of silently counting zero tickers, so a Producer/Dashboard contract
+    mismatch can never publish a successful-looking ``UNAVAILABLE / 0`` summary.
+    """
 
 PUBLICATION_SURFACE_PUBLIC = "PUBLIC"
 PUBLICATION_SURFACE_LOCAL = "LOCAL"
+
+# LOCAL private Owner surface only: stocklookup-engine writes the private LOCAL valuation index next to
+# the workspace read model (data/local_valuation_index.json) before running this builder. It carries the
+# research values the workspace projection withholds (STATUS_ONLY/DENY), so the LOCAL coverage summary
+# reconciles both layers instead of reporting "0 values" for a capability that is in fact populated.
+LOCAL_VALUATION_INDEX_FILENAME = "local_valuation_index.json"
+LOCAL_VALUATION_INDEX_CONTRACT_VERSION = "private_local_valuation_index/v1"
+LOCAL_LAYER_KEYS = frozenset({"local_research_layer", "local_research_values", "local_research_screen_eligible"})
 PUBLIC_STATUS_ONLY_NOTE = (
     "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)"
 )
@@ -117,6 +148,7 @@ PROJECTION_METHOD_FIELDS = (
     "equity_definition",
     "transcription_basis",
     "review_status",
+    "distribution_status",
     "blocker_reason_codes",
     "reason_codes",
     "limitations",
@@ -202,6 +234,25 @@ def _is_finite_number(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
 
 
+#: Projection fields whose string values are period/date/session metadata (digits are legitimate).
+PERIOD_METADATA_FIELDS = frozenset({
+    "as_of_session", "session", "price_date", "as_of_date", "reporting_period", "period_basis",
+})
+#: Producer field-level distribution projections that withhold a value on the surface.
+WITHHELD_DISTRIBUTION_STATUSES = frozenset({"STATUS_ONLY", "DENY"})
+_NUMERIC_TEXT_RE = re.compile(r"[+-]?(?:\d+(?:[.,\s]\d+)*|[.,]\d+)(?:[eE][+-]?\d+)?")
+
+
+def _is_numeric_text(value: Any) -> bool:
+    """True for a string that encodes a number (``"1.2"``, ``"1,202"``, ``" 12.4 % "``, ``"1.2x"``)."""
+    if not isinstance(value, str):
+        return False
+    text = value.strip().rstrip("%xX\u00d7").strip()
+    if text.lower() in {"nan", "inf", "+inf", "-inf", "infinity", "-infinity"}:
+        return True
+    return bool(_NUMERIC_TEXT_RE.fullmatch(text))
+
+
 def _collect_reason_codes(record: Mapping[str, Any]) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
@@ -279,7 +330,15 @@ def classify_method_record(method_id: str, record: Mapping[str, Any] | None) -> 
     source_status_upper = _norm_str(record.get("source_status")).upper()
     p3f_upper = _norm_str(record.get("p3f_method_status")).upper()
     has_numeric = _is_finite_number(record.get("value"))
-    is_redacted_public = record.get("value_redacted_for_public") is True or record.get("value_available") is True
+    # A Producer STATUS_ONLY/DENY distribution projection means no value was released to this
+    # surface: a redaction flag cannot turn it into an available value.
+    withheld_by_distribution = (
+        _norm_str(record.get("distribution_status")).upper() in WITHHELD_DISTRIBUTION_STATUSES and not has_numeric
+    )
+    is_redacted_public = not withheld_by_distribution and (
+        record.get("value_available") is True
+        or (record.get("value_redacted_for_public") is True and record.get("value_available") is not False)
+    )
     has_usable_value = has_numeric or is_redacted_public
     reason_codes = _collect_reason_codes(record)
 
@@ -299,6 +358,24 @@ def classify_method_record(method_id: str, record: Mapping[str, Any] | None) -> 
             "reason_codes": reason_codes,
         }
 
+    # A Producer DENY projection with no method status: the value exists only in restricted retained
+    # data the distribution policy keeps off this surface. It is withheld, not missing an input.
+    if (
+        _norm_str(record.get("distribution_status")).upper() == "DENY"
+        and not has_numeric
+        and not status_upper
+    ):
+        return {
+            "method_id": _norm_str(method_id),
+            "authority_class": "WITHHELD_BY_POLICY",
+            "coverage_bucket": "withheld_by_policy",
+            "is_research_tier": False,
+            "has_numeric_value": False,
+            "has_usable_value": False,
+            "is_redacted_public": False,
+            "reason_codes": reason_codes,
+        }
+
     is_blocked = (
         status_upper in BLOCKED_STATUSES
         or source_status_upper in BLOCKED_STATUSES
@@ -306,11 +383,34 @@ def classify_method_record(method_id: str, record: Mapping[str, Any] | None) -> 
     )
     is_missing = status_upper in MISSING_STATUSES or (not status_upper and not has_usable_value)
 
-    if is_blocked or is_missing or not has_usable_value:
+    if is_blocked or is_missing:
         return {
             "method_id": _norm_str(method_id),
             "authority_class": "MISSING",
             "coverage_bucket": "blocked" if (is_blocked or reason_codes) else "missing",
+            "is_research_tier": False,
+            "has_numeric_value": False,
+            "has_usable_value": False,
+            "is_redacted_public": False,
+            "reason_codes": reason_codes,
+        }
+
+    if not has_usable_value:
+        if status_upper == "RESEARCH_USABLE":
+            return {
+                "method_id": _norm_str(method_id),
+                "authority_class": "RESEARCH_ELIGIBLE_NO_VALUE",
+                "coverage_bucket": "research_eligible_no_value",
+                "is_research_tier": True,
+                "has_numeric_value": False,
+                "has_usable_value": False,
+                "is_redacted_public": False,
+                "reason_codes": reason_codes,
+            }
+        return {
+            "method_id": _norm_str(method_id),
+            "authority_class": "MISSING",
+            "coverage_bucket": "blocked" if reason_codes else "missing",
             "is_research_tier": False,
             "has_numeric_value": False,
             "has_usable_value": False,
@@ -450,12 +550,42 @@ def project_valuation_methods(
             slim["method_id"] = method_id
         if "value" not in slim:
             slim["value"] = None
-        if is_public and (_is_finite_number(slim.get("value")) or rec.get("value_redacted_for_public") is True):
-            slim["value"] = None
-            slim["value_redacted_for_public"] = True
-            slim["value_available"] = True
+        if is_public:
+            _strip_public_numeric_metadata(slim)
+            raw_value = slim.get("value")
+            if raw_value is not None or rec.get("value_redacted_for_public") is True:
+                slim["value"] = None
+                slim["value_redacted_for_public"] = True
+                if (
+                    _is_finite_number(raw_value)
+                    or rec.get("value_redacted_for_public") is True
+                    or rec.get("value_available") is True
+                ):
+                    slim["value_available"] = True
+                else:
+                    slim["value_available"] = False
         projected[str(method_id)] = slim
     return projected
+
+
+def _strip_public_numeric_metadata(slim: dict[str, Any]) -> None:
+    """PUBLIC: no projected field other than the (separately redacted) value may carry a number.
+
+    Numbers and numeric strings are dropped (period/session metadata excepted); lists keep only
+    non-numeric strings; nested containers are dropped. Booleans and status text survive.
+    """
+    for field in list(slim):
+        if field in {"value", "value_redacted_for_public", "value_available"}:
+            continue
+        val = slim[field]
+        if isinstance(val, bool):
+            continue
+        if isinstance(val, (int, float)) or (_is_numeric_text(val) and field not in PERIOD_METADATA_FIELDS):
+            del slim[field]
+        elif isinstance(val, list):
+            slim[field] = [item for item in val if isinstance(item, str) and not _is_numeric_text(item)]
+        elif isinstance(val, (Mapping, set, tuple)):
+            del slim[field]
 
 
 def _ordered_method_ids(method_ids: set[str]) -> list[str]:
@@ -515,9 +645,16 @@ def compute_valuation_coverage(
     top_reason_limit: int = 3,
     market_close: Mapping[str, Any] | None = None,
     publication_surface: str | None = PUBLICATION_SURFACE_PUBLIC,
+    local_research_layer: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute market-wide valuation coverage ONLY by counting Producer statuses."""
+    """Compute market-wide valuation coverage ONLY by counting Producer statuses.
+
+    ``local_research_layer`` (LOCAL only; ignored on PUBLIC) is the summary produced by
+    :func:`summarize_local_valuation_index`; it is attached verbatim and its per-method counts are
+    added next to the workspace-layer partition, never merged into it.
+    """
     surface = normalize_publication_surface(publication_surface)
+    local_layer = local_research_layer if surface == PUBLICATION_SURFACE_LOCAL and isinstance(local_research_layer, Mapping) else None
     entries: list[tuple[str, dict[str, Mapping[str, Any]]]] = []
     if isinstance(records_by_ticker, Mapping):
         for ticker, payload in sorted(records_by_ticker.items()):
@@ -549,6 +686,8 @@ def compute_valuation_coverage(
             "market_close_turnover_proxy": turnover_proxy,
             "reason_codes": [reason],
         }
+        if local_layer is not None:
+            unavailable_out["local_research_layer"] = dict(local_layer)
         if surface == PUBLICATION_SURFACE_PUBLIC:
             unavailable_out["data_rights_note"] = PUBLIC_STATUS_ONLY_NOTE
         return unavailable_out
@@ -563,6 +702,9 @@ def compute_valuation_coverage(
         official = 0
         research = 0
         proxy = 0
+        research_eligible_no_value = 0
+        research_eligible_withheld_by_distribution = 0
+        withheld_by_policy = 0
         blocked = 0
         missing = 0
         not_applicable = 0
@@ -578,6 +720,12 @@ def compute_valuation_coverage(
                 research += 1
             elif bucket == "proxy":
                 proxy += 1
+            elif bucket == "research_eligible_no_value":
+                research_eligible_no_value += 1
+                if _norm_str((rec or {}).get("distribution_status")).upper() in WITHHELD_DISTRIBUTION_STATUSES:
+                    research_eligible_withheld_by_distribution += 1
+            elif bucket == "withheld_by_policy":
+                withheld_by_policy += 1
             elif bucket == "not_applicable":
                 not_applicable += 1
             elif bucket == "blocked":
@@ -596,19 +744,33 @@ def compute_valuation_coverage(
             for code, count in sorted(blocker_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:top_reason_limit]
         ]
 
-        metrics.append({
+        metric_row: dict[str, Any] = {
             "method_id": method_id,
             "denominator": denominator,
             "official": official,
             "research": research,
             "proxy": proxy,
             "usable": usable,
+            "research_eligible_no_value": research_eligible_no_value,
+            # Subset of research_eligible_no_value whose value the Producer withheld by a
+            # STATUS_ONLY/DENY distribution projection (rights), not by a missing calculation.
+            "research_eligible_withheld_by_distribution": research_eligible_withheld_by_distribution,
+            # Producer DENY projections without a method status (restricted source, value kept off
+            # this layer by distribution policy). Partitioned apart from blocked/missing.
+            "withheld_by_policy": withheld_by_policy,
             "blocked": blocked,
             "missing": missing,
             "not_applicable": not_applicable,
             "usable_ratio": round(usable / denominator, 6),
             "top_blockers": top_blockers,
-        })
+        }
+        if local_layer is not None and local_layer.get("status") == "AVAILABLE":
+            by_method = local_layer.get("by_method") if isinstance(local_layer.get("by_method"), Mapping) else {}
+            method_counts = by_method.get(method_id)
+            if isinstance(method_counts, Mapping):
+                metric_row["local_research_values"] = int(method_counts.get("populated") or 0)
+                metric_row["local_research_screen_eligible"] = int(method_counts.get("screen_eligible") or 0)
+        metrics.append(metric_row)
 
     out: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -622,17 +784,46 @@ def compute_valuation_coverage(
         "source_artifact_identity": _norm_str(source_artifact_identity) or None,
         "source_artifact_path_hint": _norm_str(source_artifact_path_hint) or None,
         "metrics": metrics,
+        "distribution_status_counts": _distribution_status_counts(entries),
         "market_close_turnover_proxy": turnover_proxy,
         "reason_codes": [],
     }
+    if local_layer is not None:
+        out["local_research_layer"] = dict(local_layer)
     if surface == PUBLICATION_SURFACE_PUBLIC:
         out["data_rights_note"] = PUBLIC_STATUS_ONLY_NOTE
     return out
 
 
+def _distribution_status_counts(entries: list[tuple[str, Mapping[str, Any]]]) -> dict[str, int]:
+    """Method records by Producer distribution_status (NONE = no distribution projection)."""
+    counts: dict[str, int] = {}
+    for _, methods in entries:
+        for rec in methods.values():
+            if isinstance(rec, Mapping):
+                key = _norm_str(rec.get("distribution_status")).upper() or "NONE"
+                counts[key] = counts.get(key, 0) + 1
+    return dict(sorted(counts.items()))
+
+
 def assert_public_safe(obj: Any, path: str = "$") -> None:
-    """Reject forbidden internal keys or local machine filesystem paths."""
+    """Reject forbidden internal keys, local filesystem paths, or PUBLIC value leaks."""
     if isinstance(obj, Mapping):
+        if obj.get("publication_surface") == PUBLICATION_SURFACE_PUBLIC:
+            if "local_research_layer" in obj:
+                raise ValueError(f"PUBLIC_LOCAL_LAYER_LEAK:{path}.local_research_layer")
+            for idx, metric in enumerate(obj.get("metrics") or []):
+                if isinstance(metric, Mapping) and LOCAL_LAYER_KEYS.intersection(metric):
+                    raise ValueError(f"PUBLIC_LOCAL_LAYER_LEAK:{path}.metrics[{idx}]")
+            if obj.get("contract_version") == PROJECTION_CONTRACT_VERSION and isinstance(obj.get("tickers"), Mapping):
+                for ticker, methods in obj["tickers"].items():
+                    if isinstance(methods, Mapping):
+                        for method_id, rec in methods.items():
+                            if isinstance(rec, Mapping) and rec.get("value") is not None:
+                                raise ValueError(f"PUBLIC_VALUE_LEAK:{path}.tickers.{ticker}.{method_id}.value")
+            proxy = obj.get("market_close_turnover_proxy")
+            if isinstance(proxy, Mapping) and proxy.get("ratio") is not None:
+                raise ValueError(f"PUBLIC_VALUE_LEAK:{path}.market_close_turnover_proxy.ratio")
         for key, value in obj.items():
             k_lower = str(key).lower()
             if k_lower in FORBIDDEN_PUBLIC_KEYS:
@@ -665,28 +856,163 @@ def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> str:
     return _sha256_bytes(encoded)
 
 
+def _canonical_json_sha256(obj: Any) -> str:
+    encoded = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return _sha256_bytes(encoded)
+
+
+def _load_shard_tickers(
+    shard_path: Path,
+    *,
+    session: str,
+    expected_sha256: str | None = None,
+    expected_identity: str | None = None,
+) -> Mapping[str, Any]:
+    """Return one ``workspace_detail_shard/v1`` shard's ``tickers`` map, or raise.
+
+    Every Producer shard published since the read model was introduced carries its full
+    cards under ``tickers``; an absent/foreign shape is a contract mismatch, never zero.
+    When the index pins a shard (``shard_manifest[*].sha256``) or names a source artifact
+    identity, the shard must match both; per-card ``ticker`` must match its key and each
+    present ``valuation.method_diagnostics`` must be an object of method objects.
+    """
+    name = shard_path.name
+    try:
+        raw = shard_path.read_bytes()
+        shard = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_UNREADABLE:{name}:{type(exc).__name__}") from exc
+    if expected_sha256 is not None:
+        pinned = expected_sha256.strip().lower()
+        if not pinned or (_sha256_bytes(raw) != pinned and _canonical_json_sha256(shard) != pinned):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_MANIFEST_SHA256_MISMATCH:{name}")
+    if not isinstance(shard, Mapping):
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_NOT_OBJECT:{name}")
+    contract = shard.get("contract_version")
+    if contract != WORKSPACE_SHARD_CONTRACT_VERSION:
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_CONTRACT_UNSUPPORTED:{name}:{contract}")
+    shard_session = _norm_str(shard.get("as_of_session"))
+    if session and shard_session != session:
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SESSION_MISMATCH:{name}:{shard_session}!={session}")
+    tickers = shard.get("tickers")
+    if not isinstance(tickers, Mapping):
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_TICKERS_MISSING:{name}")
+    declared = shard.get("ticker_count")
+    if isinstance(declared, int) and not isinstance(declared, bool) and declared != len(tickers):
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SHARD_COUNT_MISMATCH:{name}:{declared}!={len(tickers)}")
+    shard_identity = _norm_str(shard.get("source_artifact_identity"))
+    if expected_identity and shard_identity != expected_identity:
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_SOURCE_IDENTITY_MISMATCH:{name}")
+    for ticker, card in tickers.items():
+        if not isinstance(card, Mapping):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_CARD_NOT_OBJECT:{name}:{ticker}")
+        if "ticker" in card and _norm_str(card.get("ticker")) != str(ticker):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_CARD_TICKER_MISMATCH:{name}:{ticker}")
+        valuation = card.get("valuation")
+        if isinstance(valuation, Mapping) and "method_diagnostics" in valuation:
+            diagnostics = valuation.get("method_diagnostics")
+            if not isinstance(diagnostics, Mapping):
+                raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHODS_NOT_OBJECT:{name}:{ticker}")
+            for method_id, record in diagnostics.items():
+                if not isinstance(record, Mapping):
+                    raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_NOT_OBJECT:{name}:{ticker}:{method_id}")
+                _validate_method_record_types(record, f"{name}:{ticker}:{method_id}")
+    return tickers
+
+
+def _validate_method_record_types(record: Mapping[str, Any], tag: str) -> None:
+    """Producer method records carry JSON-typed fields; anything else is a contract violation.
+
+    A value is null or a finite JSON number -- a numeric string or bool is never a Producer
+    value and must not be counted (or projected) as one.
+    """
+    value = record.get("value")
+    if value is not None and not _is_finite_number(value):
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_VALUE_TYPE:{tag}")
+    for key in ("status", "source_status", "p3f_method_status", "applicability", "distribution_status", "tier"):
+        if record.get(key) is not None and not isinstance(record.get(key), str):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_FIELD_TYPE:{tag}:{key}")
+    for key in ("blocker_reason_codes", "reason_codes", "limitations"):
+        codes = record.get(key)
+        if codes is not None and not (isinstance(codes, list) and all(isinstance(c, str) for c in codes)):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_FIELD_TYPE:{tag}:{key}")
+    for key in ("value_redacted_for_public", "value_available"):
+        if record.get(key) is not None and not isinstance(record.get(key), bool):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_FIELD_TYPE:{tag}:{key}")
+
+
 def load_from_workspace_dir(workspace_dir: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     """Load ticker valuation_methods from published data/workspace_index.json + workspace_detail/*.json."""
     index_path = workspace_dir / "workspace_index.json"
-    index_doc = _load_json(index_path)
+    try:
+        index_doc = _load_json(index_path)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise WorkspaceSchemaError(f"WORKSPACE_INDEX_UNREADABLE:{type(exc).__name__}") from exc
+    if not isinstance(index_doc, Mapping):
+        raise WorkspaceSchemaError("WORKSPACE_INDEX_NOT_OBJECT")
+    index_contract = index_doc.get("contract_version")
+    if index_contract is not None and index_contract != WORKSPACE_INDEX_CONTRACT_VERSION:
+        raise WorkspaceSchemaError(f"WORKSPACE_INDEX_CONTRACT_UNSUPPORTED:{index_contract}")
     session = _norm_str(index_doc.get("as_of_session"))
+    index_cards = index_doc.get("cards")
+    if index_cards is None:
+        index_cards = {}
+    if not isinstance(index_cards, Mapping):
+        raise WorkspaceSchemaError("WORKSPACE_INDEX_CARDS_NOT_OBJECT")
+    if index_cards and not session:
+        raise WorkspaceSchemaError("WORKSPACE_INDEX_SESSION_MISSING")
     coverage = index_doc.get("coverage") if isinstance(index_doc.get("coverage"), Mapping) else {}
+    if coverage.get("zero_silent_ticker_drops") is False:
+        raise WorkspaceSchemaError("WORKSPACE_INDEX_SILENT_TICKER_DROPS_DECLARED")
     denom = coverage.get("ticker_denominator")
     if not (isinstance(denom, int) and not isinstance(denom, bool) and denom > 0):
-        cards = index_doc.get("cards") if isinstance(index_doc.get("cards"), Mapping) else {}
-        denom = len(cards) if cards else None
+        denom = len(index_cards) if index_cards else None
+    elif index_cards and denom != len(index_cards):
+        raise WorkspaceSchemaError(f"WORKSPACE_INDEX_DENOMINATOR_MISMATCH:{denom}!={len(index_cards)}")
+    index_identity = _norm_str(index_doc.get("source_artifact_identity"))
+    manifest = index_doc.get("shard_manifest")
+    pinned_sha: dict[str, str] = {}
+    if isinstance(manifest, Mapping):
+        for shard_key, entry in manifest.items():
+            if isinstance(entry, Mapping) and "sha256" in entry and entry["sha256"] is not None:
+                val = entry["sha256"]
+                pinned_sha[f"{shard_key}.json"] = val if isinstance(val, str) else ""
 
     detail_dir = workspace_dir / "workspace_detail"
     records: dict[str, Any] = {}
+    shard_ticker_counts: dict[str, int] = {}
     if detail_dir.is_dir():
         for shard_path in sorted(detail_dir.glob("*.json")):
-            shard = _load_json(shard_path)
-            shard_session = _norm_str(shard.get("as_of_session"))
-            if session and shard_session and shard_session != session:
-                raise ValueError(f"WORKSPACE_DETAIL_SESSION_MISMATCH:{shard_path.name}:{shard_session}!={session}")
-            cards = shard.get("cards") if isinstance(shard.get("cards"), Mapping) else {}
-            for ticker, card in cards.items():
+            tickers = _load_shard_tickers(
+                shard_path,
+                session=session,
+                expected_sha256=pinned_sha.get(shard_path.name),
+                expected_identity=index_identity or None,
+            )
+            shard_ticker_counts[shard_path.name] = len(tickers)
+            for ticker, card in tickers.items():
+                if str(ticker) in records:
+                    raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_DUPLICATE_TICKER:{ticker}")
                 records[str(ticker)] = card
+
+    # Zero-silent-drop reconciliation: every index ticker must have exactly one detail card,
+    # and every manifest shard must exist with its declared ticker count.
+    if index_cards and not records:
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_NO_READABLE_TICKERS:index_cards={len(index_cards)}")
+    if set(records) != {str(t) for t in index_cards}:
+        missing = len({str(t) for t in index_cards} - set(records))
+        extra = len(set(records) - {str(t) for t in index_cards})
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_INDEX_TICKER_MISMATCH:missing={missing}:extra={extra}")
+    if isinstance(manifest, Mapping):
+        for shard_key, entry in sorted(manifest.items()):
+            declared = entry.get("ticker_count") if isinstance(entry, Mapping) else None
+            name = f"{shard_key}.json"
+            if name not in shard_ticker_counts:
+                raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_MANIFEST_SHARD_MISSING:{name}")
+            if isinstance(declared, int) and declared != shard_ticker_counts[name]:
+                raise WorkspaceSchemaError(
+                    f"WORKSPACE_DETAIL_MANIFEST_COUNT_MISMATCH:{name}:{declared}!={shard_ticker_counts[name]}"
+                )
 
     meta = {
         "session": session,
@@ -696,6 +1022,187 @@ def load_from_workspace_dir(workspace_dir: Path) -> tuple[dict[str, Any], dict[s
         "denominator_source": "workspace_index.coverage.ticker_denominator",
     }
     return records, meta
+
+
+def _local_layer_unavailable(code: str, *, session: str | None = None, extra: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "status": "UNAVAILABLE",
+        "contract_version": LOCAL_VALUATION_INDEX_CONTRACT_VERSION,
+        "session": session or None,
+        "reason_codes": [code],
+    }
+    if extra:
+        out.update(extra)
+    return out
+
+
+def summarize_local_valuation_index(
+    doc: Any,
+    *,
+    session: str | None,
+    universe: set[str] | None = None,
+    top_reason_limit: int = 3,
+) -> dict[str, Any]:
+    """Count the LOCAL private valuation index against the workspace session/universe.
+
+    Only counts: which tickers carry a value per column/method, how many of those meet the index's
+    own screen-eligibility rule, the tiers they come from, and why the rest are not screen-eligible.
+    No value is copied, recomputed or promoted. Counts are recomputed from ``rows`` and must match
+    the index's declared ``coverage`` / ``screen_eligible_coverage``; any contract, session, universe
+    or count disagreement yields an honest UNAVAILABLE layer (the workspace summary is unaffected).
+    """
+    if not isinstance(doc, Mapping):
+        return _local_layer_unavailable("LOCAL_VALUATION_INDEX_NOT_OBJECT")
+    if doc.get("contract_version") != LOCAL_VALUATION_INDEX_CONTRACT_VERSION:
+        return _local_layer_unavailable(f"LOCAL_VALUATION_INDEX_CONTRACT_UNSUPPORTED:{doc.get('contract_version')}")
+    if _norm_str(doc.get("publication_surface")).upper() != PUBLICATION_SURFACE_LOCAL:
+        return _local_layer_unavailable("LOCAL_VALUATION_INDEX_SURFACE_NOT_LOCAL")
+    index_session = _norm_str(doc.get("session") or doc.get("as_of_session"))
+    if session and index_session != session:
+        return _local_layer_unavailable(
+            "LOCAL_VALUATION_INDEX_SESSION_MISMATCH", session=index_session, extra={"expected_session": session}
+        )
+    identity = _norm_str(doc.get("artifact_identity")) or None
+    if _norm_str(doc.get("status")).upper() != "AVAILABLE":
+        reason = _norm_str(doc.get("reason")) or "LOCAL_VALUATION_INDEX_NOT_AVAILABLE"
+        return _local_layer_unavailable(reason, session=index_session, extra={"artifact_identity": identity})
+    columns = doc.get("columns")
+    rows = doc.get("rows")
+    if not isinstance(columns, list) or not isinstance(rows, list):
+        return _local_layer_unavailable("LOCAL_VALUATION_INDEX_SCHEMA_INVALID", session=index_session)
+
+    column_specs: list[tuple[str, list[str]]] = []
+    for col in columns:
+        if not isinstance(col, Mapping) or not isinstance(col.get("key"), str):
+            return _local_layer_unavailable("LOCAL_VALUATION_INDEX_SCHEMA_INVALID", session=index_session)
+        methods = col.get("methods") if isinstance(col.get("methods"), list) else []
+        column_specs.append((col["key"], [str(m) for m in methods if isinstance(m, str)]))
+
+    col_populated = {key: 0 for key, _ in column_specs}
+    col_eligible = {key: 0 for key, _ in column_specs}
+    col_tiers: dict[str, dict[str, int]] = {key: {} for key, _ in column_specs}
+    col_reasons: dict[str, dict[str, int]] = {key: {} for key, _ in column_specs}
+    by_method: dict[str, dict[str, int]] = {}
+    seen: set[str] = set()
+    with_value = 0
+    with_eligible = 0
+    for row in rows:
+        if not isinstance(row, Mapping) or not isinstance(row.get("ticker"), str):
+            return _local_layer_unavailable("LOCAL_VALUATION_INDEX_SCHEMA_INVALID", session=index_session)
+        ticker = row["ticker"]
+        if ticker in seen:
+            return _local_layer_unavailable(f"LOCAL_VALUATION_INDEX_DUPLICATE_TICKER:{ticker}", session=index_session)
+        seen.add(ticker)
+        metrics = row.get("metrics") if isinstance(row.get("metrics"), Mapping) else {}
+        row_has_value = False
+        row_has_eligible = False
+        for key, _methods in column_specs:
+            metric = metrics.get(key)
+            if not isinstance(metric, Mapping):
+                continue
+            value = metric.get("value")
+            if value is None:
+                continue
+            if not _is_finite_number(value):
+                return _local_layer_unavailable(
+                    f"LOCAL_VALUATION_INDEX_VALUE_TYPE:{ticker}:{key}", session=index_session
+                )
+            row_has_value = True
+            col_populated[key] += 1
+            eligible = metric.get("screen_eligible") is True
+            method_id = _norm_str(metric.get("method")) or key
+            counts = by_method.setdefault(method_id, {"populated": 0, "screen_eligible": 0})
+            counts["populated"] += 1
+            tier = _norm_str(metric.get("tier")).upper() or "UNSPECIFIED"
+            col_tiers[key][tier] = col_tiers[key].get(tier, 0) + 1
+            if eligible:
+                row_has_eligible = True
+                col_eligible[key] += 1
+                counts["screen_eligible"] += 1
+            else:
+                reasons = metric.get("screen_ineligible_reasons")
+                for code in (reasons if isinstance(reasons, list) else []) or ["SCREEN_INELIGIBLE_UNSPECIFIED"]:
+                    code_s = _norm_str(code)
+                    if code_s:
+                        col_reasons[key][code_s] = col_reasons[key].get(code_s, 0) + 1
+        with_value += int(row_has_value)
+        with_eligible += int(row_has_eligible)
+
+    if universe is not None and not seen.issubset(universe):
+        return _local_layer_unavailable(
+            f"LOCAL_VALUATION_INDEX_UNIVERSE_MISMATCH:extra={len(seen - universe)}", session=index_session
+        )
+    declared_cov = doc.get("coverage") if isinstance(doc.get("coverage"), Mapping) else None
+    declared_elig = doc.get("screen_eligible_coverage") if isinstance(doc.get("screen_eligible_coverage"), Mapping) else None
+    for label, declared, recount in (("COVERAGE", declared_cov, col_populated), ("SCREEN_ELIGIBLE", declared_elig, col_eligible)):
+        if declared is None:
+            continue
+        for key, count in recount.items():
+            if key in declared and declared.get(key) != count:
+                return _local_layer_unavailable(
+                    f"LOCAL_VALUATION_INDEX_{label}_COUNT_MISMATCH:{key}:{declared.get(key)}!={count}",
+                    session=index_session,
+                )
+    declared_count = doc.get("ticker_count")
+    if isinstance(declared_count, int) and not isinstance(declared_count, bool) and declared_count != len(seen):
+        return _local_layer_unavailable(
+            f"LOCAL_VALUATION_INDEX_TICKER_COUNT_MISMATCH:{declared_count}!={len(seen)}", session=index_session
+        )
+    evaluated = doc.get("evaluated_ticker_count")
+    evaluated = evaluated if isinstance(evaluated, int) and not isinstance(evaluated, bool) and evaluated > 0 else None
+
+    out_columns = []
+    for key, methods in column_specs:
+        populated = col_populated[key]
+        eligible = col_eligible[key]
+        out_columns.append({
+            "key": key,
+            "methods": methods,
+            "populated": populated,
+            "screen_eligible": eligible,
+            # Value present but outside the index's screen-eligibility rule: research reading only.
+            "research_only": populated - eligible,
+            "not_populated": (evaluated - populated) if evaluated is not None else None,
+            "tier_counts": dict(sorted(col_tiers[key].items())),
+            "top_ineligible_reasons": [
+                {"code": code, "count": count}
+                for code, count in sorted(col_reasons[key].items(), key=lambda kv: (-kv[1], kv[0]))[:top_reason_limit]
+            ],
+        })
+    source = doc.get("source") if isinstance(doc.get("source"), Mapping) else {}
+    vowner = source.get("vietstock_owner_snapshot") if isinstance(source.get("vietstock_owner_snapshot"), Mapping) else {}
+    return {
+        "status": "AVAILABLE",
+        "contract_version": LOCAL_VALUATION_INDEX_CONTRACT_VERSION,
+        "artifact_identity": identity,
+        "session": index_session or None,
+        "authority": _norm_str(doc.get("authority")) or None,
+        "screen_eligibility_rule": _norm_str(doc.get("screen_eligibility_rule")) or None,
+        "evaluated_ticker_count": evaluated,
+        "tickers_with_any_value": with_value,
+        "tickers_with_any_screen_eligible_value": with_eligible,
+        "tickers_without_any_value": (evaluated - with_value) if evaluated is not None else None,
+        "source_contract_version": _norm_str(source.get("contract_version")) or None,
+        "owner_research_snapshot_ticker_count": vowner.get("ticker_count") if isinstance(vowner.get("ticker_count"), int) else None,
+        "owner_research_snapshot_knowledge_clock": _norm_str(vowner.get("knowledge_clock")) or None,
+        "columns": out_columns,
+        "by_method": {m: dict(c) for m, c in sorted(by_method.items())},
+        "reason_codes": [],
+    }
+
+
+def load_local_research_layer(
+    workspace_dir: Path, *, session: str | None, universe: set[str] | None
+) -> dict[str, Any] | None:
+    """LOCAL only: summarize ``<workspace_dir>/local_valuation_index.json`` when the Engine wrote one."""
+    path = workspace_dir / LOCAL_VALUATION_INDEX_FILENAME
+    if not path.is_file():
+        return None
+    try:
+        doc = _load_json(path)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return _local_layer_unavailable(f"LOCAL_VALUATION_INDEX_UNREADABLE:{type(exc).__name__}", session=session)
+    return summarize_local_valuation_index(doc, session=session, universe=universe)
 
 
 def load_from_integrated_decision(artifact_path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -771,6 +1278,10 @@ def build_ticker_projection_payload(
     return out
 
 
+def _primary_failure_reason(detail: str) -> str:
+    return SOURCE_ARTIFACT_INCOMPATIBLE_REASON if detail.startswith("INTEGRATED_DECISION") else WORKSPACE_SCHEMA_INCOMPATIBLE_REASON
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Build public-safe Valuation & Coverage summary JSON.")
     p.add_argument("--workspace-dir", type=Path, help="Published dashboard data/ directory containing workspace_index.json and workspace_detail/*.json.")
@@ -794,10 +1305,40 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     market_close_doc: Mapping[str, Any] | None = None
 
+    schema_error: str | None = None
+    local_layer: dict[str, Any] | None = None
+    surface = normalize_publication_surface(args.surface)
     if args.workspace_dir:
-        records, meta = load_from_workspace_dir(args.workspace_dir)
+        try:
+            records, meta = load_from_workspace_dir(args.workspace_dir)
+            index_session = _norm_str(meta.get("session"))
+            if args.session and index_session and index_session != args.session:
+                raise WorkspaceSchemaError(f"WORKSPACE_SESSION_MISMATCH:{index_session}!={args.session}")
+            if surface == PUBLICATION_SURFACE_LOCAL:
+                # PUBLIC never opens the private index, even when one is present in the directory.
+                local_layer = load_local_research_layer(
+                    args.workspace_dir, session=index_session or args.session, universe=set(records) or None
+                )
+        except WorkspaceSchemaError as exc:
+            # Fail visibly (non-zero exit) but still replace the outputs with an honest
+            # current-session UNAVAILABLE record, so no stale or zero summary looks valid.
+            schema_error = str(exc)
+            records = {}
+            meta = {
+                "session": args.session,
+                "denominator": None,
+                "source_artifact_identity": None,
+                "source_artifact_path_hint": "data/workspace_index.json + data/workspace_detail/*.json",
+                "denominator_source": "workspace_index.coverage.ticker_denominator",
+            }
     elif args.integrated_decision:
         records, meta = load_from_integrated_decision(args.integrated_decision)
+        artifact_session = _norm_str(meta.get("session"))
+        if args.session and artifact_session and artifact_session != args.session:
+            # Never label another session's statuses with the requested session.
+            schema_error = f"INTEGRATED_DECISION_SESSION_MISMATCH:{artifact_session}!={args.session}"
+            records = {}
+            meta = dict(meta, denominator=None, source_artifact_identity=None)
     else:
         root = args.retained_evidence_root
         if root is None:
@@ -812,7 +1353,23 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         compact_date = args.session.replace("-", "")
         id_path = root / "operations-review" / f"integrated-investment-decision-product-v1-{compact_date}" / "integrated_decision_v1_artifact.json"
-        records, meta = load_from_integrated_decision(id_path)
+        if not id_path.is_file():
+            schema_error = "INTEGRATED_DECISION_ARTIFACT_MISSING"
+            records = {}
+            meta = {
+                "session": args.session,
+                "denominator": None,
+                "source_artifact_identity": None,
+                "source_artifact_path_hint": "operations-review/integrated-investment-decision-product-v1-<YYYYMMDD>/integrated_decision_v1_artifact.json",
+                "denominator_source": "integrated_decision_v1.coverage.ticker_denominator",
+            }
+        else:
+            records, meta = load_from_integrated_decision(id_path)
+            artifact_session = _norm_str(meta.get("session"))
+            if artifact_session and artifact_session != args.session:
+                schema_error = f"INTEGRATED_DECISION_SESSION_MISMATCH:{artifact_session}!={args.session}"
+                records = {}
+                meta = dict(meta, denominator=None, source_artifact_identity=None)
         if not args.market_close:
             mc_candidate = root / "operations-review" / f"market-close-intelligence-v1-{compact_date}" / "market_close_intelligence_artifact.json"
             if mc_candidate.is_file():
@@ -822,7 +1379,6 @@ def main(argv: list[str] | None = None) -> int:
         market_close_doc = _load_json(args.market_close)
 
     session = args.session or meta.get("session")
-    surface = normalize_publication_surface(args.surface)
     summary = compute_valuation_coverage(
         records,
         session=session,
@@ -832,13 +1388,16 @@ def main(argv: list[str] | None = None) -> int:
         denominator_source=meta.get("denominator_source"),
         market_close=market_close_doc,
         publication_surface=surface,
+        local_research_layer=local_layer,
     )
+    if schema_error is not None:
+        summary["reason_codes"] = [_primary_failure_reason(schema_error), schema_error]
     summary["generated_at_utc"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert_public_safe(summary)
 
     if args.dry_run:
         print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
-        return 0
+        return EXIT_WORKSPACE_SCHEMA_INCOMPATIBLE if schema_error is not None else 0
 
     digest = _write_json_atomic(args.output, summary)
     print(f"Wrote {args.output} (surface={surface}, status={summary['status']}, metrics={len(summary['metrics'])}, sha256={digest[:12]})")
@@ -851,9 +1410,15 @@ def main(argv: list[str] | None = None) -> int:
             source_artifact_path_hint=meta.get("source_artifact_path_hint"),
             publication_surface=surface,
         )
+        if schema_error is not None:
+            proj["status"] = "UNAVAILABLE"
+            proj["reason_codes"] = [_primary_failure_reason(schema_error), schema_error]
         proj_digest = _write_json_atomic(args.emit_ticker_projection, proj)
         print(f"Wrote {args.emit_ticker_projection} (surface={surface}, tickers={proj['ticker_count']}, sha256={proj_digest[:12]})")
 
+    if schema_error is not None:
+        print(f"Error: {_primary_failure_reason(schema_error)}: {schema_error}", file=sys.stderr)
+        return EXIT_WORKSPACE_SCHEMA_INCOMPATIBLE
     return 0
 
 

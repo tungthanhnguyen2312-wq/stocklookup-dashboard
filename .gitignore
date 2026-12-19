@@ -123,6 +123,7 @@ tools/*
 !tools/ci_change_lane.py
 !tools/build_capability_sync_artifacts.py
 !tools/build_valuation_coverage.py
+!tools/public_path_hygiene.py
 
 # Local-only, identity-bound decision cockpit projections.  These are built from
 # an explicit Daily Research Session Operation; never treat a directory scan as
@@ -139,3 +140,12 @@ local-data/
 .ruff_cache/
 .coverage
 # --------------------------------------------------------------------------
+
+# LOCAL private surface artifacts (written by the Engine outside this checkout). They must never be
+# tracked: GitHub Pages publishes the whole checkout. Enforced again by tests/test_safe_web_artifacts.py
+# and the deploy-pages "Assert source session coherence" step.
+data/local_valuation_index.json
+data/local_valuation_index.js
+data/private_*
+data/vowner_*
+assets/js/private-*.js
