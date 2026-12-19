@@ -826,7 +826,7 @@ class WorkspaceDetailProducerContractTests(unittest.TestCase):
                 summary = bvc.compute_valuation_coverage(
                     records, session="2026-12-17", denominator=5, publication_surface=surface
                 )
-                self.assertEqual(summary["schema_version"], "1.1.0")
+                self.assertEqual(summary["schema_version"], "1.2.0")
                 self.assertEqual(summary["status"], "AVAILABLE")
                 self.assertEqual(len(summary["metrics"]), 1)
                 m = summary["metrics"][0]
@@ -996,3 +996,207 @@ class PublicNumericStringProtectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _local_index(session: str, rows: list, *, coverage: dict | None = None, eligible: dict | None = None,
+                 **overrides) -> dict:
+    """A private_local_valuation_index/v1 document in the shape the Engine private surface writes."""
+    columns = [{"key": "pe_ttm", "methods": ["P/E_TTM"]}, {"key": "pb", "methods": ["P/B", "P/B_CURRENT_RESEARCH"]}]
+    populated = {c["key"]: sum(1 for r in rows if (r.get("metrics", {}).get(c["key"]) or {}).get("value") is not None)
+                 for c in columns}
+    screen = {c["key"]: sum(1 for r in rows if (r.get("metrics", {}).get(c["key"]) or {}).get("screen_eligible") is True
+                            and (r.get("metrics", {}).get(c["key"]) or {}).get("value") is not None)
+              for c in columns}
+    doc = {
+        "schema_version": "1.0.0",
+        "contract_version": "private_local_valuation_index/v1",
+        "publication_surface": "LOCAL",
+        "session": session,
+        "status": "AVAILABLE",
+        "artifact_identity": "private_local_valuation_index/v1:test",
+        "authority": "RESEARCH_DISPLAY_ONLY",
+        "screen_eligibility_rule": "TEST_RULE",
+        "evaluated_ticker_count": 3,
+        "ticker_count": len(rows),
+        "columns": columns,
+        "coverage": coverage if coverage is not None else populated,
+        "screen_eligible_coverage": eligible if eligible is not None else screen,
+        "rows": rows,
+    }
+    doc.update(overrides)
+    return doc
+
+
+LOCAL_ROWS = [
+    {"ticker": "HPG", "metrics": {
+        "pe_ttm": {"value": 9.8765, "method": "P/E_TTM", "tier": "PROVIDER_RESEARCH", "screen_eligible": False,
+                   "screen_ineligible_reasons": ["WARNING:NON_RECURRING_RESEARCH_LEAD"]},
+        "pb": {"value": 2.3456, "method": "P/B", "tier": "PROVIDER_RESEARCH", "screen_eligible": True}}},
+    {"ticker": "SSI", "metrics": {
+        "pb": {"value": 3.2109, "method": "P/B_CURRENT_RESEARCH", "tier": "PROVIDER_RESEARCH", "screen_eligible": True}}},
+]
+
+
+class LocalResearchLayerTests(WorkspaceDetailProducerContractTests):
+    """LOCAL research layer: counts the private valuation index honestly; PUBLIC never reads it."""
+
+    SESSION = "2026-12-18"
+
+    def _layout(self) -> dict:
+        record = {"status": "RESEARCH_USABLE", "value": None, "distribution_status": "STATUS_ONLY",
+                  "value_redacted_for_public": True}
+        denied = {"value": None, "distribution_status": "DENY",
+                  "reason_codes": ["VIETSTOCK_AUTOMATED_COLLECTION_DISABLED_TERMS_OF_USE"]}
+        return {
+            "H": {"HPG": {"ticker": "HPG", "valuation": {"method_diagnostics": {"P/E_TTM": denied, "P/B": record}}}},
+            "S": {"SSI": {"ticker": "SSI", "valuation": {"method_diagnostics": {"P/E_TTM": denied, "P/B": record}}}},
+            "V": {"VNM": {"ticker": "VNM", "valuation": {"method_diagnostics": {"P/E_TTM": record, "P/B": record}}}},
+        }
+
+    def _write_index(self, ws_dir: Path, doc) -> None:
+        text = doc if isinstance(doc, str) else json.dumps(doc)
+        (ws_dir / "local_valuation_index.json").write_text(text, encoding="utf-8")
+
+    def test_deny_without_status_is_withheld_by_policy_and_partition_is_exact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            self._write(ws_dir, self._layout())
+            for surface in ("PUBLIC", "LOCAL"):
+                rc, summary, _ = self._run(ws_dir, "--surface", surface)
+                self.assertEqual(rc, 0)
+                pe = next(m for m in summary["metrics"] if m["method_id"] == "P/E_TTM")
+                self.assertEqual(pe["withheld_by_policy"], 2)
+                self.assertEqual(pe["blocked"], 0)
+                self.assertEqual(pe["missing"], 0)
+                self.assertEqual(pe["usable"], 0)
+                for m in summary["metrics"]:
+                    parts = sum(m.get(k, 0) for k in ("official", "research", "proxy", "research_eligible_no_value",
+                                                       "withheld_by_policy", "blocked", "missing", "not_applicable"))
+                    self.assertEqual(parts, summary["denominator"], m["method_id"])
+
+    def test_local_layer_counts_values_and_eligibility_without_copying_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            self._write(ws_dir, self._layout())
+            self._write_index(ws_dir, _local_index(self.SESSION, LOCAL_ROWS))
+            rc, summary, proj = self._run(ws_dir, "--surface", "LOCAL")
+            self.assertEqual(rc, 0)
+            layer = summary["local_research_layer"]
+            self.assertEqual(layer["status"], "AVAILABLE")
+            self.assertEqual(layer["tickers_with_any_value"], 2)
+            self.assertEqual(layer["tickers_with_any_screen_eligible_value"], 2)
+            self.assertEqual(layer["tickers_without_any_value"], 1)
+            cols = {c["key"]: c for c in layer["columns"]}
+            self.assertEqual((cols["pe_ttm"]["populated"], cols["pe_ttm"]["screen_eligible"],
+                              cols["pe_ttm"]["research_only"]), (1, 0, 1))
+            self.assertEqual(cols["pe_ttm"]["top_ineligible_reasons"],
+                             [{"code": "WARNING:NON_RECURRING_RESEARCH_LEAD", "count": 1}])
+            self.assertEqual((cols["pb"]["populated"], cols["pb"]["screen_eligible"]), (2, 2))
+            self.assertEqual(layer["by_method"]["P/B_CURRENT_RESEARCH"], {"populated": 1, "screen_eligible": 1})
+            pb = next(m for m in summary["metrics"] if m["method_id"] == "P/B")
+            self.assertEqual((pb["local_research_values"], pb["local_research_screen_eligible"]), (1, 1))
+            # The workspace counts are untouched: no research value is promoted into them.
+            self.assertEqual(pb["usable"], 0)
+            text = json.dumps(summary) + json.dumps(proj)
+            for leaked in ("9.8765", "2.3456", "3.2109"):
+                self.assertNotIn(leaked, text)
+
+    def test_public_never_reads_local_index_and_guard_rejects_local_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            self._write(ws_dir, self._layout())
+            # Unreadable on purpose: PUBLIC must not even open it.
+            self._write_index(ws_dir, "{not json")
+            rc, summary, _ = self._run(ws_dir, "--surface", "PUBLIC")
+            self.assertEqual(rc, 0)
+            self.assertNotIn("local_research_layer", summary)
+            for m in summary["metrics"]:
+                self.assertNotIn("local_research_values", m)
+                self.assertNotIn("local_research_screen_eligible", m)
+            bvc.assert_public_safe(summary)
+            leaked = dict(summary, local_research_layer={"status": "AVAILABLE"})
+            with self.assertRaises(Exception):
+                bvc.assert_public_safe(leaked)
+            leaked_metric = dict(summary, metrics=[dict(summary["metrics"][0], local_research_values=3)])
+            with self.assertRaises(Exception):
+                bvc.assert_public_safe(leaked_metric)
+
+    def test_local_layer_is_unavailable_on_any_disagreement(self) -> None:
+        cases = {
+            "unreadable": ("{not json", "LOCAL_VALUATION_INDEX_UNREADABLE"),
+            "wrong_contract": (_local_index(self.SESSION, LOCAL_ROWS, contract_version="x/v0"),
+                               "LOCAL_VALUATION_INDEX_CONTRACT_UNSUPPORTED"),
+            "public_surface": (_local_index(self.SESSION, LOCAL_ROWS, publication_surface="PUBLIC"),
+                               "LOCAL_VALUATION_INDEX_SURFACE_NOT_LOCAL"),
+            "stale_session": (_local_index("2026-12-17", LOCAL_ROWS), "LOCAL_VALUATION_INDEX_SESSION_MISMATCH"),
+            "count_mismatch": (_local_index(self.SESSION, LOCAL_ROWS, coverage={"pe_ttm": 5, "pb": 2}),
+                               "LOCAL_VALUATION_INDEX_COVERAGE_COUNT_MISMATCH"),
+            "eligible_mismatch": (_local_index(self.SESSION, LOCAL_ROWS, eligible={"pe_ttm": 1, "pb": 2}),
+                                  "LOCAL_VALUATION_INDEX_SCREEN_ELIGIBLE_COUNT_MISMATCH"),
+            "duplicate": (_local_index(self.SESSION, LOCAL_ROWS + [LOCAL_ROWS[1]], coverage={}, eligible={},
+                                       ticker_count=3), "LOCAL_VALUATION_INDEX_DUPLICATE_TICKER"),
+            "outside_universe": (_local_index(self.SESSION, LOCAL_ROWS + [{"ticker": "ZZZ", "metrics": {}}]),
+                                 "LOCAL_VALUATION_INDEX_UNIVERSE_MISMATCH"),
+            "string_value": (_local_index(self.SESSION, [{"ticker": "HPG", "metrics": {"pb": {"value": "1.1"}}}],
+                                          coverage={}, eligible={}),
+                             "LOCAL_VALUATION_INDEX_VALUE_TYPE"),
+        }
+        for name, (doc, prefix) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+                ws_dir = Path(tmp) / "data"
+                self._write(ws_dir, self._layout())
+                self._write_index(ws_dir, doc)
+                rc, summary, _ = self._run(ws_dir, "--surface", "LOCAL")
+                # The workspace summary itself stays valid; only the LOCAL layer is withheld.
+                self.assertEqual(rc, 0)
+                self.assertEqual(summary["status"], "AVAILABLE")
+                layer = summary["local_research_layer"]
+                self.assertEqual(layer["status"], "UNAVAILABLE")
+                self.assertTrue(layer["reason_codes"][0].startswith(prefix), layer["reason_codes"])
+                for m in summary["metrics"]:
+                    self.assertNotIn("local_research_values", m)
+
+    def test_missing_local_index_leaves_no_layer(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            self._write(ws_dir, self._layout())
+            rc, summary, _ = self._run(ws_dir, "--surface", "LOCAL")
+            self.assertEqual(rc, 0)
+            self.assertIsNone(summary.get("local_research_layer"))
+
+
+class IntegratedDecisionSessionTests(unittest.TestCase):
+    """Another session's Producer artifact must never be labelled with the requested session."""
+
+    def _artifact(self, root: Path, session: str) -> Path:
+        path = root / "integrated_decision_v1_artifact.json"
+        path.write_text(json.dumps({
+            "as_of_session": session,
+            "artifact_identity": "sha256:producer",
+            "coverage": {"ticker_denominator": 6},
+            "ticker_decisions": list(SAMPLE_SIX_TICKERS.values()),
+        }), encoding="utf-8")
+        return path
+
+    def test_integrated_decision_session_mismatch_fails_visibly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "summary.json"
+            rc = bvc.main(["--integrated-decision", str(self._artifact(root, "2026-11-26")),
+                           "--session", "2026-11-27", "--output", str(out)])
+            self.assertNotEqual(rc, 0)
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(doc["status"], "UNAVAILABLE")
+            self.assertTrue(any(str(c).startswith("INTEGRATED_DECISION_SESSION_MISMATCH") for c in doc["reason_codes"]),
+                            doc["reason_codes"])
+            self.assertEqual(doc["metrics"], [])
+
+    def test_retained_evidence_missing_artifact_fails_visibly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "summary.json"
+            rc = bvc.main(["--retained-evidence-root", str(root), "--session", "2026-11-27", "--output", str(out)])
+            self.assertNotEqual(rc, 0)
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(doc["status"], "UNAVAILABLE")
+            self.assertIn("INTEGRATED_DECISION_ARTIFACT_MISSING", doc["reason_codes"])

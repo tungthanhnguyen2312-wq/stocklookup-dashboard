@@ -45,6 +45,12 @@
   const RESEARCH_ELIGIBLE_NO_VALUE_TEXT = "Đủ điều kiện nghiên cứu (chưa có số)";
   const WITHHELD_BY_DISTRIBUTION_TEXT = "giữ lại theo quyền phân phối";
   const DATA_RIGHTS_HIDDEN_TEXT = "Ẩn theo quyền dữ liệu";
+  const WITHHELD_BY_POLICY_TEXT = "Giữ lại theo chính sách nguồn dữ liệu";
+  const LOCAL_INDEX_URL = "data/local_valuation_index.json";
+  const LOCAL_INDEX_CONTRACT = "private_local_valuation_index/v1";
+  const LOCAL_LAYER_TITLE = "Chỉ số định giá LOCAL (bản nghiên cứu riêng)";
+  const LOCAL_SCREEN_ELIGIBLE_TEXT = "Đủ điều kiện sàng lọc";
+  const LOCAL_RESEARCH_ONLY_TEXT = "Chỉ để tham khảo";
   const PUBLIC_STATUS_ONLY_NOTE =
     (sessionCoherenceApi && sessionCoherenceApi.PUBLIC_STATUS_ONLY_NOTE) ||
     "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)";
@@ -144,6 +150,15 @@
     "E/P_TTM": "Tỷ suất lợi nhuận 4 quý trên giá (E/P TTM)",
     dividend_yield: "Tỷ suất cổ tức",
     DIVIDEND_YIELD: "Tỷ suất cổ tức",
+    EPS_TTM_PROXY_CURRENT_SHARES: "EPS 4 quý (TTM) trên số cổ phiếu hiện tại",
+    EPS_TTM_WEIGHTED_AVG: "EPS 4 quý (TTM) theo bình quân gia quyền",
+    earnings_yield_TTM: "Tỷ suất lợi nhuận 4 quý trên giá (E/P TTM)",
+    EBITDA: "EBITDA",
+    EV: "Giá trị doanh nghiệp (EV)",
+    ROA: "ROA (lợi nhuận / tổng tài sản)",
+    ROA_TTM: "ROA 4 quý gần nhất (TTM)",
+    ROE: "ROE (lợi nhuận / vốn chủ sở hữu)",
+    ROE_TTM: "ROE 4 quý gần nhất (TTM)",
   };
 
   const AUTHORITY_CLASS_META = {
@@ -170,6 +185,12 @@
       label: RESEARCH_ELIGIBLE_NO_VALUE_TEXT,
       badgeClass: "vc-badge-research",
       shortLabel: RESEARCH_ELIGIBLE_NO_VALUE_TEXT,
+    },
+    WITHHELD_BY_POLICY: {
+      code: "WITHHELD_BY_POLICY",
+      label: WITHHELD_BY_POLICY_TEXT,
+      badgeClass: "vc-badge-na",
+      shortLabel: WITHHELD_BY_POLICY_TEXT,
     },
     MISSING: {
       code: "MISSING",
@@ -218,6 +239,7 @@
   };
 
   const TIER_LABELS_VI = {
+    WITHHELD_BY_POLICY: "Giữ lại theo chính sách nguồn dữ liệu",
     OFFICIAL: "Số liệu chính thức",
     OFFICIAL_QUALIFIED: "Số liệu chính thức đạt chuẩn",
     OFFICIAL_AUDITED: "Báo cáo chính thức đã kiểm toán",
@@ -268,6 +290,8 @@
     SEPARATE: "Báo cáo riêng (công ty mẹ)",
     parent: "Công ty mẹ",
     PARENT: "Công ty mẹ",
+    unknown: "Chưa xác định báo cáo hợp nhất hay riêng",
+    UNKNOWN: "Chưa xác định báo cáo hợp nhất hay riêng",
     shareholders_equity: "Vốn chủ sở hữu",
     net_income: "Lợi nhuận sau thuế",
     revenue: "Doanh thu thuần",
@@ -331,7 +355,135 @@
     TURNOVER_PROXY_DENOMINATOR_NON_POSITIVE: "Mẫu số nền thanh khoản 20 phiên không dương",
     NO_MARKET_WIDE_QUALIFIED_LIQUIDITY_BOUND: "Chưa gắn dữ liệu thanh khoản chính thức toàn sàn",
     NO_MARKET_WIDE_QUALIFIED_FOREIGN_VALUE_BOUND: "Chưa gắn dữ liệu giao dịch khối ngoại chính thức toàn sàn",
+    // Workspace-layer blockers observed on real Producer output (2026-12 sessions).
+    PROVIDER_FIELD_SEMANTIC_BLOCKED: "Ý nghĩa trường dữ liệu từ nhà cung cấp chưa được xác nhận",
+    PROVIDER_FIELD_PROVENANCE_OR_VALUE_UNQUALIFIED: "Nguồn gốc hoặc giá trị trường dữ liệu nhà cung cấp chưa đủ điều kiện",
+    PROVIDER_STATEMENT_SCOPE_UNRESOLVED: "Chưa xác định được báo cáo hợp nhất hay riêng lẻ",
+    PROVIDER_TTM_FOUR_QUALIFIED_STANDALONE_QUARTERS_REQUIRED: "Cần đủ 4 quý riêng lẻ đủ điều kiện để cộng TTM",
+    PROVIDER_TTM_QUARTER_GAP: "Chuỗi quý bị đứt nên không cộng được TTM",
+    MARKET_CAP_MONETARY_BASIS_UNAVAILABLE: "Chưa có vốn hóa theo đơn vị tiền đủ điều kiện",
+    EV_NCI_UNRESOLVED: "Chưa xử lý được lợi ích cổ đông không kiểm soát khi tính EV",
+    PROVIDER_FINANCIAL_PERIOD_STALE: "Kỳ báo cáo tài chính từ nhà cung cấp đã cũ",
+    WEIGHTED_AVERAGE_SHARES_UNAVAILABLE: "Thiếu số cổ phiếu bình quân gia quyền",
+    VIETSTOCK_AUTOMATED_COLLECTION_DISABLED_TERMS_OF_USE: "Nguồn Vietstock tự động đã tắt theo điều khoản sử dụng",
+    // Share-count basis of a LOCAL index row (Engine current_common_shares_authority tiers).
+    OFFICIAL_REGISTERED_SHARES: "Số cổ phiếu theo đăng ký chính thức",
+    PROVIDER_REPORTED_LAGGED: "Số cổ phiếu do nhà cung cấp báo cáo, cập nhật trễ",
+    PROVIDER_REPORTED_STALE: "Số cổ phiếu do nhà cung cấp báo cáo, đã cũ",
+    ENTITY_CLASS_UNRESOLVED: "Chưa xác định được loại hình doanh nghiệp (ngân hàng, chứng khoán, bảo hiểm…)",
+    VALUATION_INPUT_BLOCKED: "Đầu vào định giá đang bị chặn",
+    PROVIDER_MONETARY_BASIS_UNRESOLVED: "Chưa xác định được đơn vị tiền của số liệu nhà cung cấp",
+    NOT_OFFICIAL: "Không phải số liệu chính thức",
+    HISTORICAL_PIT_UNKNOWN: "Chưa rõ thời điểm số liệu được biết trong quá khứ",
+    NOT_FOR_VALUE_STRATEGY: "Không dùng cho chiến lược đầu tư giá trị tự động",
+    NOT_FOR_AUTHORITATIVE_RANKING: "Không dùng để xếp hạng chính thức",
+    NOT_FOR_PIT_BACKTEST: "Không dùng cho kiểm định lịch sử (backtest)",
+    NOT_PIT_BACKTEST_ELIGIBLE: "Không đủ điều kiện kiểm định lịch sử (backtest)",
+    PRICE_SESSION_MISSING: "Thiếu giá của phiên hiện tại",
+    price_basis_unknown_and_unverified_universe_wide: "Cơ sở giá (điều chỉnh hay chưa) chưa được xác minh trên toàn thị trường",
+    share_count_not_evidenced_by_any_retained_provider_line: "Số cổ phiếu chưa có dòng dữ liệu nhà cung cấp nào làm bằng chứng",
+    PROVIDER_SHARE_BASIS_UNAVAILABLE: "Nhà cung cấp chưa có số cổ phiếu dùng được",
+    PROVIDER_SHARE_BASIS_DATE_UNRESOLVED: "Chưa xác định được ngày của số cổ phiếu",
+    CALCULATION_READINESS_CONTEXT_UNAVAILABLE: "Chưa có bối cảnh kiểm tra khả năng tính toán",
+    contradicted_by_official_exchange_share_observation: "Số cổ phiếu mâu thuẫn với số liệu chính thức của sở giao dịch",
+    invalidated_by_share_changing_event_after_observation: "Số cổ phiếu mất hiệu lực do sự kiện thay đổi vốn sau thời điểm quan sát",
+    PROVIDER_REPORTED_PRICE_BASIS_NOT_INDEPENDENTLY_VERIFIED: "Cơ sở giá của nhà cung cấp chưa được xác minh độc lập",
+    OWN_HISTORY_UNAVAILABLE_LATEST_PERIOD_ONLY_PIPELINE: "Chỉ có kỳ gần nhất, chưa có lịch sử của chính doanh nghiệp",
+    SINGLE_REPORTING_PERIOD_DENOMINATOR_NOT_TTM: "Mẫu số chỉ là một kỳ báo cáo, chưa phải 4 quý (TTM)",
+    negative_or_zero_ebitda_denominator: "EBITDA âm hoặc bằng 0 nên bội số không có ý nghĩa",
+    BOOK_EQUITY_PERIOD_STALE: "Vốn chủ sở hữu thuộc kỳ báo cáo đã cũ",
+    BOOK_EQUITY_UNAVAILABLE: "Thiếu vốn chủ sở hữu",
+    NON_POSITIVE_BOOK_EQUITY: "Vốn chủ sở hữu âm hoặc bằng 0 nên P/B không có ý nghĩa",
+    NONPOSITIVE_DENOMINATOR_NOT_MEANINGFUL: "Mẫu số âm hoặc bằng 0 nên bội số không có ý nghĩa",
+    POSITIVE_DENOMINATOR_REQUIRED: "Cần mẫu số dương để bội số có ý nghĩa",
+    VSDC_REGISTERED_COUNT_BELOW_LATER_EXCHANGE_CIRCULATING_COUNT: "Số cổ phiếu đăng ký VSDC thấp hơn số lưu hành sau đó trên sở giao dịch",
+    PRICE_PROVIDER_REJECTED: "Giá từ nhà cung cấp bị loại",
+    PROVIDER_RESEARCH_REQUIRES_FIELD_LEVEL_RIGHTS_AND_SEMANTICS: "Số liệu nghiên cứu cần xác nhận quyền dùng và ý nghĩa từng trường",
+    PROVIDER_REPORTING_PERIOD_UNRESOLVED: "Chưa xác định được kỳ báo cáo",
+    conflicted_input_fact: "Các nguồn đầu vào mâu thuẫn nhau",
+    PROVIDER_DERIVED_COMPONENT_LINEAGE_UNRESOLVED: "Chưa truy được nguồn gốc của thành phần tính toán",
+    SHARE_BASIS_VSDC_REGISTERED_INCLUDES_TREASURY: "Số cổ phiếu đăng ký VSDC còn gồm cổ phiếu quỹ",
+    PEER_COHORT_ISOLATED: "Nhóm so sánh quá nhỏ hoặc tách biệt",
+    SHARE_BASIS_LAGGED_PROVIDER_ISSUED: "Số cổ phiếu phát hành theo nhà cung cấp có độ trễ",
+    PE_EPS_TTM_BASIS_INCONSISTENT_DO_NOT_PAIR: "P/E và EPS dùng hai cửa sổ 4 quý khác nhau — không ghép hai số này",
+    OFFICIAL_QUALIFIED_FINANCIAL_INPUT_UNAVAILABLE: "Chưa có đầu vào tài chính chính thức đủ điều kiện",
+    SHARE_COUNT_EQUITY_CONSISTENCY_RISK_UNREGISTERED_CONVERSION: "Rủi ro lệch số cổ phiếu do chuyển đổi chưa đăng ký",
+    MATERIAL_NON_RECURRING_DISPOSAL_GAIN: "Có lãi thanh lý bất thường đáng kể",
+    COMPARATIVE_RESTATED: "Số liệu kỳ so sánh đã được trình bày lại",
+    FY2025_RESTATEMENT_IMPACT_UNKNOWN: "Chưa rõ ảnh hưởng của việc trình bày lại năm 2025",
+    GOING_CONCERN_EMPHASIS_HISTORY: "Từng có đoạn nhấn mạnh về khả năng hoạt động liên tục",
+    OVERDUE_DEBT_AND_LIQUIDITY_RISK: "Có nợ quá hạn và rủi ro thanh khoản",
+    ACCOUNTING_POLICY_CHANGE: "Có thay đổi chính sách kế toán",
+    EARNINGS_COMPARABILITY_LIMITED: "Lợi nhuận khó so sánh giữa các kỳ",
+    UNNORMALIZED_EARNINGS: "Lợi nhuận chưa được chuẩn hóa",
+    OFFICIAL_REPORTED_PERIOD_INPUT_NOT_ADMITTED: "Đầu vào kỳ báo cáo chính thức chưa được chấp nhận",
+    PRICE_FINANCIAL_CURRENCY_MISMATCH_NO_FX_CONVERSION_CONTRACT: "Giá và báo cáo tài chính khác đơn vị tiền, chưa có quy tắc quy đổi",
+    PRICE_BASIS_UNPROVEN_OBSERVE_ONLY: "Cơ sở giá chưa được chứng minh — chỉ quan sát",
+    SCREEN_INELIGIBLE_UNSPECIFIED: "Không đủ điều kiện sàng lọc (nguồn không nêu lý do)",
+    // LOCAL valuation index layer
+    LOCAL_VALUATION_INDEX_SESSION_MISMATCH: "Chỉ số định giá LOCAL thuộc phiên khác — không ghép",
+    LOCAL_VALUATION_INDEX_NOT_AVAILABLE: "Chỉ số định giá LOCAL chưa sẵn sàng cho phiên này",
+    SOURCE_ARTIFACT_INCOMPATIBLE: "Dữ liệu nguồn không cùng phiên hoặc không tồn tại — cần kiểm tra bản dựng",
   };
+
+  const PROVIDER_FIELD_LABELS_VI = {
+    operating_profit: "lợi nhuận hoạt động",
+    depreciation_and_amortization: "khấu hao",
+    shareholders_equity: "vốn chủ sở hữu",
+    total_equity: "vốn chủ sở hữu",
+    borrowings_and_finance_leases: "nợ vay và thuê tài chính",
+    total_interest_bearing_debt: "nợ vay chịu lãi",
+    cash_and_cash_equivalents: "tiền và tương đương tiền",
+    revenue: "doanh thu thuần",
+    total_assets: "tổng tài sản",
+    attributable_net_income: "lợi nhuận sau thuế của cổ đông công ty mẹ",
+    net_income_attributable_to_parent: "lợi nhuận sau thuế của cổ đông công ty mẹ",
+  };
+  const PROVIDER_PERIOD_LABELS_VI = {
+    ANNUAL: "năm",
+    SINGLE_QUARTER: "quý riêng lẻ",
+    TTM: "4 quý gần nhất (TTM)",
+    YEAR_TO_DATE: "lũy kế từ đầu năm",
+    POINT_IN_TIME_BALANCE_SHEET: "số dư bảng cân đối tại thời điểm",
+  };
+  const ENTITY_SECTOR_LABELS_VI = { insurance: "bảo hiểm", bank: "ngân hàng", securities: "chứng khoán" };
+  const EARNINGS_QUALITY_LABELS_VI = {
+    SINGLE_QUARTER_PROFIT_SPIKE: "Lợi nhuận một quý tăng đột biến trong cửa sổ 4 quý",
+    EARNINGS_NOT_BACKED_BY_CASH: "Lợi nhuận chưa được dòng tiền kinh doanh hỗ trợ",
+  };
+  const WARNING_LABELS_VI = {
+    non_recurring_research_candidate: "Có dấu hiệu lợi nhuận bất thường (không lặp lại)",
+    LATEST_BALANCE_SHEET_PERIOD_UNUSABLE_EARLIER_PERIOD_USED: "Kỳ cân đối mới nhất chưa dùng được nên dùng kỳ trước",
+  };
+
+  // Parameterised Producer codes ("CODE:detail"). Returns null when the family is unknown.
+  function mapParameterisedCode(raw) {
+    const idx = raw.indexOf(":");
+    if (idx <= 0) return null;
+    const head = raw.slice(0, idx);
+    const tail = raw.slice(idx + 1);
+    if (head === "PROVIDER_FIELD_NOT_AVAILABLE") {
+      const fields = tail.split("/").map((f) => PROVIDER_FIELD_LABELS_VI[f]).filter(Boolean);
+      return fields.length ? `Nhà cung cấp chưa có trường ${fields[0]}` : "Nhà cung cấp chưa có trường dữ liệu cần thiết";
+    }
+    if (head === "PROVIDER_REQUIRED_PERIOD_NOT_AVAILABLE") {
+      const periods = tail.split("/").map((x) => PROVIDER_PERIOD_LABELS_VI[x]).filter(Boolean);
+      return periods.length ? `Nhà cung cấp chưa có số liệu kỳ cần thiết (${periods.join(", ")})` : "Nhà cung cấp chưa có số liệu kỳ cần thiết";
+    }
+    if (head === "PROVIDER_SECTOR_PARENT_PROFIT_LINE_UNMAPPED") {
+      return `Chưa ánh xạ dòng lợi nhuận công ty mẹ cho ngành ${ENTITY_SECTOR_LABELS_VI[tail] || "đặc thù"}`;
+    }
+    if (head === "vsdc_entitlement_notice_after_provider_observation") {
+      return "Có thông báo quyền từ VSDC sau thời điểm nhà cung cấp ghi nhận số cổ phiếu";
+    }
+    if (head === "EARNINGS_QUALITY") {
+      return EARNINGS_QUALITY_LABELS_VI[tail] ? `Chất lượng lợi nhuận: ${EARNINGS_QUALITY_LABELS_VI[tail]}` : "Chất lượng lợi nhuận cần kiểm tra";
+    }
+    if (head === "WARNING") {
+      return WARNING_LABELS_VI[tail] ? `Cảnh báo: ${WARNING_LABELS_VI[tail]}` : null;
+    }
+    return null;
+  }
 
   const TURNOVER_PROXY_LABELS_VI = {
     BOUNCE_LOW_LIQUIDITY_UNCONFIRMED: "Nhịp hồi với thanh khoản thấp, chưa được xác nhận",
@@ -545,6 +697,9 @@
       return { raw, label: `Khoản mục đầu vào chưa đủ điều kiện sử dụng (${UNKNOWN_CODE_FALLBACK})`, known: false };
     }
 
+    const parameterised = mapParameterisedCode(raw);
+    if (parameterised) return { raw, label: parameterised, known: true };
+
     if (isIsoOrPeriodLiteral(raw)) {
       return { raw, label: formatPeriodLiteral(raw), known: true };
     }
@@ -733,7 +888,26 @@
       };
     }
 
-    // 2. Blocked / Missing / non-numeric value -> never shown as 0, never usable.
+    // 2. Producer DENY projection with no method status: the value lives only in restricted retained
+    // data the distribution policy keeps off this layer. Withheld, not a missing input.
+    if (normStr(record.distribution_status).toUpperCase() === "DENY" && !hasNumericValue && !statusUpper) {
+      return {
+        methodId: normStr(methodId),
+        authorityClass: "WITHHELD_BY_POLICY",
+        coverageBucket: "withheld_by_policy",
+        isResearchTier: false,
+        hasNumericValue: false,
+        hasUsableValue: false,
+        isRedactedPublicValue: false,
+        numericValue: null,
+        statusRaw: "WITHHELD_BY_POLICY",
+        tierRaw: tierRaw || "WITHHELD_BY_POLICY",
+        reasonCodes,
+        limitationCodes,
+      };
+    }
+
+    // 3. Blocked / Missing / non-numeric value -> never shown as 0, never usable.
     const isBlockedStatus =
       BLOCKED_STATUSES.has(statusUpper) ||
       BLOCKED_STATUSES.has(sourceStatusUpper) ||
@@ -903,6 +1077,7 @@
   function formatMethodValue(methodId, value, authorityClass) {
     if (authorityClass === "NOT_APPLICABLE") return NA_VALUE_TEXT;
     if (authorityClass === "RESEARCH_ELIGIBLE_NO_VALUE") return RESEARCH_ELIGIBLE_NO_VALUE_TEXT;
+    if (authorityClass === "WITHHELD_BY_POLICY") return WITHHELD_BY_POLICY_TEXT;
     if (authorityClass === "MISSING" || !isFiniteNumber(value)) return MISSING_VALUE_TEXT;
 
     const idLower = normStr(methodId).toLowerCase();
@@ -914,6 +1089,10 @@
     }
     if (idLower === "eps" || idLower.startsWith("eps_") || idLower === "bvps" || idLower.startsWith("bvps_")) {
       return `${formatInt(value)} đồng/cp`;
+    }
+    if (idLower === "roe" || idLower === "roa" || idLower.startsWith("roe_") || idLower.startsWith("roa_")) {
+      // Producer ROE/ROA are decimal ratios (0.25 -> 25,0%).
+      return `${formatDecimal(value * 100, 1)}%`;
     }
     if (
       idLower === "earnings_yield" ||
@@ -1018,7 +1197,98 @@
     if (authorityClass === "PROXY") return "Có ước tính tham khảo (chỉ hiện trạng thái)";
     if (authorityClass === "RESEARCH") return "Có dữ liệu nghiên cứu (chỉ hiện trạng thái)";
     if (authorityClass === "NOT_APPLICABLE") return NA_VALUE_TEXT;
+    if (authorityClass === "WITHHELD_BY_POLICY") return WITHHELD_BY_POLICY_TEXT;
     return MISSING_VALUE_TEXT;
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // LOCAL private valuation index (Engine: private_local_valuation_index/v1). LOCAL surface only.
+  // The index holds the research values the workspace projection withholds; it is display-only
+  // (no score, rank or trade instruction). Nothing here computes or promotes a value.
+  // ---------------------------------------------------------------------------------------
+  const LOCAL_PROVIDER_LABELS_VI = {
+    VietstockOwner: "Vietstock (tài khoản nghiên cứu riêng của Owner)",
+    VCI: "Nhà cung cấp dữ liệu VCI",
+    official_issuer_ir: "Trang quan hệ nhà đầu tư của doanh nghiệp",
+  };
+  const LOCAL_COLUMN_LABELS_VI = {
+    pe_ttm: "P/E 4 quý (TTM)",
+    pb: "P/B",
+    eps_ttm: "EPS 4 quý (TTM)",
+    bvps: "BVPS",
+    roe_ttm: "ROE 4 quý (TTM)",
+    roa_ttm: "ROA 4 quý (TTM)",
+    ev_sales: "EV/Doanh thu",
+  };
+
+  /** Validate a LOCAL index document against the page session; returns { ok, reason, rowsByTicker }. */
+  function validateLocalIndex(doc, expectedSession) {
+    if (!doc || typeof doc !== "object") return { ok: false, reason: "LOCAL_VALUATION_INDEX_NOT_AVAILABLE" };
+    if (doc.contract_version !== LOCAL_INDEX_CONTRACT || normStr(doc.publication_surface).toUpperCase() !== "LOCAL") {
+      return { ok: false, reason: "LOCAL_VALUATION_INDEX_NOT_AVAILABLE" };
+    }
+    const session = normStr(doc.session || doc.as_of_session);
+    // A page session is mandatory: the private index is never joined to an unknown session.
+    if (!normStr(expectedSession) || session !== normStr(expectedSession)) {
+      return { ok: false, reason: "LOCAL_VALUATION_INDEX_SESSION_MISMATCH", session };
+    }
+    if (normStr(doc.status).toUpperCase() !== "AVAILABLE" || !Array.isArray(doc.rows)) {
+      return { ok: false, reason: "LOCAL_VALUATION_INDEX_NOT_AVAILABLE", session };
+    }
+    const rowsByTicker = {};
+    doc.rows.forEach((row) => { if (row && typeof row.ticker === "string") rowsByTicker[row.ticker] = row; });
+    return { ok: true, session, rowsByTicker, doc };
+  }
+
+  /** Describe one LOCAL index metric for display (value text, tier, period, eligibility, reasons). */
+  function describeLocalMetric(columnKey, metric) {
+    if (!metric || typeof metric !== "object" || !isFiniteNumber(metric.value)) return null;
+    const methodId = normStr(metric.method) || columnKey;
+    const eligible = metric.screen_eligible === true;
+    const reasons = (Array.isArray(metric.screen_ineligible_reasons) ? metric.screen_ineligible_reasons : [])
+      .map((code) => mapCodeLabel(code, "reason").label);
+    const tierRaw = normStr(metric.tier);
+    const tierLabel = tierRaw ? mapCodeLabel(tierRaw, "tier").label : "Bậc nghiên cứu";
+    const provider = normStr(metric.provider);
+    const period = normStr(metric.reporting_period || metric.period_basis);
+    const normalized = isFiniteNumber(metric.normalized_value)
+      ? formatMethodValue(methodId, metric.normalized_value, "RESEARCH")
+      : "";
+    return {
+      columnKey,
+      methodId,
+      columnLabel: LOCAL_COLUMN_LABELS_VI[columnKey] || mapCodeLabel(methodId, "method").label,
+      methodLabel: mapCodeLabel(methodId, "method").label,
+      valueText: formatMethodValue(methodId, metric.value, "RESEARCH"),
+      tierLabel,
+      providerLabel: provider ? (LOCAL_PROVIDER_LABELS_VI[provider] || "Nhà cung cấp dữ liệu khác") : "",
+      periodText: period ? (isIsoOrPeriodLiteral(period) ? `kỳ ${formatPeriodLiteral(period)}` : mapCodeLabel(period, "period").label) : "",
+      shareBasisDate: normStr(metric.share_basis_date),
+      eligible,
+      eligibilityText: eligible ? LOCAL_SCREEN_ELIGIBLE_TEXT : LOCAL_RESEARCH_ONLY_TEXT,
+      reasons: Array.from(new Set(reasons)),
+      inconsistent: normStr(metric.consistency_status).toUpperCase() === "INCONSISTENT",
+      normalizedText: normalized,
+    };
+  }
+
+  /** All populated metrics of one LOCAL index row, in index column order. */
+  function describeLocalRow(row) {
+    if (!row || typeof row !== "object" || !row.metrics || typeof row.metrics !== "object") return [];
+    return Object.keys(row.metrics)
+      .map((key) => describeLocalMetric(key, row.metrics[key]))
+      .filter(Boolean);
+  }
+
+  function localMetricLineHtml(d) {
+    const meta = [d.tierLabel, d.providerLabel, d.periodText].filter(Boolean).join(" · ");
+    const reasons = !d.eligible && d.reasons.length ? `: ${d.reasons.join("; ")}` : "";
+    return `<div class="vc-local-value" data-vc-local-method="${esc(d.methodId)}" data-vc-local-eligible="${d.eligible ? "true" : "false"}">` +
+      `<span class="vc-meta-label">LOCAL:</span> <strong>${esc(d.valueText)}</strong>` +
+      `${d.normalizedText ? ` <span class="vc-muted-note">(chuẩn hóa loại quý đột biến: ${esc(d.normalizedText)})</span>` : ""}` +
+      ` <span class="vc-badge ${d.eligible ? "vc-badge-official" : "vc-badge-proxy"}">${esc(d.eligibilityText)}</span>` +
+      `<div class="vc-muted-note">${esc(meta)}${esc(reasons)}</div>` +
+    `</div>`;
   }
 
   /**
@@ -1039,8 +1309,15 @@
       ""
     );
     const sourceLabel = normStr(opts.sourceLabel) || "Quyết định đầu tư tích hợp";
-    const expectedFutureFields = Array.isArray(opts.expectedFutureFields) ? opts.expectedFutureFields : [];
     const safeTicker = normStr(ticker || (sourceOrMethods && sourceOrMethods.ticker) || "");
+    // LOCAL only: research values the workspace layer withholds, read from the LOCAL valuation index row.
+    const localByMethod = {};
+    if (!isPublic && opts.localValuationRow) {
+      describeLocalRow(opts.localValuationRow).forEach((d) => { localByMethod[d.methodId] = d; });
+    }
+    const localMethodIds = Object.keys(localByMethod);
+    const expectedFutureFields = (Array.isArray(opts.expectedFutureFields) ? opts.expectedFutureFields : [])
+      .concat(localMethodIds.filter((id) => !methodsMap || !Object.prototype.hasOwnProperty.call(methodsMap, id)));
 
     if (!methodsMap || (!Object.keys(methodsMap).length && !expectedFutureFields.length)) {
       return `<section class="vc-panel" data-vc-panel="ticker" data-vc-ticker="${esc(safeTicker)}" data-vc-surface="${esc(surface)}" data-vc-empty="true">` +
@@ -1055,6 +1332,7 @@
     let researchCount = 0;
     let proxyCount = 0;
     let researchEligibleNoValueCount = 0;
+    let withheldCount = 0;
     let missingCount = 0;
     let naCount = 0;
     let anyRedactedOnPublic = false;
@@ -1066,8 +1344,10 @@
       else if (cls.authorityClass === "RESEARCH") researchCount += 1;
       else if (cls.authorityClass === "PROXY") proxyCount += 1;
       else if (cls.authorityClass === "RESEARCH_ELIGIBLE_NO_VALUE") researchEligibleNoValueCount += 1;
+      else if (cls.authorityClass === "WITHHELD_BY_POLICY") withheldCount += 1;
       else if (cls.authorityClass === "NOT_APPLICABLE") naCount += 1;
       else missingCount += 1;
+      const localLine = localByMethod[methodId] ? localMetricLineHtml(localByMethod[methodId]) : "";
 
       const meta = AUTHORITY_CLASS_META[cls.authorityClass] || AUTHORITY_CLASS_META.MISSING;
       const methodLabel = mapCodeLabel(methodId, "method").label;
@@ -1127,6 +1407,7 @@
         `</td>` +
         `<td class="vc-col-value" data-vc-value-state="${esc(valueStateAttr)}">` +
           `<strong class="vc-value-text">${esc(valueText)}</strong>` +
+          `${localLine}` +
         `</td>` +
         `<td class="vc-col-status">` +
           `<div class="vc-status-line" data-vc-status-code="${esc(cls.statusRaw)}">${esc(statusLabel)}</div>` +
@@ -1146,9 +1427,14 @@
       `<span class="vc-badge vc-badge-research">Nghiên cứu: ${formatInt(researchCount)}</span>`,
       proxyCount > 0 ? `<span class="vc-badge vc-badge-proxy">Ước tính tham khảo (Proxy): ${formatInt(proxyCount)}</span>` : "",
       researchEligibleNoValueCount > 0 ? `<span class="vc-badge vc-badge-research">${esc(RESEARCH_ELIGIBLE_NO_VALUE_TEXT)}: ${formatInt(researchEligibleNoValueCount)}</span>` : "",
+      withheldCount > 0 ? `<span class="vc-badge vc-badge-na">${esc(WITHHELD_BY_POLICY_TEXT)}: ${formatInt(withheldCount)}</span>` : "",
       `<span class="vc-badge vc-badge-missing">Thiếu / bị chặn: ${formatInt(missingCount)}</span>`,
       `<span class="vc-badge vc-badge-na">Không áp dụng: ${formatInt(naCount)}</span>`,
+      localMethodIds.length ? `<span class="vc-badge vc-badge-official" data-vc-local-count="${formatInt(localMethodIds.length)}">Có số ở chỉ số LOCAL: ${formatInt(localMethodIds.length)}</span>` : "",
     ].filter(Boolean).join(" ");
+    const localNoteHtml = localMethodIds.length
+      ? `<div class="vc-local-note" data-vc-local-note="true">Cột "Giá trị / Trạng thái" cho biết lớp dữ liệu chung của Engine phát hành gì cho mã này; dòng <b>LOCAL</b> là số liệu nghiên cứu từ chỉ số định giá LOCAL (bản nghiên cứu riêng), kèm bậc nguồn, kỳ báo cáo và việc có đủ điều kiện sàng lọc hay chỉ để tham khảo.</div>`
+      : "";
 
     const publicBannerHtml = (isPublic || anyRedactedOnPublic)
       ? `<div class="vc-public-banner" data-public-status-note="true">${esc(PUBLIC_STATUS_ONLY_NOTE)}.</div>`
@@ -1162,7 +1448,7 @@
         `</div>` +
         `<div class="vc-counts-strip">${countsStrip}</div>` +
       `</div>` +
-      `${publicBannerHtml}` +
+      `${publicBannerHtml}${localNoteHtml}` +
       `<div class="table-responsive">` +
         `<table class="cockpit-table vc-table">` +
           `<thead><tr>` +
@@ -1244,6 +1530,7 @@
       let research = 0;
       let proxy = 0;
       let researchEligibleNoValue = 0;
+      let withheldByPolicy = 0;
       let blocked = 0;
       let missing = 0;
       let notApplicable = 0;
@@ -1256,6 +1543,7 @@
         else if (cls.coverageBucket === "research") research += 1;
         else if (cls.coverageBucket === "proxy") proxy += 1;
         else if (cls.coverageBucket === "research_eligible_no_value") researchEligibleNoValue += 1;
+        else if (cls.coverageBucket === "withheld_by_policy") withheldByPolicy += 1;
         else if (cls.coverageBucket === "not_applicable") notApplicable += 1;
         else if (cls.coverageBucket === "blocked") {
           blocked += 1;
@@ -1286,6 +1574,7 @@
         proxy,
         usable,
         research_eligible_no_value: researchEligibleNoValue,
+        withheld_by_policy: withheldByPolicy,
         blocked,
         missing,
         not_applicable: notApplicable,
@@ -1311,6 +1600,54 @@
    * Render market-wide valuation coverage table from a Producer-derived summary object.
    * Fails closed on missing data or session mismatch; never shows 0 for unavailable summary.
    */
+  function renderLocalLayerHtml(layer, surface) {
+    if (surface !== "LOCAL" || !layer || typeof layer !== "object") return "";
+    if (layer.status !== "AVAILABLE") {
+      const reasons = Array.isArray(layer.reason_codes) ? layer.reason_codes : [];
+      const text = reasons.length ? Array.from(new Set(reasons.map((c) => mapCodeLabel(c, "reason").label))).join("; ") : "Chưa có dữ liệu.";
+      return `<section class="vc-local-layer" data-vc-local-layer="unavailable"><h5 class="vc-title">${esc(LOCAL_LAYER_TITLE)}</h5>` +
+        `<p class="cockpit-note mb-2">${esc(text)} Bảng trạng thái lớp workspace bên dưới vẫn đúng nhưng không cho biết số liệu LOCAL.</p></section>`;
+    }
+    const evaluated = isFiniteNumber(layer.evaluated_ticker_count) ? layer.evaluated_ticker_count : null;
+    const columns = Array.isArray(layer.columns) ? layer.columns : [];
+    const rows = columns.map((col) => {
+      const populated = isFiniteNumber(col.populated) ? col.populated : null;
+      const eligible = isFiniteNumber(col.screen_eligible) ? col.screen_eligible : null;
+      const researchOnly = isFiniteNumber(col.research_only) ? col.research_only : null;
+      const notPopulated = isFiniteNumber(col.not_populated) ? col.not_populated : null;
+      const tiers = col.tier_counts && typeof col.tier_counts === "object" ? col.tier_counts : {};
+      const tierText = Object.keys(tiers).map((t) => `${t === "UNSPECIFIED" ? "Chưa ghi bậc" : mapCodeLabel(t, "tier").label}: ${formatInt(tiers[t])}`).join(" · ");
+      const reasons = Array.isArray(col.top_ineligible_reasons) ? col.top_ineligible_reasons : [];
+      const reasonsHtml = reasons.length
+        ? `<ul class="vc-reason-list">${reasons.map((r) => `<li data-reason-code="${esc(r.code)}">${esc(mapCodeLabel(r.code, "reason").label)} <span class="vc-count-chip">(${formatInt(r.count)} mã)</span></li>`).join("")}</ul>`
+        : `<span class="vc-muted-note">Không có</span>`;
+      return `<tr data-vc-local-column="${esc(col.key)}">` +
+        `<td><strong>${esc(LOCAL_COLUMN_LABELS_VI[col.key] || mapCodeLabel((col.methods || [])[0], "method").label)}</strong><div class="vc-muted-note">${esc(tierText)}</div></td>` +
+        `<td class="vc-num">${populated !== null ? `${formatInt(populated)}${evaluated ? `/${formatInt(evaluated)}` : ""}` : MISSING_VALUE_TEXT}</td>` +
+        `<td class="vc-num">${eligible !== null ? formatInt(eligible) : MISSING_VALUE_TEXT}</td>` +
+        `<td class="vc-num">${researchOnly !== null ? formatInt(researchOnly) : MISSING_VALUE_TEXT}</td>` +
+        `<td class="vc-num">${notPopulated !== null ? formatInt(notPopulated) : MISSING_VALUE_TEXT}</td>` +
+        `<td>${reasonsHtml}</td>` +
+      `</tr>`;
+    }).join("");
+    const withAny = isFiniteNumber(layer.tickers_with_any_value) ? layer.tickers_with_any_value : null;
+    const withEligible = isFiniteNumber(layer.tickers_with_any_screen_eligible_value) ? layer.tickers_with_any_screen_eligible_value : null;
+    const owner = isFiniteNumber(layer.owner_research_snapshot_ticker_count)
+      ? ` Dữ liệu Vietstock từ tài khoản nghiên cứu riêng phủ ${formatInt(layer.owner_research_snapshot_ticker_count)} mã; mốc thời gian theo ngày của nhà cung cấp, không phải dữ liệu tại thời điểm lịch sử.`
+      : "";
+    return `<section class="vc-local-layer" data-vc-local-layer="available">` +
+      `<h5 class="vc-title">${esc(LOCAL_LAYER_TITLE)}</h5>` +
+      `<p class="vc-subtitle"><strong>${withAny !== null ? formatInt(withAny) : MISSING_VALUE_TEXT}</strong>${evaluated ? `/${formatInt(evaluated)}` : ""} mã có ít nhất một chỉ số định giá nghiên cứu` +
+        `${withEligible !== null ? ` · <strong>${formatInt(withEligible)}</strong> mã có ít nhất một chỉ số đủ điều kiện sàng lọc` : ""}.` +
+        ` Mọi số liệu ở đây là bậc nghiên cứu, chỉ để hiển thị: không chấm điểm, không xếp hạng, không phải khuyến nghị giao dịch.${esc(owner)}</p>` +
+      `<div class="table-responsive"><table class="cockpit-table vc-table vc-local-table"><thead><tr>` +
+        `<th>Chỉ số</th><th class="vc-num">Có số</th><th class="vc-num">${esc(LOCAL_SCREEN_ELIGIBLE_TEXT)}</th>` +
+        `<th class="vc-num">${esc(LOCAL_RESEARCH_ONLY_TEXT)}</th><th class="vc-num">Chưa có số</th><th>Lý do chưa đủ điều kiện sàng lọc</th>` +
+      `</tr></thead><tbody>${rows}</tbody></table></div>` +
+      `<p class="vc-muted-note">"${esc(LOCAL_SCREEN_ELIGIBLE_TEXT)}": có số, nhất quán, không có cảnh báo phương pháp và không bị giữ lại để rà soát. "${esc(LOCAL_RESEARCH_ONLY_TEXT)}": có số nhưng có cảnh báo (ví dụ lợi nhuận bất thường) — đọc kèm lý do, không dùng để lọc mã.</p>` +
+    `</section>`;
+  }
+
   function renderMarketCoverageHtml(summary, buildInfoSession, options) {
     const surface = resolvePublicationSurface(options || (summary && summary.publication_surface ? summary : undefined));
     const expectedSession = normStr(buildInfoSession);
@@ -1334,13 +1671,17 @@
       const reasonText = reasons.length
         ? Array.from(new Set(reasons.map((c) => mapCodeLabel(c, "reason").label))).join("; ")
         : "Chưa có thống kê trạng thái từ nguồn phát hành.";
-      return `<div class="vc-panel" data-vc-panel="market-coverage" data-vc-status="unavailable" data-vc-surface="${esc(surface)}">` +
+      return `${renderLocalLayerHtml(surface === "LOCAL" && normStr(summary.publication_surface).toUpperCase() === "LOCAL" ? summary.local_research_layer : null, surface)}<div class="vc-panel" data-vc-panel="market-coverage" data-vc-status="unavailable" data-vc-surface="${esc(surface)}">` +
         `<p class="cockpit-note mb-2">${MISSING_VALUE_TEXT} độ phủ định giá toàn thị trường. ${esc(reasonText)}</p>` +
         `${renderProvenanceBarHtml({ session: summarySession || expectedSession, method: "Đếm trạng thái từ nguồn phát hành", usability: MISSING_VALUE_TEXT })}` +
       `</div>`;
     }
 
     const denom = summary.denominator;
+    // Both the page surface and the summary's own surface must be LOCAL before the private layer renders.
+    const localLayer = surface === "LOCAL" && normStr(summary.publication_surface).toUpperCase() === "LOCAL"
+      ? summary.local_research_layer : null;
+    const showLocalColumn = Boolean(localLayer && localLayer.status === "AVAILABLE");
     const rowsHtml = summary.metrics.map((row) => {
       const methodLabel = mapCodeLabel(row.method_id, "method").label;
       const official = isFiniteNumber(row.official) ? row.official : null;
@@ -1353,6 +1694,9 @@
       const withheldNote = withheldByDistribution !== null && withheldByDistribution > 0
         ? ` <span class="vc-muted-note" data-vc-withheld-by-distribution="${formatInt(withheldByDistribution)}">(${formatInt(withheldByDistribution)} ${esc(WITHHELD_BY_DISTRIBUTION_TEXT)})</span>`
         : "";
+      const withheldByPolicy = isFiniteNumber(row.withheld_by_policy) ? row.withheld_by_policy : null;
+      const localValues = isFiniteNumber(row.local_research_values) ? row.local_research_values : null;
+      const localEligible = isFiniteNumber(row.local_research_screen_eligible) ? row.local_research_screen_eligible : null;
       const blocked = isFiniteNumber(row.blocked) ? row.blocked : null;
       const missing = isFiniteNumber(row.missing) ? row.missing : null;
       const na = isFiniteNumber(row.not_applicable) ? row.not_applicable : null;
@@ -1382,6 +1726,10 @@
         `<td class="vc-num">${official !== null ? formatInt(official) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${researchOrProxy !== null ? formatInt(researchOrProxy) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${researchEligibleNoValue !== null ? formatInt(researchEligibleNoValue) : MISSING_VALUE_TEXT}${withheldNote}</td>` +
+        `<td class="vc-num">${withheldByPolicy !== null ? formatInt(withheldByPolicy) : "—"}</td>` +
+        (showLocalColumn
+          ? `<td class="vc-num" data-vc-local-values="${localValues !== null ? formatInt(localValues) : ""}">${localValues !== null ? `${formatInt(localValues)}${localEligible !== null ? ` <span class="vc-muted-note">(${formatInt(localEligible)} đủ đk sàng lọc)</span>` : ""}` : "—"}</td>`
+          : "") +
         `<td class="vc-num">${blocked !== null ? formatInt(blocked) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${missing !== null ? formatInt(missing) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${na !== null ? formatInt(na) : MISSING_VALUE_TEXT}</td>` +
@@ -1392,22 +1740,40 @@
     const publicBannerHtml = surface !== "LOCAL"
       ? `<div class="vc-public-banner" data-public-status-note="true">${esc(PUBLIC_STATUS_ONLY_NOTE)}.</div>`
       : "";
+    const dist = summary.distribution_status_counts && typeof summary.distribution_status_counts === "object" ? summary.distribution_status_counts : {};
+    const statusOnly = isFiniteNumber(dist.STATUS_ONLY) ? dist.STATUS_ONLY : 0;
+    const denied = isFiniteNumber(dist.DENY) ? dist.DENY : 0;
+    const layerNoteHtml = (statusOnly || denied)
+      ? `<p class="vc-muted-note" data-vc-distribution-note="true">Lớp workspace của Engine chỉ phát hành trạng thái cho ${formatInt(statusOnly)} bản ghi phương pháp${denied ? ` và giữ lại ${formatInt(denied)} bản ghi theo chính sách nguồn dữ liệu` : ""}. Vì vậy "${surface === "LOCAL" ? "Có số ở lớp workspace" : "Có giá trị"}" thấp hoặc bằng 0 <b>không</b> có nghĩa là không có số liệu định giá${showLocalColumn ? ` — số liệu nghiên cứu nằm ở chỉ số định giá LOCAL (bản nghiên cứu riêng) phía trên và ở cột "Có số (LOCAL)"` : ""}.</p>`
+      : "";
+    // With a LOCAL research layer above, the workspace-layer partition is a diagnostic: keep it one
+    // click away instead of a 26-row wall on the home page.
+    const collapseWorkspace = showLocalColumn;
+    const workspaceTitleHtml = !collapseWorkspace && surface === "LOCAL"
+      ? `<h5 class="vc-title mt-3">Trạng thái phương pháp ở lớp workspace (Engine)</h5>`
+      : "";
+    const workspaceOpen = collapseWorkspace
+      ? `<details class="vc-workspace-details" data-vc-workspace-details="true"><summary>Trạng thái phương pháp ở lớp workspace (Engine) · ${formatInt(summary.metrics.length)} phương pháp — chẩn đoán vì sao lớp này chưa phát hành số</summary>`
+      : "";
+    const workspaceClose = collapseWorkspace ? "</details>" : "";
 
-    return `<div class="vc-panel" data-vc-panel="market-coverage" data-vc-status="available" data-vc-session="${esc(summarySession)}" data-vc-surface="${esc(surface)}">` +
+    return `${renderLocalLayerHtml(localLayer, surface)}<div class="vc-panel" data-vc-panel="market-coverage" data-vc-status="available" data-vc-session="${esc(summarySession)}" data-vc-surface="${esc(surface)}">` +
       `<div class="vc-header">` +
         `<div>` +
           `<div class="vc-subtitle">Phiên <strong>${esc(summarySession || MISSING_VALUE_TEXT)}</strong> · Mẫu số do nguồn phát hành công bố: <strong>${formatInt(denom)} mã</strong>. Chỉ đếm trạng thái từ dữ liệu công bố, không tự tính định giá.</div>` +
         `</div>` +
       `</div>` +
-      `${publicBannerHtml}` +
+      `${workspaceTitleHtml}${publicBannerHtml}${workspaceOpen}${layerNoteHtml}` +
       `<div class="table-responsive">` +
         `<table class="cockpit-table vc-table">` +
           `<thead><tr>` +
             `<th>Chỉ tiêu định giá</th>` +
-            `<th class="vc-num">Có giá trị</th>` +
+            `<th class="vc-num">${surface === "LOCAL" ? "Có số ở lớp workspace" : "Có giá trị"}</th>` +
             `<th class="vc-num">Chính thức</th>` +
             `<th class="vc-num">Nghiên cứu / Proxy</th>` +
             `<th class="vc-num">${esc(RESEARCH_ELIGIBLE_NO_VALUE_TEXT)}</th>` +
+            `<th class="vc-num">${esc(WITHHELD_BY_POLICY_TEXT)}</th>` +
+            (showLocalColumn ? `<th class="vc-num">Có số (LOCAL)</th>` : "") +
             `<th class="vc-num">Bị chặn</th>` +
             `<th class="vc-num">Thiếu dữ liệu</th>` +
             `<th class="vc-num">Không áp dụng</th>` +
@@ -1415,7 +1781,7 @@
           `</tr></thead>` +
           `<tbody>${rowsHtml}</tbody>` +
         `</table>` +
-      `</div>` +
+      `</div>${workspaceClose}` +
       `${renderProvenanceBarHtml({
         session: summarySession || expectedSession,
         reportingPeriod: "Theo từng chỉ tiêu trong phiên",
@@ -1534,11 +1900,54 @@
     `</div>`;
   }
 
+  // One fetch per page; LOCAL pages only. PUBLIC never requests the private index.
+  let localIndexPromise = null;
+  let localIndexResult = null;
+  function loadLocalIndex(expectedSession, fetchJson) {
+    if (resolvePublicationSurface() !== "LOCAL") {
+      return Promise.resolve({ ok: false, reason: "PUBLIC_SURFACE" });
+    }
+    if (!localIndexPromise) {
+      const fetcher = fetchJson || ((url) => (typeof fetch === "function"
+        ? fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
+        : Promise.resolve(null)));
+      localIndexPromise = Promise.resolve()
+        .then(() => fetcher(LOCAL_INDEX_URL))
+        .catch(() => null)
+        .then((doc) => doc || (typeof window !== "undefined" ? window.LOCAL_VALUATION_INDEX || null : null));
+    }
+    return localIndexPromise.then((doc) => {
+      localIndexResult = Object.assign(validateLocalIndex(doc, expectedSession), { expectedSession: normStr(expectedSession) });
+      return localIndexResult;
+    });
+  }
+  /** Synchronous lookup once loadLocalIndex resolved for this session; undefined while unknown. */
+  function localRowFor(ticker, expectedSession) {
+    if (!localIndexResult || localIndexResult.expectedSession !== normStr(expectedSession)) return undefined;
+    return localIndexResult.ok ? (localIndexResult.rowsByTicker[normStr(ticker)] || null) : null;
+  }
+
   function renderTickerPanelInto(containerId, ticker, cardOrMethods, options) {
     if (typeof document === "undefined") return;
     const host = document.getElementById(containerId);
     if (!host) return;
-    host.innerHTML = renderTickerValuationMethodsHtml(ticker, cardOrMethods, options);
+    const opts = Object.assign({}, options || {});
+    const safeTicker = normStr(ticker);
+    host.setAttribute("data-vc-ticker", safeTicker);
+    if (resolvePublicationSurface(opts) === "LOCAL" && opts.localValuationRow === undefined) {
+      const session = normStr(opts.session || (cardOrMethods && cardOrMethods.as_of_session));
+      const row = localRowFor(safeTicker, session);
+      if (row === undefined) {
+        loadLocalIndex(session).then(() => {
+          if (host.isConnected && host.getAttribute("data-vc-ticker") === safeTicker && localRowFor(safeTicker, session) !== undefined) {
+            renderTickerPanelInto(containerId, ticker, cardOrMethods, options);
+          }
+        });
+      } else {
+        opts.localValuationRow = row;
+      }
+    }
+    host.innerHTML = renderTickerValuationMethodsHtml(ticker, cardOrMethods, opts);
   }
 
   function loadAndRenderMarketCoverage() {
@@ -1558,7 +1967,8 @@
         return res.json();
       })
       .then((summary) => {
-        const html = renderMarketCoverageHtml(summary, buildSession);
+        const info = typeof window !== "undefined" ? window.BUILD_INFO : null;
+        const html = renderMarketCoverageHtml(summary, buildSession, info && typeof info === "object" ? { buildInfo: info } : undefined);
         hosts.forEach((el) => { el.innerHTML = html; });
       })
       .catch(() => {
@@ -1606,6 +2016,16 @@
     renderMarketCoverageHtml,
     renderTurnoverProxyHtml,
     renderTickerPanelInto,
+    renderLocalLayerHtml,
+    validateLocalIndex,
+    loadLocalIndex,
+    localRowFor,
+    describeLocalMetric,
+    describeLocalRow,
+    LOCAL_INDEX_URL,
+    LOCAL_INDEX_CONTRACT,
+    LOCAL_LAYER_TITLE,
+    WITHHELD_BY_POLICY_TEXT,
     boot,
   };
 });

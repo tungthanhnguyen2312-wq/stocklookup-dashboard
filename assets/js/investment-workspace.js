@@ -1461,7 +1461,10 @@
                 const vc = getValuationCoverage();
                 const methods = vc && vc.extractValuationMethods(val);
                 if (!methods || !Object.keys(methods).length) return "";
-                return `<div class="mt-3">${vc.renderTickerValuationMethodsHtml(ticker, methods, { session: card.as_of_session, publicationSurface: surface })}</div>`;
+                // LOCAL only: attach the private valuation index row when already loaded for this session.
+                const localRow = surface === "LOCAL" && typeof vc.localRowFor === "function" ? vc.localRowFor(ticker, card.as_of_session) : undefined;
+                if (surface === "LOCAL" && localRow === undefined && typeof vc.loadLocalIndex === "function") vc.loadLocalIndex(card.as_of_session);
+                return `<div class="mt-3">${vc.renderTickerValuationMethodsHtml(ticker, methods, { session: card.as_of_session, publicationSurface: surface, localValuationRow: localRow })}</div>`;
               })()}
             </div></div>
             <div class="card"><div class="card-header"><h6>Kỹ thuật</h6></div><div class="card-body">
