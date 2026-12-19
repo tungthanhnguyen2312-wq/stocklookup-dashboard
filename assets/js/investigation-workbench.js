@@ -813,6 +813,11 @@
     });
     const rr = obj(va.research_readiness);
     const intrinsic = obj(rr.intrinsic_value);
+    const local = localValuationBlock(localCtx);
+    // A method that carries a LOCAL index value is counted once, under LOCAL; it is not counted
+    // again as withheld or unavailable (the workspace-layer status is still shown per method).
+    const localIds = new Set((local.metrics || []).map((d) => d.methodId));
+    const outsideLocal = (list) => list.filter((x) => !localIds.has(x.raw));
     return {
       relativeState: va.relative_research_state || null,
       displayState: summary.valuation_display_state ? codeLabel(summary.valuation_display_state) : null,
@@ -822,7 +827,9 @@
       shareBasis: str(va.share_basis) ? codeLabel(va.share_basis) : null,
       freshness: str(va.freshness_status) || null,
       establishes, unavailable, withheld,
-      local: localValuationBlock(localCtx),
+      withheldOutsideLocal: outsideLocal(withheld),
+      unavailableOutsideLocal: outsideLocal(unavailable),
+      local,
       intrinsic: intrinsic.readiness ? { readiness: codeLabel(intrinsic.readiness, "research_readiness"), reason: codeLabel(intrinsic.reason_code) } : null,
       targetPrice: codeLabel(rr.official_target_price_status || "NOT_EMITTED"),
       probability: codeLabel(rr.probability_status || "NOT_EMITTED"),
@@ -1232,6 +1239,7 @@
       valuation: {
         relative: v.relativeState && !/UNAVAILABLE|INSUFFICIENT/.test(String(v.relativeState)) ? codeLabel(v.relativeState, "valuation_state").label : null,
         usable, blocked: v.unavailable, withheld: v.withheld, local: v.local,
+        blockedOutsideLocal: v.unavailableOutsideLocal, withheldOutsideLocal: v.withheldOutsideLocal,
         sameMethodDifferentBasis: (() => { const seen = {}; let dup = ""; usable.slice(0, 4).forEach((e) => { const base = e.label.split(" · ")[0]; if (seen[base] && seen[base] !== (e.period || "-")) dup = base; seen[base] = e.period || "-"; }); return dup; })(),
         fairValue: intrinsicBlocked ? `Chưa đủ căn cứ để xác định giá trị hợp lý: ${v.intrinsic.reason.label.charAt(0).toLowerCase()}${v.intrinsic.reason.label.slice(1)}.` : (v.intrinsic ? `Định giá giá trị hợp lý: ${v.intrinsic.readiness.label}.` : "Chưa có đánh giá giá trị hợp lý cho mã này."),
       },
@@ -1409,6 +1417,9 @@
         ? `${briefListHtml(b.watch.map((w) => `<li data-watch-role="${h(w.role)}"><span class="wb-watch-role">${h(w.role)}</span> ${h(w.text)} ${WATCH_STATE[w.state]}</li>`), 4, "#wb-sec-conditions", "điều kiện")}${!local && hasWatchNumeric ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}<p class="wb-brief-foot">Điều kiện "chưa xảy ra" chỉ là mốc để theo dõi, không phải dự báo.</p>`
         : '<p class="wb-brief-empty">Chưa có điều kiện xác nhận hay vô hiệu nào được công bố cho mã này.</p>');
     const val = b.valuation;
+    const hasLocalFigures = local && val.local && (val.local.metrics || []).length > 0;
+    const blockedShown = hasLocalFigures ? val.blockedOutsideLocal : val.blocked;
+    const withheldShown = hasLocalFigures ? val.withheldOutsideLocal : val.withheld;
     const renderValFigure = (e) => {
       const valueMarkup = local && e.value && !e.valueRedacted
         ? `<b>${h(e.value)}</b>`
@@ -1433,8 +1444,8 @@
       ${val.usable.length ? `<ul class="wb-brief-list wb-brief-figures">${val.usable.slice(0, 4).map(renderValFigure).join("")}</ul>` : (localFigures.length ? "" : emptyValuation)}
       ${!local && val.usable.length ? `<p class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}
       ${val.sameMethodDifferentBasis ? `<p class="cockpit-note">${h(val.sameMethodDifferentBasis)} có hai giá trị vì dùng số liệu ở hai thời điểm khác nhau; không so trực tiếp hai con số này.</p>` : ""}
-      ${val.blocked.length ? `<p class="cockpit-note">Chưa tính được ${val.blocked.length} chỉ số: ${h(val.blocked.slice(0, 4).map((x) => x.label).join(", "))}${val.blocked.length > 4 ? ` và ${val.blocked.length - 4} chỉ số khác` : ""}.</p>` : ""}
-      ${local && val.withheld.length ? `<p class="cockpit-note" data-withheld-count="${val.withheld.length}">${val.withheld.length} phương pháp khác bị lớp dữ liệu chung giữ lại (chỉ phát hành trạng thái hoặc theo chính sách nguồn) — không phải thiếu dữ liệu.</p>` : ""}
+      ${blockedShown.length ? `<p class="cockpit-note">Chưa tính được ${blockedShown.length} chỉ số${hasLocalFigures ? " khác" : ""}: ${h(blockedShown.slice(0, 4).map((x) => x.label).join(", "))}${blockedShown.length > 4 ? ` và ${blockedShown.length - 4} chỉ số khác` : ""}.</p>` : ""}
+      ${local && withheldShown.length ? `<p class="cockpit-note" data-withheld-count="${withheldShown.length}">${withheldShown.length} phương pháp ${hasLocalFigures ? "khác " : ""}bị lớp dữ liệu chung giữ lại (chỉ phát hành trạng thái hoặc theo chính sách nguồn) — không phải thiếu dữ liệu.</p>` : ""}
       <p class="wb-brief-foot">Các chỉ số là số liệu tham khảo, không phải giá trị hợp lý. Trang không đưa ra giá mục tiêu.</p>`);
     const mainDetail = (g) => (g.mainDetail ? g.mainDetail.charAt(0).toLowerCase() + g.mainDetail.slice(1) : "");
     const unknownRows = b.unknowns.filter((g) => g.items.length).map((g) => `<li data-theme="${h(g.theme)}"><b>${h(g.label)}</b>: ${g.items.length} chỉ tiêu chưa dùng được — ${h(REASON_CATEGORIES[g.mainCategory].label.toLowerCase())}${mainDetail(g) ? ` (chủ yếu: ${h(mainDetail(g))})` : ""}.</li>`);
@@ -1580,8 +1591,10 @@
     const hasLocal = local && v.local.metrics.length > 0;
     if (hasLocal) parts.push(`${v.local.metrics.length} chỉ số LOCAL có số`);
     if (!hasLocal || v.establishes.length) parts.push(`${v.establishes.length} ${hasLocal ? "có số ở lớp dữ liệu chung" : "tính được"}`);
-    if (v.withheld.length) parts.push(`${v.withheld.length} bị giữ lại`);
-    parts.push(`${v.unavailable.length} chưa tính được`);
+    const withheld = hasLocal ? v.withheldOutsideLocal : v.withheld;
+    const unavailable = hasLocal ? v.unavailableOutsideLocal : v.unavailable;
+    if (withheld.length) parts.push(`${withheld.length} ${hasLocal ? "khác " : ""}bị giữ lại`);
+    parts.push(`${unavailable.length} ${hasLocal ? "khác " : ""}chưa tính được`);
     return parts.join(" · ");
   }
 

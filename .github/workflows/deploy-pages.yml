@@ -183,6 +183,23 @@ jobs:
           assert_session "${SESSION_MANIFEST} dashboard_session" \
             "$(jq -r '.dashboard_session // empty' "$SESSION_MANIFEST")"
           echo "SOURCE_SESSION_COHERENCE_PASS"
+          # The Pages artifact is the whole checkout: refuse a LOCAL build identity or any LOCAL-only
+          # private-surface artifact (the Engine writes those outside this checkout).
+          SURFACE="$(jq -r '.publication_surface // "PUBLIC"' data/build_info.json)"
+          LOCAL_ONLY="$(jq -r '.local_only // false' data/build_info.json)"
+          if [ "${SURFACE^^}" = "LOCAL" ] || [ "$LOCAL_ONLY" = "true" ]; then
+            echo "ERROR: data/build_info.json is a LOCAL build (publication_surface=${SURFACE}, local_only=${LOCAL_ONLY})"
+            exit 1
+          fi
+          LEAKED="$(find . -path ./.git -prune -o -type f \( \
+            -path './data/local_valuation_index.json' -o -path './data/local_valuation_index.js' -o \
+            -path './data/private_*' -o -path './data/vowner_*' -o -path './assets/js/private-*.js' \) -print)"
+          if [ -n "$LEAKED" ]; then
+            echo "ERROR: LOCAL-only artifacts present in the Pages checkout:"
+            echo "$LEAKED"
+            exit 1
+          fi
+          echo "PUBLIC_ONLY_PUBLICATION_PASS"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

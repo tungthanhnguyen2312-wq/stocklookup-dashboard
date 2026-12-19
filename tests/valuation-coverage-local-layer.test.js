@@ -142,3 +142,40 @@ test("dossier valuation: LOCAL figures on LOCAL, withheld methods are not gaps, 
   const pubHtml = wb.dossierHtml(model, { publicationSurface: "PUBLIC" });
   assert.doesNotMatch(stripTags(pubHtml), /9,88|2,35|25,6/);
 });
+
+test("dossier counts each method once: LOCAL-covered methods are not also counted as withheld or unavailable", () => {
+  const methods = {
+    "P/E_TTM": HPG_METHODS["P/E_TTM"],
+    "P/B": HPG_METHODS["P/B"],
+    "EV/EBITDA": { status: "RESEARCH_USABLE", value: null, distribution_status: "STATUS_ONLY" },
+    EBITDA: HPG_METHODS.EBITDA,
+  };
+  const card = { ticker: "HPG", as_of_session: SESSION, valuation: { method_diagnostics: methods } };
+  const model = wb.buildDossier(card, { ticker: "HPG", session: SESSION, localValuation: { ok: true, row: LOCAL_ROW } });
+  assert.equal(model.valuation.withheld.length, 3);
+  assert.deepEqual(model.valuation.withheldOutsideLocal.map((x) => x.raw), ["EV/EBITDA"]);
+  const text = stripTags(wb.dossierHtml(model, { publicationSurface: "LOCAL" }));
+  assert.match(text, /3 chỉ số LOCAL có số · 1 khác bị giữ lại · 1 khác chưa tính được/);
+  assert.match(text, /1 phương pháp khác bị lớp dữ liệu chung giữ lại/);
+  // PUBLIC keeps the workspace-layer partition unchanged and shows no LOCAL count.
+  const pub = stripTags(wb.dossierHtml(model, { publicationSurface: "PUBLIC" }));
+  assert.match(pub, /0 tính được · 3 bị giữ lại · 1 chưa tính được/);
+  assert.doesNotMatch(pub, /chỉ số LOCAL có số/);
+});
+
+test("missing or stale LOCAL index degrades to an explicit note, never to numbers", () => {
+  const card = { ticker: "HPG", as_of_session: SESSION, valuation: { method_diagnostics: HPG_METHODS } };
+  for (const reason of ["LOCAL_VALUATION_INDEX_NOT_AVAILABLE", "LOCAL_VALUATION_INDEX_SESSION_MISMATCH"]) {
+    const model = wb.buildDossier(card, { ticker: "HPG", session: SESSION, localValuation: { ok: false, reason } });
+    assert.equal(model.valuation.local.status, "UNAVAILABLE");
+    const html = wb.dossierHtml(model, { publicationSurface: "LOCAL" });
+    const text = stripTags(html);
+    assert.match(html, /data-local-valuation-unavailable="true"/);
+    assert.doesNotMatch(text, /9,88|2,35|25,6/);
+    assert.doesNotMatch(text, /chưa có nhãn tiếng Việt/);
+  }
+  const stale = vc.validateLocalIndex({ ...LOCAL_INDEX, session: "2026-12-17" }, SESSION);
+  assert.equal(stale.ok, false);
+  const panel = vc.renderTickerValuationMethodsHtml("HPG", HPG_METHODS, { publicationSurface: "LOCAL", session: SESSION, localValuationRow: null });
+  assert.doesNotMatch(panel, /data-vc-local-method/);
+});

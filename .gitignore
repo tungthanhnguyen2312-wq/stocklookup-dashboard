@@ -139,3 +139,12 @@ local-data/
 .ruff_cache/
 .coverage
 # --------------------------------------------------------------------------
+
+# LOCAL private surface artifacts (written by the Engine outside this checkout). They must never be
+# tracked: GitHub Pages publishes the whole checkout. Enforced again by tests/test_safe_web_artifacts.py
+# and the deploy-pages "Assert source session coherence" step.
+data/local_valuation_index.json
+data/local_valuation_index.js
+data/private_*
+data/vowner_*
+assets/js/private-*.js

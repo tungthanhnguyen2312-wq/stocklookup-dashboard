@@ -265,5 +265,53 @@ class PagesWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("screener_master_projection", required_block.split("FILES=(")[-1])
 
 
+
+# LOCAL-only artifacts the Engine writes into the private surface (outside this checkout). GitHub
+# Pages uploads the whole checkout, so a tracked copy of any of these would be public.
+LOCAL_ONLY_ARTIFACT_RE = re.compile(
+    r"^(?:data/local_valuation_index\.(?:json|js)|data/private_[^/]+|data/vowner_[^/]+|assets/js/private-[^/]+\.js)$"
+)
+
+
+class PublicOnlyPublicationBoundaryTests(unittest.TestCase):
+    """The tracked checkout is the PUBLIC site: no LOCAL artifact, no LOCAL build identity."""
+
+    def _tracked(self) -> list[str]:
+        import subprocess
+        try:
+            out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("git checkout not available")
+        return [p for p in out.decode("utf-8").split("\0") if p]
+
+    def test_local_only_artifacts_are_never_tracked(self):
+        leaked = [p for p in self._tracked() if LOCAL_ONLY_ARTIFACT_RE.match(p)]
+        self.assertEqual(leaked, [])
+
+    def test_local_only_pattern_matches_engine_private_files(self):
+        for path in ("data/local_valuation_index.json", "data/local_valuation_index.js",
+                     "data/private_owner_brief.json", "data/vowner_research_screen.js",
+                     "assets/js/private-local-valuation.js"):
+            self.assertRegex(path, LOCAL_ONLY_ARTIFACT_RE)
+        for path in ("data/valuation_coverage_summary.json", "assets/js/valuation-coverage.js", "data/workspace_index.json"):
+            self.assertNotRegex(path, LOCAL_ONLY_ARTIFACT_RE)
+
+    def test_local_only_artifacts_are_not_publishable(self):
+        for path in ("data/local_valuation_index.json", "data/private_owner_brief.json", "assets/js/private-local-valuation.js"):
+            self.assertNotIn(path, publisher.SAFE_WEB_ARTIFACTS)
+            self.assertNotIn(path, publisher.OPTIONAL_SAFE_WEB_ARTIFACTS)
+
+    def test_tracked_build_identity_is_not_local(self):
+        import json
+        for name in ("data/build_info.json",):
+            path = ROOT / name
+            if not path.is_file():
+                continue
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            self.assertNotEqual(str(doc.get("publication_surface") or "").upper(), "LOCAL")
+            self.assertIsNot(doc.get("local_only"), True)
+            self.assertNotIn("LOCAL_PRIVATE", str(doc.get("distribution_boundary") or ""))
+
+
 if __name__ == "__main__":
     unittest.main()
