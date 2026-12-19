@@ -54,6 +54,19 @@
     return normalized === "HSX" ? "HOSE" : normalized;
   }
 
+  /* Chỉ để hiển thị. Engine ghi mã này khi một mã thuộc đợt chuyển sàn HNX→HOSE đã tới
+     phiên HOSE theo lịch nhưng danh sách HOSE của chính phiên đó chưa có mã. Không dùng
+     để lọc, định tuyến nguồn, tính breadth hay đếm mã đã xác nhận. */
+  const VENUE_PENDING_CONFIRMATION = "SCHEDULED_VENUE_TRANSFER_PENDING_DESTINATION_CONFIRMATION";
+
+  function displayRowExchange(row) {
+    const shown = displayExchange(row && row.exchange);
+    if (shown === "HOSE" && row && String(row.live_universe_reason || "").trim() === VENUE_PENDING_CONFIRMATION) {
+      return "HOSE theo lịch · chưa có dữ liệu HOSE xác nhận mã";
+    }
+    return shown;
+  }
+
   /* Màu dùng trong canvas Chart.js (không đọc được CSS var() trong canvas) */
   const CHART_COLORS = {
     pos: "rgba(39, 230, 161, 0.75)",
@@ -1486,6 +1499,7 @@
     signClass,
     normalizeExchange,
     displayExchange,
+    displayRowExchange,
     CHART_COLORS,
     applyChartTheme,
     COLUMN_HINTS,
