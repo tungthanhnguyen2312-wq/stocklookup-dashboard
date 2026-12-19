@@ -998,3 +998,25 @@ test("separates research-eligible without value from numeric values on LOCAL and
   assert.match(stripTags(cccLocalHtml), /Ẩn theo quyền dữ liệu/);
   assert.match(cccLocalHtml, /data-vc-usable="false"/);
 });
+
+test("Producer STATUS_ONLY/DENY projections never count as value-available and render the distribution split", () => {
+  const withheld = { status: "RESEARCH_USABLE", value: null, distribution_status: "STATUS_ONLY", value_redacted_for_public: true };
+  const cls = vc.classifyMethodRecord("P/B_CURRENT_RESEARCH", withheld);
+  assert.equal(cls.hasUsableValue, false);
+  assert.equal(cls.coverageBucket, "research_eligible_no_value");
+  const denied = vc.classifyMethodRecord("P/B_CURRENT_RESEARCH", { availability: "UNAVAILABLE", value: null, distribution_status: "DENY", value_available: true });
+  assert.equal(denied.hasUsableValue, false);
+
+  const summary = {
+    status: "AVAILABLE", as_of_session: "2026-12-17", denominator: 2, publication_surface: "LOCAL",
+    metrics: [{ method_id: "P/B_CURRENT_RESEARCH", usable: 0, official: 0, research: 0, proxy: 0,
+      research_eligible_no_value: 2, research_eligible_withheld_by_distribution: 2, blocked: 0, missing: 0, not_applicable: 0, top_blockers: [] }],
+  };
+  const html = vc.renderMarketCoverageHtml(summary, "2026-12-17", { publicationSurface: "LOCAL" });
+  assert.match(html, /data-vc-withheld-by-distribution="2"/);
+  assert.match(html.replace(/<[^>]+>/g, ""), /2 giữ lại theo quyền phân phối/);
+
+  // Older summaries without the split render unchanged.
+  delete summary.metrics[0].research_eligible_withheld_by_distribution;
+  assert.doesNotMatch(vc.renderMarketCoverageHtml(summary, "2026-12-17", { publicationSurface: "LOCAL" }), /data-vc-withheld-by-distribution/);
+});

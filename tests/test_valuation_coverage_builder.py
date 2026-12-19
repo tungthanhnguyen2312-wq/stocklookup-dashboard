@@ -868,5 +868,131 @@ class WorkspaceDetailProducerContractTests(unittest.TestCase):
         )
 
 
+class MergeBlockerRegressionTests(WorkspaceDetailProducerContractTests):
+    """PR #46 merge blockers: method field types, silent drops, PUBLIC numeric strings, distribution."""
+
+    def _single(self, record: dict) -> dict:
+        return {"H": {"HPG": {"ticker": "HPG", "valuation": {"method_diagnostics": {"P/B": record}}}}}
+
+    def test_invalid_method_field_types_fail_visibly(self) -> None:
+        base = {"status": "RESEARCH_USABLE", "value": 1.2}
+        cases = {
+            "value_numeric_string": ({**base, "value": "1.2"}, "WORKSPACE_DETAIL_METHOD_VALUE_TYPE:H.json:HPG:P/B"),
+            "value_bool": ({**base, "value": True}, "WORKSPACE_DETAIL_METHOD_VALUE_TYPE:H.json:HPG:P/B"),
+            "value_nested": ({**base, "value": {"x": 1}}, "WORKSPACE_DETAIL_METHOD_VALUE_TYPE:H.json:HPG:P/B"),
+            "status_int": ({**base, "status": 5}, "WORKSPACE_DETAIL_METHOD_FIELD_TYPE:H.json:HPG:P/B:status"),
+            "distribution_list": ({**base, "distribution_status": ["DENY"]},
+                                  "WORKSPACE_DETAIL_METHOD_FIELD_TYPE:H.json:HPG:P/B:distribution_status"),
+            "reason_codes_str": ({**base, "reason_codes": "X"}, "WORKSPACE_DETAIL_METHOD_FIELD_TYPE:H.json:HPG:P/B:reason_codes"),
+            "limitations_numbers": ({**base, "limitations": [1]}, "WORKSPACE_DETAIL_METHOD_FIELD_TYPE:H.json:HPG:P/B:limitations"),
+            "flag_string": ({**base, "value_redacted_for_public": "yes"},
+                            "WORKSPACE_DETAIL_METHOD_FIELD_TYPE:H.json:HPG:P/B:value_redacted_for_public"),
+        }
+        for name, (record, prefix) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+                ws_dir = Path(tmp) / "data"
+                self._write(ws_dir, self._single(record))
+                self._assert_incompatible(ws_dir, prefix)
+
+    def test_legitimate_unavailable_and_withheld_records_stay_valid(self) -> None:
+        records = [
+            {"status": "RESEARCH_USABLE", "value": None, "distribution_status": "STATUS_ONLY",
+             "distribution_reason": "PROVIDER_RIGHTS", "value_redacted_for_public": True},
+            {"availability": "UNAVAILABLE", "value": None, "distribution_status": "DENY", "reason_codes": ["NO_RIGHTS"]},
+            {"status": "BLOCKED", "value": None, "blocker_reason_codes": ["MISSING_EQUITY"]},
+        ]
+        for record in records:
+            with self.subTest(record=record), tempfile.TemporaryDirectory() as tmp:
+                ws_dir = Path(tmp) / "data"
+                self._write(ws_dir, self._single(record))
+                rc, summary, _ = self._run(ws_dir)
+                self.assertEqual(rc, 0)
+                self.assertEqual(summary["status"], "AVAILABLE")
+
+    def test_declared_silent_ticker_drops_fail_visibly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "data"
+            layout = {"H": {"HPG": self._card("HPG")}}
+            self._write(ws_dir, layout)
+            index = json.loads((ws_dir / "workspace_index.json").read_text(encoding="utf-8"))
+            index["coverage"]["zero_silent_ticker_drops"] = False
+            (ws_dir / "workspace_index.json").write_text(json.dumps(index), encoding="utf-8")
+            self._assert_incompatible(ws_dir, "WORKSPACE_INDEX_SILENT_TICKER_DROPS_DECLARED")
+
+    def test_research_eligibility_is_not_value_availability(self) -> None:
+        withheld = {"status": "RESEARCH_USABLE", "value": None, "distribution_status": "STATUS_ONLY",
+                    "value_redacted_for_public": True}
+        denied = {"availability": "UNAVAILABLE", "value": None, "distribution_status": "DENY"}
+        layout = {
+            "A": {"AAA": {"ticker": "AAA", "valuation": {"method_diagnostics": {"P/B_CURRENT_RESEARCH": withheld}}}},
+            "B": {"BBB": {"ticker": "BBB", "valuation": {"method_diagnostics": {"P/B_CURRENT_RESEARCH": denied}}}},
+        }
+        for surface in ("PUBLIC", "LOCAL"):
+            with self.subTest(surface=surface), tempfile.TemporaryDirectory() as tmp:
+                ws_dir = Path(tmp) / "data"
+                self._write(ws_dir, layout)
+                rc, summary, _ = self._run(ws_dir, "--surface", surface)
+                self.assertEqual(rc, 0)
+                metric = next(m for m in summary["metrics"] if m["method_id"] == "P/B_CURRENT_RESEARCH")
+                self.assertEqual(metric["usable"], 0)
+                self.assertEqual(metric["research_eligible_no_value"], 1)
+                self.assertEqual(metric["research_eligible_withheld_by_distribution"], 1)
+                self.assertEqual(summary["distribution_status_counts"], {"DENY": 1, "STATUS_ONLY": 1})
+                bvc.assert_public_safe(summary)
+
+
+class PublicNumericStringProtectionTests(unittest.TestCase):
+    """PUBLIC field-level distribution rights hold for numbers and numeric strings at any depth."""
+
+    def _project(self, methods: dict, surface: str) -> dict:
+        return bvc.build_ticker_projection_payload(
+            {"HPG": {"valuation_methods": methods}}, session="2026-12-17", source_artifact_identity="unit",
+            source_artifact_path_hint="unit", publication_surface=surface)["tickers"]["HPG"]
+
+    def test_projection_drops_numeric_strings_outside_value(self) -> None:
+        methods = {"P/B": {"status": "RESEARCH_USABLE", "value": 1.2, "source": "12.5", "tier": "1,202",
+                           "limitations": ["CURRENT_RESEARCH_ONLY", "1.5", 3], "reporting_period": "2026-Q3",
+                           "period_basis": "2024", "as_of_session": "2026-12-17"}}
+        original = json.loads(json.dumps(methods))
+        rec = self._project(methods, "PUBLIC")["P/B"]
+        self.assertIsNone(rec["value"])
+        self.assertTrue(rec["value_redacted_for_public"])
+        self.assertNotIn("source", rec)
+        self.assertNotIn("tier", rec)
+        self.assertEqual(rec["limitations"], ["CURRENT_RESEARCH_ONLY"])
+        self.assertEqual(rec["status"], "RESEARCH_USABLE")
+        self.assertEqual(rec["reporting_period"], "2026-Q3")
+        self.assertEqual(rec["period_basis"], "2024")
+        self.assertEqual(methods, original)  # input not mutated
+        local = self._project(methods, "LOCAL")["P/B"]
+        self.assertEqual(local["value"], 1.2)  # LOCAL unchanged by PUBLIC rules
+
+    def test_sanitize_public_payload_redacts_numeric_strings_at_any_depth(self) -> None:
+        payload = {"tickers": {"HPG": {
+            "price": "27,500",
+            "valuation": {"method_diagnostics": {
+                "P/B": {"status": "RESEARCH_USABLE", "value": "1.2019", "reporting_period": "2026-Q3",
+                        "peer_count": 5, "operands": {"equity": "1.5e12", "shares": 6.4e9}},
+                "P/E": "12.4",
+            }},
+        }}}
+        original = json.loads(json.dumps(payload))
+        out = publish_dashboard.sanitize_public_data_payload(payload, publication_surface="PUBLIC")
+        hpg = out["tickers"]["HPG"]
+        diag = hpg["valuation"]["method_diagnostics"]
+        self.assertIsNone(hpg["price"])
+        self.assertIsNone(diag["P/B"]["value"])
+        self.assertIsNone(diag["P/B"]["operands"]["equity"])
+        self.assertIsNone(diag["P/B"]["operands"]["shares"])
+        self.assertIsNone(diag["P/E"])
+        self.assertTrue(diag["P/B"]["value_redacted_for_public"])
+        self.assertEqual(diag["P/B"]["status"], "RESEARCH_USABLE")
+        self.assertEqual(diag["P/B"]["reporting_period"], "2026-Q3")
+        self.assertEqual(diag["P/B"]["peer_count"], 5)
+        self.assertEqual(payload, original)
+        local = publish_dashboard.sanitize_public_data_payload(payload, publication_surface="LOCAL")
+        self.assertEqual(local["tickers"]["HPG"]["valuation"]["method_diagnostics"]["P/B"]["value"], "1.2019")
+
+
 if __name__ == "__main__":
     unittest.main()

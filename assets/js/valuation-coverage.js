@@ -43,6 +43,7 @@
   const MISSING_VALUE_TEXT = "Chưa có dữ liệu";
   const NA_VALUE_TEXT = "Không áp dụng";
   const RESEARCH_ELIGIBLE_NO_VALUE_TEXT = "Đủ điều kiện nghiên cứu (chưa có số)";
+  const WITHHELD_BY_DISTRIBUTION_TEXT = "giữ lại theo quyền phân phối";
   const DATA_RIGHTS_HIDDEN_TEXT = "Ẩn theo quyền dữ liệu";
   const PUBLIC_STATUS_ONLY_NOTE =
     (sessionCoherenceApi && sessionCoherenceApi.PUBLIC_STATUS_ONLY_NOTE) ||
@@ -699,9 +700,12 @@
     const sourceStatusUpper = normStr(record.source_status).toUpperCase();
     const p3fUpper = normStr(record.p3f_method_status).toUpperCase();
     const hasNumericValue = isFiniteNumber(record.value);
-    const isRedactedPublicValue =
+    // Producer STATUS_ONLY/DENY projections release no value; a redaction flag cannot override that.
+    const withheldByDistribution = !hasNumericValue &&
+      ["STATUS_ONLY", "DENY"].includes(normStr(record.distribution_status).toUpperCase());
+    const isRedactedPublicValue = !withheldByDistribution && (
       record.value_available === true ||
-      (record.value_redacted_for_public === true && record.value_available !== false);
+      (record.value_redacted_for_public === true && record.value_available !== false));
     const hasUsableValue = hasNumericValue || isRedactedPublicValue;
     const reasonCodes = collectReasonCodes(record);
     const limitationCodes = collectLimitationCodes(record);
@@ -1344,6 +1348,11 @@
       const proxy = isFiniteNumber(row.proxy) ? row.proxy : null;
       const usable = isFiniteNumber(row.usable) ? row.usable : null;
       const researchEligibleNoValue = isFiniteNumber(row.research_eligible_no_value) ? row.research_eligible_no_value : null;
+      const withheldByDistribution = isFiniteNumber(row.research_eligible_withheld_by_distribution)
+        ? row.research_eligible_withheld_by_distribution : null;
+      const withheldNote = withheldByDistribution !== null && withheldByDistribution > 0
+        ? ` <span class="vc-muted-note" data-vc-withheld-by-distribution="${formatInt(withheldByDistribution)}">(${formatInt(withheldByDistribution)} ${esc(WITHHELD_BY_DISTRIBUTION_TEXT)})</span>`
+        : "";
       const blocked = isFiniteNumber(row.blocked) ? row.blocked : null;
       const missing = isFiniteNumber(row.missing) ? row.missing : null;
       const na = isFiniteNumber(row.not_applicable) ? row.not_applicable : null;
@@ -1372,7 +1381,7 @@
         `<td class="vc-num">${usable !== null ? `${formatInt(usable)}/${formatInt(denom)} <span class="vc-muted-note">(${esc(usablePct)})</span>` : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${official !== null ? formatInt(official) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${researchOrProxy !== null ? formatInt(researchOrProxy) : MISSING_VALUE_TEXT}</td>` +
-        `<td class="vc-num">${researchEligibleNoValue !== null ? formatInt(researchEligibleNoValue) : MISSING_VALUE_TEXT}</td>` +
+        `<td class="vc-num">${researchEligibleNoValue !== null ? formatInt(researchEligibleNoValue) : MISSING_VALUE_TEXT}${withheldNote}</td>` +
         `<td class="vc-num">${blocked !== null ? formatInt(blocked) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${missing !== null ? formatInt(missing) : MISSING_VALUE_TEXT}</td>` +
         `<td class="vc-num">${na !== null ? formatInt(na) : MISSING_VALUE_TEXT}</td>` +

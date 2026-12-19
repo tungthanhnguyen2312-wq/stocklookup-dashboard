@@ -292,8 +292,76 @@ def _is_finite_number(value: object) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
 
 
-def _strip_provider_numbers_recursive(node: object) -> object:
+#: Containers whose children are per-method valuation records. On PUBLIC every method record is
+#: status-only: metadata survives, numeric observations do not, whatever their representation.
+VALUATION_METHOD_CONTAINERS = frozenset({
+    "method_diagnostics",
+    "valuation_methods",
+    "research_metrics",
+})
+
+#: Method-record metadata keys whose string values may legitimately contain digits
+#: (periods, sessions, dates, identities, reason codes).
+METHOD_METADATA_KEYS = frozenset({
+    "method_id", "method", "status", "applicability", "availability_state", "source_status",
+    "p3f_method_status", "tier", "authority_tier", "authority", "source_tier", "evidence_tier",
+    "research_tier", "usability", "source", "provider", "attribution", "labels", "limitations",
+    "blocker_reason_codes", "reason_codes", "missing_reason_codes", "rights_verification",
+    "distribution_surface", "distribution_status", "distribution_reason", "freshness",
+    "freshness_status", "as_of_session", "session", "source_session", "price_date", "as_of_date",
+    "reporting_period", "period_basis", "period_end", "period_start", "period_semantics",
+    "denominator_metric", "denominator_period_semantics", "denominator_authority",
+    "statement_scope", "share_basis", "share_basis_label", "earnings_definition",
+    "equity_definition", "transcription_basis", "review_status", "knowledge_cutoff",
+    "display_label", "formula", "calculation_basis", "entity_class", "earnings_state",
+    "relative_research_state", "raw_upstream_relative_research_state", "check_status",
+    "display_state", "peer_relative_state", "peer_valuation_status",
+})
+_METHOD_METADATA_SUFFIXES = ("_state", "_status", "_period", "_date", "_session", "_identity", "_codes")
+_NUMERIC_TEXT_RE = re.compile(r"[+-]?(?:\d+(?:[.,\s]\d+)*|[.,]\d+)(?:[eE][+-]?\d+)?")
+
+
+def _is_numeric_text(value: object) -> bool:
+    """True for a string encoding a number: ``"1.2"``, ``"1,202"``, ``"12.4 %"``, ``"1.2x"``, ``"NaN"``."""
+    if not isinstance(value, str):
+        return False
+    text = value.strip().rstrip("%xX\u00d7").strip()
+    if text.lower() in {"nan", "inf", "+inf", "-inf", "infinity", "-infinity"}:
+        return True
+    return bool(_NUMERIC_TEXT_RE.fullmatch(text))
+
+
+def _is_numeric_observation(value: object) -> bool:
+    """A number in any JSON representation; bool and null are never numbers."""
+    if value is None or isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    return _is_numeric_text(value)
+
+
+def _is_method_metadata_key(key: str) -> bool:
+    return key in METHOD_METADATA_KEYS or key.endswith(_METHOD_METADATA_SUFFIXES)
+
+
+def _strip_method_list(items: list) -> tuple[list, bool]:
+    out: list = []
+    redacted = False
+    for item in items:
+        if isinstance(item, (dict, list)):
+            out.append(_strip_provider_numbers_recursive(item, in_method=True))
+        elif _is_numeric_observation(item):
+            out.append(None)
+            redacted = True
+        else:
+            out.append(item)
+    return out, redacted
+
+
+def _strip_provider_numbers_recursive(node: object, *, in_method: bool = False) -> object:
     if isinstance(node, list):
+        if in_method:
+            return _strip_method_list(node)[0]
         return [_strip_provider_numbers_recursive(item) for item in node]
     if not isinstance(node, dict):
         return node
@@ -302,11 +370,43 @@ def _strip_provider_numbers_recursive(node: object) -> object:
     for key, val in node.items():
         if key in OFFICIAL_FILING_PRESERVED_CONTAINERS:
             out[key] = copy.deepcopy(val)
-        elif key in PROVIDER_NUMERIC_KEYS and _is_finite_number(val):
-            out[key] = None
-            redacted_any = True
+        elif in_method and _is_method_metadata_key(key) and key not in PROVIDER_NUMERIC_KEYS:
+            # Status metadata survives; a raw number never does (only *_count integers).
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and not key.endswith("_count"):
+                out[key] = None
+                redacted_any = True
+            elif isinstance(val, (dict, list)):
+                out[key] = _strip_provider_numbers_recursive(val, in_method=True)
+            else:
+                out[key] = val
+        elif (in_method and key.endswith("_count") and isinstance(val, int)
+              and not isinstance(val, bool) and key not in PROVIDER_NUMERIC_KEYS):
+            out[key] = val
+        elif key in PROVIDER_NUMERIC_KEYS or in_method:
+            if _is_numeric_observation(val):
+                out[key] = None
+                redacted_any = True
+            elif isinstance(val, dict):
+                out[key] = _strip_provider_numbers_recursive(val, in_method=True)
+                redacted_any = redacted_any or out[key].get("value_redacted_for_public") is True
+            elif isinstance(val, list):
+                out[key], list_redacted = _strip_method_list(val)
+                redacted_any = redacted_any or list_redacted
+            else:
+                out[key] = val
+        elif key in VALUATION_METHOD_CONTAINERS and isinstance(val, dict):
+            out[key] = {}
+            for method_id, record in val.items():
+                if isinstance(record, (dict, list)):
+                    out[key][method_id] = _strip_provider_numbers_recursive(record, in_method=True)
+                elif _is_numeric_observation(record):
+                    # A malformed bare scalar in place of a method record.
+                    out[key][method_id] = None
+                    redacted_any = True
+                else:
+                    out[key][method_id] = record
         elif isinstance(val, (dict, list)):
-            out[key] = _strip_provider_numbers_recursive(val)
+            out[key] = _strip_provider_numbers_recursive(val, in_method=in_method)
         else:
             out[key] = val
     if redacted_any:

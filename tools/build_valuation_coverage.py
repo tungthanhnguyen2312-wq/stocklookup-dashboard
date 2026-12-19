@@ -222,6 +222,25 @@ def _is_finite_number(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
 
 
+#: Projection fields whose string values are period/date/session metadata (digits are legitimate).
+PERIOD_METADATA_FIELDS = frozenset({
+    "as_of_session", "session", "price_date", "as_of_date", "reporting_period", "period_basis",
+})
+#: Producer field-level distribution projections that withhold a value on the surface.
+WITHHELD_DISTRIBUTION_STATUSES = frozenset({"STATUS_ONLY", "DENY"})
+_NUMERIC_TEXT_RE = re.compile(r"[+-]?(?:\d+(?:[.,\s]\d+)*|[.,]\d+)(?:[eE][+-]?\d+)?")
+
+
+def _is_numeric_text(value: Any) -> bool:
+    """True for a string that encodes a number (``"1.2"``, ``"1,202"``, ``" 12.4 % "``, ``"1.2x"``)."""
+    if not isinstance(value, str):
+        return False
+    text = value.strip().rstrip("%xX\u00d7").strip()
+    if text.lower() in {"nan", "inf", "+inf", "-inf", "infinity", "-infinity"}:
+        return True
+    return bool(_NUMERIC_TEXT_RE.fullmatch(text))
+
+
 def _collect_reason_codes(record: Mapping[str, Any]) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
@@ -299,7 +318,12 @@ def classify_method_record(method_id: str, record: Mapping[str, Any] | None) -> 
     source_status_upper = _norm_str(record.get("source_status")).upper()
     p3f_upper = _norm_str(record.get("p3f_method_status")).upper()
     has_numeric = _is_finite_number(record.get("value"))
-    is_redacted_public = (
+    # A Producer STATUS_ONLY/DENY distribution projection means no value was released to this
+    # surface: a redaction flag cannot turn it into an available value.
+    withheld_by_distribution = (
+        _norm_str(record.get("distribution_status")).upper() in WITHHELD_DISTRIBUTION_STATUSES and not has_numeric
+    )
+    is_redacted_public = not withheld_by_distribution and (
         record.get("value_available") is True
         or (record.get("value_redacted_for_public") is True and record.get("value_available") is not False)
     )
@@ -497,6 +521,7 @@ def project_valuation_methods(
         if "value" not in slim:
             slim["value"] = None
         if is_public:
+            _strip_public_numeric_metadata(slim)
             raw_value = slim.get("value")
             if raw_value is not None or rec.get("value_redacted_for_public") is True:
                 slim["value"] = None
@@ -511,6 +536,26 @@ def project_valuation_methods(
                     slim["value_available"] = False
         projected[str(method_id)] = slim
     return projected
+
+
+def _strip_public_numeric_metadata(slim: dict[str, Any]) -> None:
+    """PUBLIC: no projected field other than the (separately redacted) value may carry a number.
+
+    Numbers and numeric strings are dropped (period/session metadata excepted); lists keep only
+    non-numeric strings; nested containers are dropped. Booleans and status text survive.
+    """
+    for field in list(slim):
+        if field in {"value", "value_redacted_for_public", "value_available"}:
+            continue
+        val = slim[field]
+        if isinstance(val, bool):
+            continue
+        if isinstance(val, (int, float)) or (_is_numeric_text(val) and field not in PERIOD_METADATA_FIELDS):
+            del slim[field]
+        elif isinstance(val, list):
+            slim[field] = [item for item in val if isinstance(item, str) and not _is_numeric_text(item)]
+        elif isinstance(val, (Mapping, set, tuple)):
+            del slim[field]
 
 
 def _ordered_method_ids(method_ids: set[str]) -> list[str]:
@@ -619,6 +664,7 @@ def compute_valuation_coverage(
         research = 0
         proxy = 0
         research_eligible_no_value = 0
+        research_eligible_withheld_by_distribution = 0
         blocked = 0
         missing = 0
         not_applicable = 0
@@ -636,6 +682,8 @@ def compute_valuation_coverage(
                 proxy += 1
             elif bucket == "research_eligible_no_value":
                 research_eligible_no_value += 1
+                if _norm_str((rec or {}).get("distribution_status")).upper() in WITHHELD_DISTRIBUTION_STATUSES:
+                    research_eligible_withheld_by_distribution += 1
             elif bucket == "not_applicable":
                 not_applicable += 1
             elif bucket == "blocked":
@@ -662,6 +710,9 @@ def compute_valuation_coverage(
             "proxy": proxy,
             "usable": usable,
             "research_eligible_no_value": research_eligible_no_value,
+            # Subset of research_eligible_no_value whose value the Producer withheld by a
+            # STATUS_ONLY/DENY distribution projection (rights), not by a missing calculation.
+            "research_eligible_withheld_by_distribution": research_eligible_withheld_by_distribution,
             "blocked": blocked,
             "missing": missing,
             "not_applicable": not_applicable,
@@ -681,12 +732,24 @@ def compute_valuation_coverage(
         "source_artifact_identity": _norm_str(source_artifact_identity) or None,
         "source_artifact_path_hint": _norm_str(source_artifact_path_hint) or None,
         "metrics": metrics,
+        "distribution_status_counts": _distribution_status_counts(entries),
         "market_close_turnover_proxy": turnover_proxy,
         "reason_codes": [],
     }
     if surface == PUBLICATION_SURFACE_PUBLIC:
         out["data_rights_note"] = PUBLIC_STATUS_ONLY_NOTE
     return out
+
+
+def _distribution_status_counts(entries: list[tuple[str, Mapping[str, Any]]]) -> dict[str, int]:
+    """Method records by Producer distribution_status (NONE = no distribution projection)."""
+    counts: dict[str, int] = {}
+    for _, methods in entries:
+        for rec in methods.values():
+            if isinstance(rec, Mapping):
+                key = _norm_str(rec.get("distribution_status")).upper() or "NONE"
+                counts[key] = counts.get(key, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def assert_public_safe(obj: Any, path: str = "$") -> None:
@@ -794,7 +857,29 @@ def _load_shard_tickers(
             for method_id, record in diagnostics.items():
                 if not isinstance(record, Mapping):
                     raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_NOT_OBJECT:{name}:{ticker}:{method_id}")
+                _validate_method_record_types(record, f"{name}:{ticker}:{method_id}")
     return tickers
+
+
+def _validate_method_record_types(record: Mapping[str, Any], tag: str) -> None:
+    """Producer method records carry JSON-typed fields; anything else is a contract violation.
+
+    A value is null or a finite JSON number -- a numeric string or bool is never a Producer
+    value and must not be counted (or projected) as one.
+    """
+    value = record.get("value")
+    if value is not None and not _is_finite_number(value):
+        raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_VALUE_TYPE:{tag}")
+    for key in ("status", "source_status", "p3f_method_status", "applicability", "distribution_status", "tier"):
+        if record.get(key) is not None and not isinstance(record.get(key), str):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_FIELD_TYPE:{tag}:{key}")
+    for key in ("blocker_reason_codes", "reason_codes", "limitations"):
+        codes = record.get(key)
+        if codes is not None and not (isinstance(codes, list) and all(isinstance(c, str) for c in codes)):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_FIELD_TYPE:{tag}:{key}")
+    for key in ("value_redacted_for_public", "value_available"):
+        if record.get(key) is not None and not isinstance(record.get(key), bool):
+            raise WorkspaceSchemaError(f"WORKSPACE_DETAIL_METHOD_FIELD_TYPE:{tag}:{key}")
 
 
 def load_from_workspace_dir(workspace_dir: Path) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -818,6 +903,8 @@ def load_from_workspace_dir(workspace_dir: Path) -> tuple[dict[str, Any], dict[s
     if index_cards and not session:
         raise WorkspaceSchemaError("WORKSPACE_INDEX_SESSION_MISSING")
     coverage = index_doc.get("coverage") if isinstance(index_doc.get("coverage"), Mapping) else {}
+    if coverage.get("zero_silent_ticker_drops") is False:
+        raise WorkspaceSchemaError("WORKSPACE_INDEX_SILENT_TICKER_DROPS_DECLARED")
     denom = coverage.get("ticker_denominator")
     if not (isinstance(denom, int) and not isinstance(denom, bool) and denom > 0):
         denom = len(index_cards) if index_cards else None
