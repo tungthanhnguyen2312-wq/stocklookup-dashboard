@@ -3,18 +3,18 @@
     "lineage": {
       "current_decision_cockpit": {
         "operation_identity": "daily_research_session_operation:d7c04343394cf8ba728cadf66556d120e7f40bdd42f517a8de4130f0353ba417",
-        "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\daily-producer-runs-v1\\2026-11-27\\6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b\\dashboard\\current_decision_cockpit_projection.json",
+        "path": "retained-evidence/operations-review/daily-producer-runs-v1/2026-11-27/6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b/dashboard/current_decision_cockpit_projection.json",
         "producer_run_identity": "daily_producer_run:6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b",
         "projection_identity": "dashboard_decision_cockpit_projection:fa86f86b299ba9e1b0e4d03970ab3e7ec53edba786cd548921fc0ead77ef2ab5",
         "session": "2026-11-27",
         "sha256": "47dac6c56d931b8406f58e90cf669ea8d8a0f642c8f4b112c700fba59d1f5b1a"
       },
       "daily_producer_bundle": {
-        "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\daily-producer-runs-v1\\2026-11-27\\6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b\\ai_research_session_bundle.json",
+        "path": "retained-evidence/operations-review/daily-producer-runs-v1/2026-11-27/6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b/ai_research_session_bundle.json",
         "sha256": "06c7cb5b6fa7d124545bdd02db416b23ba54280b31e77050a685570a1c0be9f2"
       },
       "daily_producer_run": {
-        "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\daily-producer-runs-v1\\2026-11-27\\6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b\\run_manifest.json",
+        "path": "retained-evidence/operations-review/daily-producer-runs-v1/2026-11-27/6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b/run_manifest.json",
         "run_identity": "daily_producer_run:6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b",
         "sha256": "644308dd70c903375a3a77cdb5846c6cd6c9dddcb428a9cf03f63030e4dca0a9"
       },
@@ -24,7 +24,7 @@
         "denominator": 1683,
         "operation_identity": "daily_research_session_operation:d7c04343394cf8ba728cadf66556d120e7f40bdd42f517a8de4130f0353ba417",
         "operation_manifest_sha256": "3cedca05afa631900f812763d8cfb96a87cd07953af18e47092eda84b47b49c1",
-        "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\daily-research-session-operations-v1\\2026-11-27\\d7c04343394cf8ba728cadf66556d120e7f40bdd42f517a8de4130f0353ba417\\dashboard_home_summary.json",
+        "path": "retained-evidence/operations-review/daily-research-session-operations-v1/2026-11-27/d7c04343394cf8ba728cadf66556d120e7f40bdd42f517a8de4130f0353ba417/dashboard_home_summary.json",
         "producer_run_identity": "daily_producer_run:6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b",
         "session": "2026-11-27",
         "sha256": "422f97ac1ea70548de1eae7aebf740a54f5c10616fb9ca2d9c01c89143d4d6af",
@@ -32,7 +32,7 @@
       },
       "descriptive": {
         "artifact_identity": "market_wide_current_descriptive_research:f3c4ad2b96c93cc877cc84b37f135406e22fc752b7d9749b104fe9fb10eee7f7",
-        "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\market-wide-current-descriptive-research-v1-20261127\\market_wide_current_descriptive_research_artifact.json",
+        "path": "retained-evidence/operations-review/market-wide-current-descriptive-research-v1-20261127/market_wide_current_descriptive_research_artifact.json",
         "sha256": "e5bff110a92ee33df26d90dbe8a2b4118c7e5e4db709adf93a40a33cd7acc452"
       },
       "investment_decision_workspace": {
@@ -40,7 +40,7 @@
         "artifact_sha256": "1b0c1ae16403ef48df9aa79cad43636ab05ec73c4471c68706148a5f434b0781",
         "operation_identity": "daily_research_session_operation:d7c04343394cf8ba728cadf66556d120e7f40bdd42f517a8de4130f0353ba417",
         "operation_manifest_sha256": "3cedca05afa631900f812763d8cfb96a87cd07953af18e47092eda84b47b49c1",
-        "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\daily-research-session-operations-v1\\2026-11-27\\d7c04343394cf8ba728cadf66556d120e7f40bdd42f517a8de4130f0353ba417\\investment_decision_workspace_projection.json",
+        "path": "retained-evidence/operations-review/daily-research-session-operations-v1/2026-11-27/d7c04343394cf8ba728cadf66556d120e7f40bdd42f517a8de4130f0353ba417/investment_decision_workspace_projection.json",
         "producer_run_identity": "daily_producer_run:6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b",
         "session": "2026-11-27",
         "sha256": "1674a53e5865384aaaae498fa0754db13910659f4e2870f75fe341d8944e4936",
@@ -57,7 +57,7 @@
         "artifact_sha256": "e9dfd50873c304f8e6f36872f8731f99aecc75d0aac380bf1409a673adc9f5c7",
         "operation_identity": "daily_research_session_operation:d7c04343394cf8ba728cadf66556d120e7f40bdd42f517a8de4130f0353ba417",
         "operation_manifest_sha256": "3cedca05afa631900f812763d8cfb96a87cd07953af18e47092eda84b47b49c1",
-        "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\daily-research-session-operations-v1\\2026-11-27\\d7c04343394cf8ba728cadf66556d120e7f40bdd42f517a8de4130f0353ba417\\screener_master_projection.json",
+        "path": "retained-evidence/operations-review/daily-research-session-operations-v1/2026-11-27/d7c04343394cf8ba728cadf66556d120e7f40bdd42f517a8de4130f0353ba417/screener_master_projection.json",
         "producer_run_identity": "daily_producer_run:6d3a32b947e08aef4b87082e3c11d34b932bda99e154eb965a250dd8c6cf7a1b",
         "session": "2026-11-27",
         "sha256": "e2d6a957cb6bf3b3e089f150d3069aae09c606163f3ae8adfff3b38f38c87dc6",
@@ -66,17 +66,17 @@
       },
       "screening": {
         "artifact_identity": "current_market_screening_opportunity_comparison_foundation:a05dd571e9f846a427b77b93a7e0aa27858d33645a5f2bc4aaebd772d16f63ef",
-        "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\current-market-screening-opportunity-comparison-foundation-v1-20261127\\current_market_screening_opportunity_comparison_foundation_artifact.json",
+        "path": "retained-evidence/operations-review/current-market-screening-opportunity-comparison-foundation-v1-20261127/current_market_screening_opportunity_comparison_foundation_artifact.json",
         "sha256": "78585701b74f72193b2c68c74b6967e41b21e9fe4d93fb3322720cfed9487b04"
       },
       "tactical": {
         "artifact_identity": "watchlist_tactical_entry_classifier:7b775babce576e7af0c3d999314c9a62f3d495f04d300b92a9eda67e5643a678",
-        "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\watchlist-tactical-entry-decision-v1-20261127\\watchlist_tactical_entry_classifier_artifact.json",
+        "path": "retained-evidence/operations-review/watchlist-tactical-entry-decision-v1-20261127/watchlist_tactical_entry_classifier_artifact.json",
         "sha256": "52db2975173e6011b3813d73325b41beb43a3fc8e05294273aa4eb3da77bc135"
       },
       "triage": {
         "artifact_identity": "full_universe_entry_candidate_triage:a58d1c70a45eaa0bda78cfe38f1a461a4e4345ca123fcea2535a764de5978001",
-        "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\full-universe-entry-candidate-triage-v1-20261127\\full_universe_entry_candidate_triage_20261127.json",
+        "path": "retained-evidence/operations-review/full-universe-entry-candidate-triage-v1-20261127/full_universe_entry_candidate_triage_20261127.json",
         "sha256": "43fc8ff542dc82a09e6794480e3df40c9f1c99abd93e3e178d4b04fea1483ce8"
       }
     },
@@ -108,7 +108,7 @@
       "artifact_sha256": "6a23ec792127c266c39679749b8fe3b761242e05e701dc35b60479e5f0f3782f",
       "denominator": 1683,
       "derivation": "dashboard_home_summary.build_home_summary(restaged_presentation_screener)",
-      "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\current-corporate-product-projection-v1\\2026-11-27\\7dad936430650a6c8751391cd44646bfaf802dac0ae9357e5aaf7a7fb185fc3f\\2026-11-27\\dashboard_home_summary.json",
+      "path": "retained-evidence/operations-review/current-corporate-product-projection-v1/2026-11-27/7dad936430650a6c8751391cd44646bfaf802dac0ae9357e5aaf7a7fb185fc3f/2026-11-27/dashboard_home_summary.json",
       "sealed_source": {},
       "session": "2026-11-27",
       "sha256": "307d8e5e60f29c477d2eb9b20edfc12867b6510c8051955562568188123edbf7",
@@ -118,7 +118,7 @@
       "artifact_identity": "investment_decision_workspace_projection/v1:382c3e6416b262c28fa473f74842e92b033d0c96fa1e07d399359bdea8a77ce7",
       "artifact_sha256": "382c3e6416b262c28fa473f74842e92b033d0c96fa1e07d399359bdea8a77ce7",
       "derivation": "post_handoff_presentation_projection/v1",
-      "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\current-corporate-product-projection-v1\\2026-11-27\\7dad936430650a6c8751391cd44646bfaf802dac0ae9357e5aaf7a7fb185fc3f\\2026-11-27\\investment_decision_workspace_projection.json",
+      "path": "retained-evidence/operations-review/current-corporate-product-projection-v1/2026-11-27/7dad936430650a6c8751391cd44646bfaf802dac0ae9357e5aaf7a7fb185fc3f/2026-11-27/investment_decision_workspace_projection.json",
       "sealed_source": {},
       "sha256": "c1654aa9360b50708c78f1e435991ec275186bc966ade888b43142fc83d43f10"
     },
@@ -135,7 +135,7 @@
       "artifact_identity": "screener_master_projection/v1:595ae1602af23ba3bcab35c22f5f142665e06a93195175d11fce200873e28848",
       "artifact_sha256": "595ae1602af23ba3bcab35c22f5f142665e06a93195175d11fce200873e28848",
       "derivation": "post_handoff_presentation_projection/v1",
-      "path": "T:\\StockLookup\\production-v1\\retained-evidence\\operations-review\\current-corporate-product-projection-v1\\2026-11-27\\7dad936430650a6c8751391cd44646bfaf802dac0ae9357e5aaf7a7fb185fc3f\\2026-11-27\\screener_master_projection.json",
+      "path": "retained-evidence/operations-review/current-corporate-product-projection-v1/2026-11-27/7dad936430650a6c8751391cd44646bfaf802dac0ae9357e5aaf7a7fb185fc3f/2026-11-27/screener_master_projection.json",
       "sealed_source": {},
       "sha256": "0a5f139b2bcf56222e53cc01134b7c40412fd6202541c3ceb6c251e0ffeba160"
     }

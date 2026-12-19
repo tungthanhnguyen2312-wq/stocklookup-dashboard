@@ -200,6 +200,9 @@ jobs:
             exit 1
           fi
           echo "PUBLIC_ONLY_PUBLICATION_PASS"
+          # The whole checkout is uploaded: refuse any publishable data artifact that still carries
+          # an absolute local filesystem path (drive, UNC or home directory) from the Producer.
+          python3 tools/public_path_hygiene.py . --check
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
