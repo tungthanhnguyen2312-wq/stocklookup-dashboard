@@ -336,9 +336,9 @@ class PublicPathHygieneTests(unittest.TestCase):
 
     def test_locator_drops_machine_root_but_keeps_evidence_relative_path(self):
         cases = {
-            "T:\\StockLookup\\production-v1\\retained-evidence\\ops\\run\\a.json": "retained-evidence/ops/run/a.json",
-            "T:/StockLookup/production-v1/retained-evidence/ops/a.json": "retained-evidence/ops/a.json",
-            "C:\\Projects\\StockLookup\\stock-core-private\\tools\\x.py": "stock-core-private/tools/x.py",
+            "D:\\work\\stage\\retained-evidence\\ops\\run\\a.json": "retained-evidence/ops/run/a.json",
+            "E:/srv/build/retained-evidence/ops/a.json": "retained-evidence/ops/a.json",
+            "C:\\src\\example\\stock-core-private\\tools\\x.py": "stock-core-private/tools/x.py",
             "C:\\Users\\someone\\Desktop\\notes.json": "notes.json",
             "/home/someone/private/file.json": "file.json",
         }
@@ -357,7 +357,7 @@ class PublicPathHygieneTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "data").mkdir()
-            lineage = {"lineage": {"run": {"path": "T:\\SL\\production-v1\\retained-evidence\\r\\m.json",
+            lineage = {"lineage": {"run": {"path": "Z:\\x\\retained-evidence\\r\\m.json",
                                            "run_identity": "daily_producer_run:" + "a" * 64, "sha256": "b" * 64}},
                        "note": "Phiên giao dịch"}
             raw = json.dumps(lineage, ensure_ascii=False, indent=2).replace("\n", "\r\n").encode("utf-8")
