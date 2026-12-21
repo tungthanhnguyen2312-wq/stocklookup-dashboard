@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
-const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
+const read = (name) => fs.readFileSync(path.join(root, name), "utf8").replace(/\r\n/g, "\n");
 const PAGES = ["dashboard.html", "investment-workspace.html", "portfolio.html", "macro.html", "archive.html", "about.html"];
 const NAV = [["dashboard", "Tổng quan"], ["investment-workspace", "Cơ hội"], ["portfolio", "Danh mục"], ["macro", "Vĩ mô"], ["archive", "Lịch sử"]];
 const home = require("../assets/js/dashboard-product-summary.js");
