@@ -311,10 +311,12 @@ function initWatchlistFilter(notes) {
  * ============================================================ */
 
 /* Conditional formatting cho từng ô — chỉ đổi cách hiển thị, không đổi dữ liệu */
-function formatCell(field, value) {
+function formatCell(field, value, row) {
   if (value === null || value === undefined || value === "") return "–";
   if (field === "ticker") return esc(value);
-  if (field === "exchange") return esc(displayExchange(value) || "–");
+  // Display-only: a scheduled HNX→HOSE transfer row not yet in the session HOSE master keeps
+  // the pending label; filters and sorting still use the raw `exchange` value.
+  if (field === "exchange") return esc((row ? displayRowExchange(row) : displayExchange(value)) || "–");
   if (field === "close") {
     const v = num(value);
     return isNaN(v) ? esc(value) : v.toLocaleString("vi-VN");
@@ -369,9 +371,9 @@ function buildColumns(fields) {
       field === "ticker"
         ? (td) => td.classList.add("ticker-cell")
         : undefined,
-    render: function (value, type) {
+    render: function (value, type, row) {
       if (type !== "display") return value;
-      return formatCell(field, value);
+      return formatCell(field, value, row);
     },
   }));
 }

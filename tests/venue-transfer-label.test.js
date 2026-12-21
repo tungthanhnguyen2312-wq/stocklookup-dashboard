@@ -26,3 +26,22 @@ test("UPCoM, HNX and rows without the field are unchanged", () => {
   assert.equal(vf.displayRowExchange({ ticker: "HPG", exchange: "HSX" }), "HOSE");
   assert.equal(vf.displayRowExchange(null), "");
 });
+
+// Desktop DataTable exchange cell (app.js formatCell): same label as cards/company panel,
+// raw value untouched for filter/sort types.
+test("desktop table exchange cell shows the pending label only for display", () => {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const src = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const escSrc = src.match(/const esc = \(s\) =>[\s\S]*?;\n/)[0];
+  const fmtSrc = src.match(/function formatCell\(field, value, row\) \{[\s\S]*?\n\}\n/)[0];
+  const ctx = vm.createContext({ displayExchange: vf.displayExchange, displayRowExchange: vf.displayRowExchange, num: Number });
+  vm.runInContext(`${escSrc}\n${fmtSrc}\nthis.formatCell = formatCell;`, ctx);
+  const pending = { ticker: "PVS", exchange: "HSX", live_universe_reason: PENDING };
+  assert.equal(ctx.formatCell("exchange", "HSX", pending), "HOSE theo lịch · chưa có dữ liệu HOSE xác nhận mã");
+  assert.equal(ctx.formatCell("exchange", "HSX", { ticker: "SHS", exchange: "HSX", live_universe_reason: "" }), "HOSE");
+  assert.equal(ctx.formatCell("exchange", "UPCOM", { ticker: "BSR", exchange: "UPCOM", live_universe_reason: PENDING }), "UPCOM");
+  assert.equal(ctx.formatCell("exchange", "HSX"), "HOSE"); // callers without a row keep the old text
+  const renderSrc = src.match(/render: function \(value, type, row\) \{[\s\S]*?\n    \}/)[0];
+  assert.match(renderSrc, /if \(type !== "display"\) return value;/); // filters/sort see the raw value
+});
