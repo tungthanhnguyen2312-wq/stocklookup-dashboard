@@ -450,7 +450,7 @@
       <td class="optional-sm">${number(row.rs_rating, 0)}</td>
       <td class="optional-sm">${number(row.rel_vol, 2)}</td>
       <td class="optional-md">${number(row.gtgd20_ty, 1)}</td>
-      <td class="optional-md">${esc(row.exchange || "–")}<br><small class="pattern-muted">${esc(row.industry || "–")}</small></td>
+      <td class="optional-md">${esc(exchangeText(row))}<br><small class="pattern-muted">${esc(row.industry || "–")}</small></td>
       <td class="optional-md">${tags(row.confirmations, "confirmation")}</td>
       <td class="optional-md">${tags(row.warnings, "warning")}</td>
     </tr>`;
@@ -510,10 +510,21 @@
     if (generated) generated.textContent = payload.generated_at ? new Date(payload.generated_at).toLocaleString("vi-VN") : "–";
   }
 
-  function populateSelect(id, values) {
+  /* Display only: the raw `exchange` value stays the filter value; the shown text uses the
+     shared value-format helpers (HSX → HOSE, scheduled venue-transfer label). */
+  function exchangeText(row) {
+    if (typeof displayRowExchange === "function") return displayRowExchange(row) || "–";
+    return (row && row.exchange) || "–";
+  }
+
+  function exchangeOptionText(value) {
+    return typeof displayExchange === "function" ? (displayExchange(value) || value) : value;
+  }
+
+  function populateSelect(id, values, label) {
     const select = $(id); if (!select) return;
     values.filter(Boolean).sort((a, b) => String(a).localeCompare(String(b), "vi")).forEach((value) => {
-      const option = document.createElement("option"); option.value = value; option.textContent = value; select.appendChild(option);
+      const option = document.createElement("option"); option.value = value; option.textContent = label ? label(value) : value; select.appendChild(option);
     });
   }
 
@@ -589,7 +600,7 @@
     setState("Đang tải dữ liệu mẫu hình nến…");
     try {
       payload = await loadSnapshot(); rows = payload.patterns.slice();
-      populateSelect("pattern-exchange", [...new Set(rows.map((row) => row.exchange))]);
+      populateSelect("pattern-exchange", [...new Set(rows.map((row) => row.exchange))], exchangeOptionText);
       populateSelect("pattern-industry", [...new Set(rows.map((row) => row.industry))]);
       restoreFilters(); renderSummary(); bindEvents(); renderTable();
       const missing = ["1D", "1W", "1M"].filter((tf) => !payload.timeframes.includes(tf));
