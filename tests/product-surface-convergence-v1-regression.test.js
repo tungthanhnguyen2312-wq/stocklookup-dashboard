@@ -102,10 +102,11 @@ test("E. Workspace opportunity table has exactly the current decision-oriented c
   const thHeaders = [...thMatches[0].matchAll(/<th[^>]*>(.*?)<\/th>/g)].map(m => m[1].trim());
   // PHASE 13 (DASHBOARD_PAYLOAD_COMPACTION_AND_INVESTOR_FIRST_IA_V1): Xu hướng tín hiệu and
   // Dòng ngoại – giá were added -- fields the pre-compaction table never surfaced at all.
+  // MINIMAL_GLASS_UX_V1 (2a9ca06) removed the redundant per-row "Chi tiết" column because
+  // the ticker cell itself opens the detail drawer (also pinned in minimal-glass-ux-v1.test.js).
   assert.deepEqual(thHeaders, [
     "Mã", "Trạng thái", "Giá hiện tại", "Xu hướng tín hiệu", "Dòng ngoại – giá",
     "Kích hoạt", "Vô hiệu", "Quyết định hành động", "Dấu hiệu",
-    '<span class="vs-visually-hidden">Chi tiết</span>',
   ]);
   // The header must name the field it actually displays (research_action_posture -- the single
   // action decision after CURRENT_DECISION_SURFACE_CONVERGENCE_V1), not a distinct readiness field
