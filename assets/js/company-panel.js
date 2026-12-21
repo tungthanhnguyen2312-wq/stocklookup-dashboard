@@ -720,7 +720,7 @@
     const statNum = (v, localHtml) => (local ? localHtml : (hasNum(v) ? publicStatusOnlySpan("Có dữ liệu") : "–"));
     return `
       <div class="mb-3" style="font-size:0.8rem; color:var(--text-muted);" data-publication-surface="${esc(local ? "LOCAL" : "PUBLIC")}">
-        ${esc(typeof displayExchange === "function" ? displayExchange(r.exchange) : (r.exchange || "–"))} · ${esc(r.industry || "–")}
+        ${esc(typeof displayRowExchange === "function" ? displayRowExchange(r) : typeof displayExchange === "function" ? displayExchange(r.exchange) : (r.exchange || "–"))} · ${esc(r.industry || "–")}
       </div>
       ${!local ? publicStatusNoteHtml() : ""}
       <div class="vs-modal-stat-grid">

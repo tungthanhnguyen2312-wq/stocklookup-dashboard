@@ -77,7 +77,7 @@ jobs:
 
       - name: Company-panel JavaScript tests
         if: steps.lane.outputs.lane == 'full'
-        run: node --test tests/company-panel.test.js
+        run: node --test tests/company-panel.test.js tests/venue-transfer-label.test.js
 
       - name: Cited-evidence render tests
         if: steps.lane.outputs.lane == 'full'

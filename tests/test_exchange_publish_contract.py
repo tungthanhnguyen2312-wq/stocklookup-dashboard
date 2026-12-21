@@ -31,8 +31,11 @@ class ExchangePublishContractTests(unittest.TestCase):
     def test_shared_frontend_exchange_display_contract(self):
         formatter = (ROOT / "assets/js/value-format.js").read_text(encoding="utf-8")
         self.assertIn('normalized === "HSX" ? "HOSE"', formatter)
-        self.assertIn("displayExchange(row.exchange)", (ROOT / "app.js").read_text(encoding="utf-8"))
-        self.assertIn("displayExchange(r.exchange)", (ROOT / "assets/js/company-panel.js").read_text(encoding="utf-8"))
+        # displayRowExchange delegates to displayExchange; it only adds the display-only
+        # scheduled venue-transfer label, never a different exchange value.
+        self.assertIn("displayExchange(row && row.exchange)", formatter)
+        self.assertIn("displayRowExchange(row)", (ROOT / "app.js").read_text(encoding="utf-8"))
+        self.assertIn("displayRowExchange(r)", (ROOT / "assets/js/company-panel.js").read_text(encoding="utf-8"))
 
     def test_dashboard_screener_is_full_width_without_internal_datatable_scroll(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")

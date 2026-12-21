@@ -487,7 +487,7 @@ function initMarketTable(rows, fields) {
     cardHost.innerHTML = currentCardRows.length ? currentCardRows.map((row, index) => `
       <details class="screener-record" data-card-index="${index}">
         <summary class="screener-record-head">
-          <div><span class="screener-ticker">${esc(row.ticker)}</span><span class="badge-soft bs-blue">${esc(displayExchange(row.exchange) || "–")}</span></div>
+          <div><span class="screener-ticker">${esc(row.ticker)}</span><span class="badge-soft bs-blue">${esc(displayRowExchange(row) || "–")}</span></div>
           <div class="screener-company-meta">${esc(row.industry || "Chưa rõ ngành")} · ${formatCell("date", row.date)}</div>
           <div class="screener-price"><strong>${formatCell("close", row.close)}</strong><span class="${signClass(row.chg_today_pct)}">${formatCell("chg_today_pct", row.chg_today_pct)}%</span></div>
           <div class="screener-compact-status">
