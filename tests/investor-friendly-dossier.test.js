@@ -250,7 +250,7 @@ test("hostile text in a card is escaped in both layers", () => {
 
 test("Home post-hoc VN-Index block reads in plain words and keeps raw source codes only in the technical disclosure", () => {
   const payload = JSON.parse(read("data/market_close_current_research.json"));
-  const html = home.currentResearchHtml(payload);
+  const html = home.currentResearchHtml(payload, { market_session: payload.posthoc_benchmark.session });
   const outside = html.replace(/<details[\s\S]*?<\/details>/g, "");
   assert.doesNotMatch(outside, /\b[A-Z][A-Z0-9]*_[A-Z0-9_]{2,}\b/, "no raw code outside the disclosure");
   assert.match(outside, /chỉ số giá tiêu dùng \(CPI\) tháng 10\/2026/);
