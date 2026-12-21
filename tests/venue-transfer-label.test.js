@@ -45,3 +45,19 @@ test("desktop table exchange cell shows the pending label only for display", () 
   const renderSrc = src.match(/render: function \(value, type, row\) \{[\s\S]*?\n    \}/)[0];
   assert.match(renderSrc, /if \(type !== "display"\) return value;/); // filters/sort see the raw value
 });
+
+// Candlestick patterns table: the exchange cell uses the same display helper (HSX → HOSE and the
+// scheduled venue-transfer label) while the filter keeps the raw exchange value.
+test("candlestick pattern rows show the shared exchange label", () => {
+  const cp = require(path.join(__dirname, "..", "assets", "js", "candlestick-patterns.js"));
+  const saved = globalThis.displayRowExchange;
+  globalThis.displayRowExchange = vf.displayRowExchange;
+  try {
+    const base = { ticker: "PVS", pattern_key: "hammer", pattern_name_vi: "Búa", pattern_name: "Hammer", direction: "bullish", industry: "Dầu khí" };
+    assert.match(cp.rowHtml({ ...base, exchange: "HSX" }), /<td class="optional-md">HOSE<br>/);
+    assert.match(cp.rowHtml({ ...base, exchange: "HSX", live_universe_reason: PENDING }), /HOSE theo lịch · chưa có dữ liệu HOSE xác nhận mã<br>/);
+    assert.match(cp.rowHtml({ ...base, exchange: "HNX" }), /<td class="optional-md">HNX<br>/);
+  } finally {
+    if (saved === undefined) delete globalThis.displayRowExchange; else globalThis.displayRowExchange = saved;
+  }
+});
