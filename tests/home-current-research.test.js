@@ -20,12 +20,23 @@ const payload = {
 };
 
 test("post-hoc market research stays outside the sealed session", () => {
-  const html = home.currentResearchHtml(payload);
-  assert.match(html, /sau Daily đã niêm phong/);
-  assert.match(html, /1\.725,36/);
-  assert.match(html, /OCTOBER_2026_CPI_NOT_ON_ADMITTED_NSO_ENGLISH_ROUTE/);
-  assert.match(html, /BENCHMARK_KNOWLEDGE_TIME_IS_AFTER_THE_SEALED_SESSION/);
-  assert.doesNotMatch(html, /market_close_intelligence/);
+  // Default / PUBLIC hides republished VN-Index numbers and shows status-only + note (ca05610)
+  const htmlPublic = home.currentResearchHtml(payload);
+  assert.match(htmlPublic, /sau Daily đã niêm phong/);
+  assert.doesNotMatch(htmlPublic, /1\.725,36/);
+  assert.match(htmlPublic, /chỉ hiện trạng thái/);
+  assert.match(htmlPublic, new RegExp(home.PUBLIC_STATUS_ONLY_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(htmlPublic, /OCTOBER_2026_CPI_NOT_ON_ADMITTED_NSO_ENGLISH_ROUTE/);
+  assert.match(htmlPublic, /BENCHMARK_KNOWLEDGE_TIME_IS_AFTER_THE_SEALED_SESSION/);
+  assert.doesNotMatch(htmlPublic, /market_close_intelligence/);
+
+  // LOCAL displays full post-hoc VN-Index numbers
+  const htmlLocal = home.currentResearchHtml(payload, { publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /sau Daily đã niêm phong/);
+  assert.match(htmlLocal, /1\.725,36/);
+  assert.match(htmlLocal, /OCTOBER_2026_CPI_NOT_ON_ADMITTED_NSO_ENGLISH_ROUTE/);
+  assert.match(htmlLocal, /BENCHMARK_KNOWLEDGE_TIME_IS_AFTER_THE_SEALED_SESSION/);
+  assert.doesNotMatch(htmlLocal, /market_close_intelligence/);
 });
 
 test("a sealed binding is not rendered as current research", () => {

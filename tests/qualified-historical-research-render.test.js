@@ -24,13 +24,25 @@ const comparison = {
 const entry = { historical_decision_analysis: { ticker: "PAN", scenarios: { bear: { historical_fundamental_conditions: ["negative OCF persists"] }, base: { historical_fundamental_conditions: ["qualified facts remain compatible"] }, bull: { historical_fundamental_conditions: ["OCF becomes positive"] } } }, qualified_cohort_comparison: comparison };
 
 test("qualified historical research renders Producer values and bounded cohort context, in Vietnamese", () => {
-  const html = renderQualifiedHistoricalResearch(entry);
-  for (const text of ["Nghiên cứu cơ bản lịch sử đã xác nhận", "Bối cảnh đối sánh cùng nhóm đã xác nhận", "-1,49x", "PAN", "PVD", "USD", "negative OCF persists"]) assert.match(html, new RegExp(text));
+  // Default / PUBLIC hides provider-derived numeric ratios and shows status-only + note while keeping bounded context (ca05610)
+  const htmlPublic = renderQualifiedHistoricalResearch(entry);
+  for (const text of ["Nghiên cứu cơ bản lịch sử đã xác nhận", "Bối cảnh đối sánh cùng nhóm đã xác nhận", "PAN", "PVD", "USD", "negative OCF persists"]) assert.match(htmlPublic, new RegExp(text));
+  assert.doesNotMatch(htmlPublic, /-1,49x/);
+  assert.match(htmlPublic, /data-public-status-only="true"/);
+  assert.match(htmlPublic, /data-public-status-note="true"/);
+  assert.match(htmlPublic, /Chưa đủ lịch sử/);
+  assert.doesNotMatch(htmlPublic, /insufficient_history/);
+  assert.doesNotMatch(htmlPublic, /BUY|HOLD|SELL|target price|better investment|undervalued|position size/i);
+  assert.doesNotMatch(htmlPublic, /100|1\.200/); // no absolute net-debt values are rendered
+
+  // LOCAL renders Producer numeric ratios alongside bounded cohort context
+  const htmlLocal = renderQualifiedHistoricalResearch(entry, { publicationSurface: "LOCAL" });
+  for (const text of ["Nghiên cứu cơ bản lịch sử đã xác nhận", "Bối cảnh đối sánh cùng nhóm đã xác nhận", "-1,49x", "PAN", "PVD", "USD", "negative OCF persists"]) assert.match(htmlLocal, new RegExp(text));
   // the raw trend-status enum never reaches the page -- only its Vietnamese label
-  assert.match(html, /Chưa đủ lịch sử/);
-  assert.doesNotMatch(html, /insufficient_history/);
-  assert.doesNotMatch(html, /BUY|HOLD|SELL|target price|better investment|undervalued|position size/i);
-  assert.doesNotMatch(html, /100|1\.200/); // no absolute net-debt values are rendered
+  assert.match(htmlLocal, /Chưa đủ lịch sử/);
+  assert.doesNotMatch(htmlLocal, /insufficient_history/);
+  assert.doesNotMatch(htmlLocal, /BUY|HOLD|SELL|target price|better investment|undervalued|position size/i);
+  assert.doesNotMatch(htmlLocal, /100|1\.200/); // no absolute net-debt values are rendered
 });
 
 test("missing or malformed Producer comparison fails closed and legacy panel remains unchanged", () => {

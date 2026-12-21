@@ -99,10 +99,19 @@ test("P/B research-proxy value renders with its research label (engine PR #222)"
     } },
     display_metrics: { pb: { display_state: "AVAILABLE", value: 0.4473, basis: "RESEARCH_PROXY" } },
   };
-  const html = ws.investorMetricsGridHtml(card, { displayMetricCatalog: { pb: { label: "P/B" } } }, ["pb"], "Định giá");
-  assert.match(html, /0,4473x/);
-  assert.match(html, /Proxy nghiên cứu|tham khảo nghiên cứu/);
-  assert.doesNotMatch(html, /Bị chặn/);
+  // Default / PUBLIC hides provider numeric proxy value and shows status-only + data-rights note (ca05610)
+  const htmlPublic = ws.investorMetricsGridHtml(card, { displayMetricCatalog: { pb: { label: "P/B" } } }, ["pb"], "Định giá");
+  assert.doesNotMatch(htmlPublic, /0,4473x/);
+  assert.match(htmlPublic, /data-public-status-only="true"/);
+  assert.match(htmlPublic, /data-public-status-note="true"/);
+  assert.match(htmlPublic, /Proxy nghiên cứu|tham khảo nghiên cứu/);
+  assert.doesNotMatch(htmlPublic, /Bị chặn/);
+
+  // LOCAL displays full research-proxy numeric value with its research label
+  const htmlLocal = ws.investorMetricsGridHtml(card, { displayMetricCatalog: { pb: { label: "P/B" } }, publicationSurface: "LOCAL" }, ["pb"], "Định giá");
+  assert.match(htmlLocal, /0,4473x/);
+  assert.match(htmlLocal, /Proxy nghiên cứu|tham khảo nghiên cứu/);
+  assert.doesNotMatch(htmlLocal, /Bị chặn/);
 });
 
 test("a week/month closed on the session is labelled confirmed, never as forming (Friday 2026-11-06)", () => {
