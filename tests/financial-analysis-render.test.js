@@ -117,26 +117,47 @@ test("VNM FCFF: renders unavailable with the authoritative sourced-assumption re
 // no longer shown in the primary panel (DASHBOARD_INVESTOR_FIRST_LOCALIZATION Phase 5).
 test("VNM EBITDA lineage renders independently even though every historical multiple is unavailable", () => {
   assert.equal(Object.values(vnmUnavailableMultiples).some((m) => m.state === "available"), false);
-  const html = renderEbitdaLineage(vnmEntry);
-  assert.match(html, /13\.974\.237\.947\.571/);
-  assert.match(html, /not a reported or normalized ebitda/i);
-  assert.match(html, /Suy ra từ dữ liệu báo cáo/);
-  assert.doesNotMatch(html, /ebitda_v1_profit_before_tax_plus_interest_expense_plus_depreciation_and_amortization|not_a_reported_or_normalized_ebitda/);
+  // Default / PUBLIC hides provider-derived numeric EBITDA and shows status-only + note (ca05610)
+  const htmlPublic = renderEbitdaLineage(vnmEntry);
+  assert.doesNotMatch(htmlPublic, /13\.974\.237\.947\.571/);
+  assert.match(htmlPublic, /data-public-status-only="true"/);
+  assert.match(htmlPublic, /data-public-status-note="true"/);
+  assert.match(htmlPublic, /not a reported or normalized ebitda/i);
+  assert.match(htmlPublic, /Suy ra từ dữ liệu báo cáo/);
+  assert.doesNotMatch(htmlPublic, /ebitda_v1_profit_before_tax_plus_interest_expense_plus_depreciation_and_amortization|not_a_reported_or_normalized_ebitda/);
+
+  // LOCAL renders full numeric EBITDA lineage
+  const htmlLocal = renderEbitdaLineage(vnmEntry, { publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /13\.974\.237\.947\.571/);
+  assert.match(htmlLocal, /not a reported or normalized ebitda/i);
+  assert.match(htmlLocal, /Suy ra từ dữ liệu báo cáo/);
+  assert.doesNotMatch(htmlLocal, /ebitda_v1_profit_before_tax_plus_interest_expense_plus_depreciation_and_amortization|not_a_reported_or_normalized_ebitda/);
 });
 
-// 6 & 7. Exact EBITDA regression values for both tickers.
+// 6 & 7. Exact EBITDA regression values for both tickers (LOCAL full values; PUBLIC status-only).
 test("HPG EBITDA remains 22,896,534,403,255 VND", () => {
-  assert.match(renderEbitdaLineage(hpgEntry), /22\.896\.534\.403\.255/);
+  const htmlPublic = renderEbitdaLineage(hpgEntry);
+  assert.doesNotMatch(htmlPublic, /22\.896\.534\.403\.255/);
+  assert.match(htmlPublic, /data-public-status-only="true"/);
+  assert.match(renderEbitdaLineage(hpgEntry, { publicationSurface: "LOCAL" }), /22\.896\.534\.403\.255/);
 });
 test("VNM EBITDA remains 13,974,237,947,571 VND", () => {
-  assert.match(renderEbitdaLineage(vnmEntry), /13\.974\.237\.947\.571/);
+  const htmlPublic = renderEbitdaLineage(vnmEntry);
+  assert.doesNotMatch(htmlPublic, /13\.974\.237\.947\.571/);
+  assert.match(htmlPublic, /data-public-status-only="true"/);
+  assert.match(renderEbitdaLineage(vnmEntry, { publicationSurface: "LOCAL" }), /13\.974\.237\.947\.571/);
 });
 
-// 8. HPG historical multiples remain unchanged (existing renderHistoricalValuation contract untouched).
+// 8. HPG historical multiples remain unchanged (PUBLIC status-only; LOCAL full multiples).
 test("HPG historical valuation multiples remain available and unchanged", () => {
-  const html = renderHistoricalValuation(hpgEntry);
-  for (const value of ["10,55x", "1,11x", "0,91x", "1,46x", "8,86x"]) assert.match(html, new RegExp(value));
-  assert.match(html, /không phải hệ số hiện tại\/trực tiếp/);
+  const htmlPublic = renderHistoricalValuation(hpgEntry);
+  for (const value of ["10,55x", "1,11x", "0,91x", "1,46x", "8,86x"]) assert.doesNotMatch(htmlPublic, new RegExp(value));
+  assert.match(htmlPublic, /data-public-status-only="true"/);
+  assert.match(htmlPublic, /không phải hệ số hiện tại\/trực tiếp/);
+
+  const htmlLocal = renderHistoricalValuation(hpgEntry, { publicationSurface: "LOCAL" });
+  for (const value of ["10,55x", "1,11x", "0,91x", "1,46x", "8,86x"]) assert.match(htmlLocal, new RegExp(value));
+  assert.match(htmlLocal, /không phải hệ số hiện tại\/trực tiếp/);
 });
 
 // 9. VNM historical multiples remain unavailable and never render as zero, blank, or NaN.
@@ -146,12 +167,18 @@ test("VNM historical valuation stays explicitly unavailable, never zero/blank/Na
   assert.doesNotMatch(html, /NaN|0,00x|>0<|undefined|null/);
 });
 
-// 10. Negative Net-Net results render as valid results.
+// 10. Negative Net-Net results render as valid results (PUBLIC status-only; LOCAL full values).
 test("Negative Net-Net equity/per-share values render as a valid analytical outcome, not an error", () => {
-  const html = renderNetNet(vnmEntry);
-  assert.match(html, /-4\.728\.116\.201\.318/);
-  assert.match(html, /-2\.262,3/);
-  assert.doesNotMatch(html, /error|invalid/i);
+  const htmlPublic = renderNetNet(vnmEntry);
+  assert.doesNotMatch(htmlPublic, /-4\.728\.116\.201\.318|-2\.262,3/);
+  assert.match(htmlPublic, /data-public-status-only="true"/);
+  assert.match(htmlPublic, /data-public-status-note="true"/);
+  assert.doesNotMatch(htmlPublic, /error|invalid/i);
+
+  const htmlLocal = renderNetNet(vnmEntry, { publicationSurface: "LOCAL" });
+  assert.match(htmlLocal, /-4\.728\.116\.201\.318/);
+  assert.match(htmlLocal, /-2\.262,3/);
+  assert.doesNotMatch(htmlLocal, /error|invalid/i);
 });
 
 // 11. Missing financial-analysis sections fail closed without JavaScript errors.

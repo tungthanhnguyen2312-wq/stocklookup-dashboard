@@ -12,11 +12,22 @@ const hpg = { ticker: "HPG", relative_valuation: { methods: {
   ev_ebitda: { state: "available", is_actionable: true, observed_multiple: 8.862176311138887, price_as_of_date: "2024-12-31", financial_period: { period: "2024" } },
 } }, financial_canonical: { records: [{ canonical_metric: "ebitda", formula_version: "ebitda_v1_profit_before_tax_plus_interest_expense_plus_depreciation_and_amortization", warnings: ["derived EBITDA may not be comparable to provider-reported EBITDA"] }] } };
 test("renders all five HPG historical multiples, labels history in Vietnamese, and retains derived EBITDA metadata", () => {
-  const html = renderHistoricalValuation(hpg);
-  for (const label of ["P/E", "P/B", "P/S", "EV/EBITDA"]) assert.match(html, new RegExp(label.replace("/", "\\/")));
-  for (const value of ["10,55x", "1,11x", "0,91x", "1,46x", "8,86x"]) assert.match(html, new RegExp(value));
-  for (const text of ["không phải hệ số hiện tại", "Báo cáo tài chính FY2024", "2024-12-31", "EBITDA suy ra", "may not be comparable"]) assert.match(html, new RegExp(text));
-  assert.doesNotMatch(html, /Historical valuation|not current\/live multiples|Formula version|ebitda_v1_profit_before_tax/);
+  // Default / PUBLIC hides numeric multiples and displays status-only + note while keeping labels and EBITDA metadata (ca05610)
+  const htmlPublic = renderHistoricalValuation(hpg);
+  for (const label of ["P/E", "P/B", "P/S", "EV/EBITDA"]) assert.match(htmlPublic, new RegExp(label.replace("/", "\\/")));
+  for (const value of ["10,55x", "1,11x", "0,91x", "1,46x", "8,86x"]) assert.doesNotMatch(htmlPublic, new RegExp(value));
+  assert.match(htmlPublic, /data-public-status-only="true"/);
+  assert.match(htmlPublic, /data-public-status-note="true"/);
+  for (const text of ["không phải hệ số hiện tại", "Báo cáo tài chính FY2024", "2024-12-31", "EBITDA suy ra", "may not be comparable"]) assert.match(htmlPublic, new RegExp(text));
+  assert.doesNotMatch(htmlPublic, /Historical valuation|not current\/live multiples|Formula version|ebitda_v1_profit_before_tax/);
+
+  // LOCAL renders all five historical multiple values
+  const htmlLocal = renderHistoricalValuation(hpg, { publicationSurface: "LOCAL" });
+  for (const label of ["P/E", "P/B", "P/S", "EV/EBITDA"]) assert.match(htmlLocal, new RegExp(label.replace("/", "\\/")));
+  for (const value of ["10,55x", "1,11x", "0,91x", "1,46x", "8,86x"]) assert.match(htmlLocal, new RegExp(value));
+  for (const text of ["không phải hệ số hiện tại", "Báo cáo tài chính FY2024", "2024-12-31", "EBITDA suy ra", "may not be comparable"]) assert.match(htmlLocal, new RegExp(text));
+  assert.doesNotMatch(htmlLocal, /Historical valuation|not current\/live multiples|Formula version|ebitda_v1_profit_before_tax/);
+
   const live = renderOverview({ pe: 12.3 });
   assert.match(live, /P\/E/);
   assert.doesNotMatch(live, /Định giá lịch sử/);
@@ -33,7 +44,17 @@ test("renders a bank-archetype mixed state explicitly in Vietnamese: pe/pb avail
     ev_sales: { state: "inapplicable", is_actionable: false, observed_multiple: null, missing_inputs: [], warnings: ["enterprise_value_method_not_qualified_for_bank_archetype_customer_deposits_are_not_interest_bearing_debt"] },
     ev_ebitda: { state: "inapplicable", is_actionable: false, observed_multiple: null, missing_inputs: [], warnings: ["enterprise_value_method_not_qualified_for_bank_archetype_customer_deposits_are_not_interest_bearing_debt"] },
   } } };
-  const html = renderHistoricalValuation(vcb);
+  // Default / PUBLIC hides numeric P/E and P/B values while keeping mixed unavailable/inapplicable notices (ca05610)
+  const htmlPublic = renderHistoricalValuation(vcb);
+  assert.match(htmlPublic, /data-valuation-state="historical"/);
+  for (const value of ["10x", "1,73x"]) assert.doesNotMatch(htmlPublic, new RegExp(value));
+  assert.match(htmlPublic, /data-public-status-only="true"/);
+  assert.match(htmlPublic, /data-public-status-note="true"/);
+  assert.match(htmlPublic, /P\/S<\/span>: Chưa có dữ liệu/);
+  assert.match(htmlPublic, /EV\/EBITDA<\/span>: Không áp dụng/);
+
+  // LOCAL renders full P/E and P/B multiple values
+  const html = renderHistoricalValuation(vcb, { publicationSurface: "LOCAL" });
   assert.match(html, /data-valuation-state="historical"/);
   for (const value of ["10x", "1,73x"]) assert.match(html, new RegExp(value));
   assert.match(html, /P\/S<\/span>: Chưa có dữ liệu/);

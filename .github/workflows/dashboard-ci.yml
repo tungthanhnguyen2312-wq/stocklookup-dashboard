@@ -79,6 +79,10 @@ jobs:
         if: steps.lane.outputs.lane == 'full'
         run: node --test tests/company-panel.test.js tests/venue-transfer-label.test.js
 
+      - name: Valuation and research render tests (PUBLIC/LOCAL data rights)
+        if: steps.lane.outputs.lane == 'full'
+        run: node --test tests/financial-analysis-render.test.js tests/historical-valuation-render.test.js tests/qualified-historical-research-render.test.js tests/current-session-candlestick.test.js tests/home-current-research.test.js tests/dashboard-home-payload-efficiency.test.js tests/product-surface-convergence-v1-regression.test.js
+
       - name: Cited-evidence render tests
         if: steps.lane.outputs.lane == 'full'
         run: node --test tests/cited-evidence-render.test.js
