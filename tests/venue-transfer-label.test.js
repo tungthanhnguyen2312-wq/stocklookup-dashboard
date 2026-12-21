@@ -32,7 +32,7 @@ test("UPCoM, HNX and rows without the field are unchanged", () => {
 test("desktop table exchange cell shows the pending label only for display", () => {
   const fs = require("node:fs");
   const vm = require("node:vm");
-  const src = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const src = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8").replace(/\r\n/g, "\n"); // Windows checkouts use CRLF
   const escSrc = src.match(/const esc = \(s\) =>[\s\S]*?;\n/)[0];
   const fmtSrc = src.match(/function formatCell\(field, value, row\) \{[\s\S]*?\n\}\n/)[0];
   const ctx = vm.createContext({ displayExchange: vf.displayExchange, displayRowExchange: vf.displayRowExchange, num: Number });
