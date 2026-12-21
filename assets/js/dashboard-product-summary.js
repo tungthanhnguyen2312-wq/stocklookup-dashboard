@@ -734,11 +734,64 @@
     return "một nguồn dữ liệu chính thức khác";
   }
 
+  function formatSessionDate(session) {
+    const raw = String(session || "").trim();
+    if (!raw) return "";
+    if (globalThis.VSShellNav && typeof globalThis.VSShellNav.sessionDate === "function") {
+      return globalThis.VSShellNav.sessionDate(raw);
+    }
+    const dateMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return dateMatch ? `${dateMatch[3]}/${dateMatch[2]}/${dateMatch[1]}` : raw;
+  }
+
+  function extractReleaseSession(options) {
+    if (options && typeof options === "object") {
+      for (const key of ["market_session", "marketSession", "releaseSession", "release_session"]) {
+        if (Object.prototype.hasOwnProperty.call(options, key)) {
+          return typeof options[key] === "string" && options[key].trim() ? options[key].trim() : null;
+        }
+      }
+      if (options.buildInfo && typeof options.buildInfo === "object") {
+        return extractReleaseSession(options.buildInfo);
+      }
+    }
+    return undefined;
+  }
+
   function currentResearchHtml(payload, options) {
     if (!payload || payload.contract_version !== CURRENT_RESEARCH_CONTRACT || payload.session_binding !== "NOT_WRITTEN_INTO_SEALED_DAILY") return "";
     const bench = payload.posthoc_benchmark || {};
     if (bench.status !== "POSTHOC_CURRENT_RESEARCH" || bench.seal_time_knowledge !== "NOT_CLAIMED") {
       return '<p class="cockpit-note">Chưa có quan sát sau niêm phong đủ điều kiện. Không suy chỉ số từ giá từng mã.</p>';
+    }
+    const benchSession = typeof bench.session === "string" ? bench.session.trim() : "";
+    const explicitRelease = extractReleaseSession(options);
+    const sc = getSessionCoherence();
+    const fallbackEmbedded = embeddedBuildInfo();
+    const fallbackRelease = explicitRelease === undefined
+      ? ((fallbackEmbedded && typeof fallbackEmbedded.market_session === "string" && fallbackEmbedded.market_session.trim()) || null)
+      : (explicitRelease || null);
+    const coherence = sc && typeof sc.classify === "function"
+      ? sc.classify(benchSession || null, explicitRelease)
+      : {
+          status: (!benchSession || !fallbackRelease)
+            ? "UNAVAILABLE"
+            : (benchSession === fallbackRelease ? "EXACT_SESSION" : "STALE_EXPLICIT"),
+          artifactSession: benchSession || null,
+          releaseSession: fallbackRelease,
+          isStale: Boolean(benchSession && fallbackRelease && benchSession !== fallbackRelease),
+        };
+    const exactStatus = (sc && sc.STATUS && sc.STATUS.EXACT_SESSION) || "EXACT_SESSION";
+    const staleStatus = (sc && sc.STATUS && sc.STATUS.STALE_EXPLICIT) || "STALE_EXPLICIT";
+    if (!coherence || coherence.status !== exactStatus) {
+      const displaySession = formatSessionDate(benchSession);
+      if (coherence && coherence.status === staleStatus && displaySession) {
+        return `<p class="cockpit-note" data-session-status="${esc(staleStatus)}">Dữ liệu nghiên cứu sau phiên hiện có thuộc phiên ${esc(displaySession)}, không phải phiên hiện tại — không hiển thị.</p>`;
+      }
+      const missingText = displaySession
+        ? `Dữ liệu nghiên cứu sau phiên hiện có thuộc phiên ${displaySession}, chưa đối chiếu được với phiên hiện tại — không hiển thị.`
+        : "Dữ liệu nghiên cứu sau phiên hiện có thiếu thông tin phiên, không đối chiếu được với phiên hiện tại — không hiển thị.";
+      return `<p class="cockpit-note" data-session-status="UNAVAILABLE">${esc(missingText)}</p>`;
     }
     const surface = resolvePublicationSurface(options);
     const hideNumbers = surface !== "LOCAL" || bench.value_redacted_for_public === true || bench.close == null;
