@@ -2,9 +2,10 @@
 
 /* DASHBOARD_HOME_PAYLOAD_EFFICIENCY_V1
  *
- * The retained fixture has no Producer notable_cards block, so Home still downloads
- * workspace_index.json. These tests pin that cost and prove a qualified block renders
- * the same four cards with no second index fetch and no second build_info.json fetch.
+ * Since Producer began publishing summary.notable_cards (2090f24), Home can render the
+ * four notable cards from the small summary without downloading workspace_index.json,
+ * while still falling back to workspace_index.json whenever notable_cards is absent,
+ * stale, malformed, or unbound. These tests verify both paths and the single build_info read.
  */
 
 const assert = require("node:assert/strict");
@@ -53,11 +54,16 @@ function projectNotableBlock(source) {
 function summaryWithBlock(block) {
   const ordered = {};
   for (const [key, value] of Object.entries(summary)) {
+    if (key === "notable_cards") continue;
     if (key === "authority_effect") ordered.notable_cards = block;
     ordered[key] = value;
   }
   return ordered;
 }
+
+const summaryWithoutNotable = Object.fromEntries(
+  Object.entries(summary).filter(([key]) => key !== "notable_cards"),
+);
 
 function bestParseMs(bytes) {
   let best = Number.POSITIVE_INFINITY;
@@ -72,14 +78,15 @@ function bestParseMs(bytes) {
 }
 
 const notableBlock = projectNotableBlock(index);
+const expectedTickers = notableBlock.cards.map((card) => card.ticker);
 const enlarged = Buffer.from(`${JSON.stringify(summaryWithBlock(notableBlock), null, 2)}\n`, "utf8");
 
-test("retained Home data bytes are the summary plus the full workspace index", () => {
-  assert.equal(summary.notable_cards, undefined);
-  assert.equal(summaryBytes.length, 4591);
-  assert.equal(indexBytes.length, 4658611);
-  assert.equal(summaryBytes.length + indexBytes.length, 4663202);
-  assert.equal(overview.homeOpportunityRequestPlan(summary, buildInfo).join(","), overview.WORKSPACE_INDEX_URL);
+test("published Home summary carries a qualified notable_cards block and avoids the full workspace index", () => {
+  assert.ok(overview.qualifiedNotableCards(summary, buildInfo.market_session, buildInfo));
+  assert.ok(summaryBytes.length > 0 && summaryBytes.length < 20000);
+  assert.ok(indexBytes.length > summaryBytes.length);
+  assert.deepEqual(overview.homeOpportunityRequestPlan(summary, buildInfo), []);
+  assert.equal(overview.homeOpportunityRequestPlan(summaryWithoutNotable, buildInfo).join(","), overview.WORKSPACE_INDEX_URL);
   assert.deepEqual(overview.buildInfoRequestPlan(buildInfo), []);
 });
 
@@ -90,14 +97,16 @@ test("a qualified notable block matches the four index cards and drops the index
     overview.qualifiedNotableCards(withCards, buildInfo.market_session, buildInfo),
     presentation,
   );
+  assert.equal(expectedTickers.length, overview.NOTABLE_SELECTION_LIMIT);
+  assert.deepEqual(summary.notable_cards.cards.map((card) => card.ticker), expectedTickers);
   assert.equal(fromBlock, fromIndex);
   assert.deepEqual(
     [...fromBlock.matchAll(/data-focus-ticker="([^"]+)"/g)].map((match) => match[1]),
-    ["AAA", "ABB", "ABI", "ACB"],
+    expectedTickers,
   );
   assert.deepEqual(
     [...fromBlock.matchAll(/href="([^"]+)"/g)].map((match) => match[1]),
-    ["AAA", "ABB", "ABI", "ACB"].map((ticker) => `investment-workspace.html?ticker=${ticker}`),
+    expectedTickers.map((ticker) => `investment-workspace.html?ticker=${ticker}`),
   );
   assert.ok(notableBlock.cards.every((card) => card.why.deterministic_reasons.length > 0));
   assert.equal(overview.validateHomeSummary(withCards, buildInfo.market_session), true);
@@ -109,7 +118,7 @@ test("a qualified notable block matches the four index cards and drops the index
   assert.ok(blockParse < indexParse, `notable parse ${blockParse}ms must be below index parse ${indexParse}ms`);
   console.log(JSON.stringify({
     bytes_before: summaryBytes.length + indexBytes.length,
-    bytes_after_retained: summaryBytes.length + indexBytes.length,
+    bytes_after_retained: summaryBytes.length,
     js_reserialized_summary_bytes: enlarged.length,
     parse_ms_index_best_of_5: Number(indexParse.toFixed(3)),
     parse_ms_notable_summary_best_of_5: Number(blockParse.toFixed(3)),
@@ -132,7 +141,7 @@ test("a malformed, stale, or unbound notable block keeps the index fallback", ()
   assert.equal(overview.qualifiedNotableCards(unbound, buildInfo.market_session, buildInfo), null);
   assert.equal(overview.qualifiedNotableCards(oversized, buildInfo.market_session, buildInfo), null);
   assert.equal(overview.qualifiedNotableCards(brokenReasons, buildInfo.market_session, buildInfo), null);
-  for (const candidate of [stale, unbound, oversized, brokenReasons, summary]) {
+  for (const candidate of [stale, unbound, oversized, brokenReasons, summaryWithoutNotable]) {
     assert.deepEqual(overview.homeOpportunityRequestPlan(candidate, buildInfo), [overview.WORKSPACE_INDEX_URL]);
   }
 });
@@ -157,8 +166,9 @@ test("boot renders the published cards once and does not fetch the index", async
   try {
     overview.bootHomeOpportunities(buildInfo.market_session, withCards, buildInfo);
     assert.equal(fetches, 0);
-    assert.match(host.innerHTML, /data-focus-ticker="AAA"/);
-    assert.match(host.innerHTML, /data-focus-ticker="ACB"/);
+    for (const ticker of expectedTickers) {
+      assert.match(host.innerHTML, new RegExp(`data-focus-ticker="${ticker}"`));
+    }
   } finally {
     global.document = previous.document;
     global.window = previous.window;
@@ -205,7 +215,7 @@ test("producer notable_cards fixture avoids the index and preserves the four car
   assert.ok(fixtureBytes < 20000);
   assert.equal(block.cards.length, 4);
   const cases = {
-    missing: summary,
+    missing: { ...summaryWithoutNotable, as_of_session: fixture.session },
     stale: summaryWithBlock({ ...block, as_of_session: "2000-01-01" }),
     invalid: summaryWithBlock({ ...block, contract_version: "other" }),
     identity: summaryWithBlock({ ...block, source_artifact_identity: "investment_decision_workspace_projection/v1:0" }),
@@ -234,10 +244,12 @@ test("boot without a notable block fetches workspace_index.json once", async () 
     return Promise.resolve({ ok: true, json: () => Promise.resolve(index) });
   };
   try {
-    overview.bootHomeOpportunities(buildInfo.market_session, summary, buildInfo);
+    overview.bootHomeOpportunities(buildInfo.market_session, summaryWithoutNotable, buildInfo);
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.deepEqual(urls, [overview.WORKSPACE_INDEX_URL]);
-    assert.match(host.innerHTML, /data-focus-ticker="AAA"/);
+    for (const ticker of expectedTickers) {
+      assert.match(host.innerHTML, new RegExp(`data-focus-ticker="${ticker}"`));
+    }
   } finally {
     global.document = previous.document;
     global.window = previous.window;
