@@ -1,5 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 const home = require("../assets/js/dashboard-product-summary.js");
 
 const payload = {
@@ -111,4 +114,189 @@ test("a sealed binding or invalid guard is still rejected", () => {
     home.currentResearchHtml(claimed, { market_session: "2026-11-06", publicationSurface: "LOCAL" }),
     /Chưa có quan sát sau niêm phong đủ điều kiện/
   );
+});
+
+test("home sectors replaces 'chưa có cơ sở xác định ngành dẫn dắt' with a pointer only when same-session leadership exists", () => {
+  const summary = {
+    as_of_session: "2026-09-10",
+    sector: {
+      available: true,
+      labeled: 120,
+      rows: [
+        { label: "Bất động sản", count: 50 },
+        { label: "Xây dựng", count: 40 },
+      ],
+    },
+  };
+
+  // Absent, unavailable, or different-session leadership keeps the old disclaimer
+  for (const ctx of [
+    null,
+    undefined,
+    { as_of_session: "2026-09-10", sector_leadership: { status: "UNAVAILABLE", groups: [] } },
+    { as_of_session: "2026-09-09", sector_leadership: { status: "AVAILABLE", groups: [{ sector_name: "Bất động sản", leadership_state: "LEADING" }] } },
+  ]) {
+    const html = home.homeSectorsHtml(summary, ctx);
+    assert.match(html, /chưa có cơ sở xác định ngành dẫn dắt/);
+    assert.doesNotMatch(html, /#cs-sector-rot-heading/);
+  }
+
+  // Same-session leadership replaces the sentence with a pointer to the leadership table
+  const sameSessionCtx = {
+    as_of_session: "2026-09-10",
+    sector_leadership: {
+      status: "AVAILABLE",
+      groups: [{ sector_name: "Bất động sản", leadership_state: "LEADING" }],
+    },
+  };
+  const linkedHtml = home.homeSectorsHtml(summary, sameSessionCtx);
+  assert.doesNotMatch(linkedHtml, /chưa có cơ sở xác định ngành dẫn dắt/);
+  assert.match(linkedHtml, /href="#cs-sector-rot-heading"/);
+  assert.match(linkedHtml, /Luân chuyển &amp; Dẫn dắt nhóm ngành/);
+});
+
+test("empty market-close and current-research blocks stay hidden and skip 404 fetches when undeclared; same-session data displays normally", async () => {
+  assert.equal(home.shouldFetchCurrentResearch({ market_session: "2026-09-10", publication_surface: "LOCAL" }), false);
+  assert.equal(home.shouldFetchCurrentResearch({ market_session: "2026-09-10", files: { "screen_snapshot.csv": {} } }), false);
+  assert.equal(home.shouldFetchCurrentResearch({ market_session: "2026-09-10", files: { "data/market_close_current_research.json": { sha256: "abc" } } }), true);
+  assert.equal(home.shouldFetchCurrentResearch({ market_session: "2026-09-10", market_close_current_research: { status: "CURRENT", source_session: "2026-09-10" } }), true);
+  assert.equal(home.shouldFetchCurrentResearch({ market_session: "2026-09-10", market_close_current_research: { status: "CURRENT", source_session: "2026-09-09" } }), false);
+
+  function loadHomeVm({ buildInfo, fetchMap }) {
+    const requests = [];
+    const sections = {};
+    const nodes = {};
+    const makeSection = (name) => {
+      const sec = { hidden: true };
+      sections[name] = sec;
+      return sec;
+    };
+    const makeNode = (id, sectionName) => {
+      const sec = sectionName ? makeSection(sectionName) : null;
+      const el = {
+        id,
+        innerHTML: "",
+        textContent: "",
+        className: "",
+        dataset: {},
+        closest: (sel) => (sel === "section" ? sec : null),
+        parentElement: sec,
+      };
+      nodes[id] = el;
+      return el;
+    };
+    makeNode("current-product-summary");
+    makeNode("dashboard-hero-banner");
+    makeNode("home-market-close", "marketClose");
+    makeNode("home-current-research", "currentResearch");
+    makeNode("home-sectors", "sectors");
+    makeNode("home-opportunities");
+    makeNode("home-risks");
+    makeNode("home-coverage");
+    makeNode("market-last-updated");
+
+    const listeners = {};
+    const document = {
+      readyState: "loading",
+      body: { dataset: { page: "dashboard" } },
+      getElementById: (id) => nodes[id] || null,
+      addEventListener: (name, cb) => {
+        (listeners[name] ||= []).push(cb);
+      },
+    };
+    const ctx = vm.createContext({
+      document,
+      console,
+      BUILD_INFO: buildInfo,
+      async fetch(url) {
+        requests.push(url);
+        if (Object.prototype.hasOwnProperty.call(fetchMap, url)) {
+          return { ok: true, json: async () => fetchMap[url] };
+        }
+        return { ok: false, status: 404 };
+      },
+    });
+    ctx.window = ctx;
+    const src = fs.readFileSync(path.join(__dirname, "../assets/js/dashboard-product-summary.js"), "utf8");
+    vm.runInContext(src, ctx, { filename: "dashboard-product-summary.js" });
+    return { ctx, requests, sections, nodes, listeners };
+  }
+
+  const baseSummary = {
+    contract_version: "dashboard_home_summary/v1",
+    as_of_session: "2026-09-10",
+    denominator: 100,
+    reference_ticker_count: 100,
+    price_available_count: 90,
+    price_unavailable_count: 10,
+    tactical_available_count: 85,
+    tactical_unavailable_count: 15,
+    session_breadth: { available: true, priced: 90, price_available: 90, up: 45, down: 35, flat: 10, unpriced: 10 },
+    research_stance: { available: true, counts: {} },
+    research_action_posture: { available: true, coverage: 100, counts: { WAIT_FOR_CONFIRMATION: 100 } },
+    tactical: { available: true, coverage: 85, counts: {} },
+    liquidity: { proxy_available: true, proxy_count: 80, execution_exact_ready: 0, execution_exact_established: false },
+    sector: { available: true, labeled: 90, rows: [{ label: "Bất động sản", count: 50 }] },
+  };
+
+  // Case A: Private build without market_close and without declared market_close_current_research
+  const envPrivate = loadHomeVm({
+    buildInfo: { schema_version: 1, build_id: "2026-09-10-local-abc", market_session: "2026-09-10", publication_surface: "LOCAL" },
+    fetchMap: { "data/dashboard_home_summary.json": baseSummary },
+  });
+  envPrivate.listeners.DOMContentLoaded.forEach((cb) => cb());
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(envPrivate.requests.includes("data/market_close_current_research.json"), false, "must not fetch undeclared current research file");
+  assert.equal(envPrivate.sections.marketClose.hidden, true, "empty market-close section must stay hidden");
+  assert.equal(envPrivate.sections.currentResearch.hidden, true, "empty current-research section must stay hidden");
+
+  // Trigger late capability-sync leadership event -> #home-sectors switches to pointer
+  assert.match(envPrivate.nodes["home-sectors"].innerHTML, /chưa có cơ sở xác định ngành dẫn dắt/);
+  envPrivate.ctx.VSDashboardOverview.syncHomeSectorsLeadership({
+    as_of_session: "2026-09-10",
+    sector_leadership: { status: "AVAILABLE", groups: [{ sector_name: "Bất động sản", leadership_state: "LEADING" }] },
+  });
+  assert.doesNotMatch(envPrivate.nodes["home-sectors"].innerHTML, /chưa có cơ sở xác định ngành dẫn dắt/);
+  assert.match(envPrivate.nodes["home-sectors"].innerHTML, /#cs-sector-rot-heading/);
+
+  // Case B: Build declaring market_close_current_research AND summary containing same-session market_close
+  const matchedSummary = {
+    ...baseSummary,
+    market_close: {
+      contract_version: "market_close_intelligence/v1",
+      session: "2026-09-10",
+      benchmark_index: { status: "AVAILABLE", close: 1300.5, change_points: 10.25, change_percent: 0.79, authority: "SYNTHETIC_REPUBLISHED" },
+      breadth: { status: "AVAILABLE", denominator: 90, advancing: 45, declining: 35, unchanged: 10 },
+      sectors: { status: "AVAILABLE", groups_with_more_decliners_than_advancers: 4, weakening: [] },
+      liquidity_status: "UNAVAILABLE",
+      foreign_flow_status: "UNAVAILABLE",
+      macro_usable_axes: [],
+    },
+  };
+  const matchedResearch = {
+    ...payload,
+    posthoc_benchmark: { ...payload.posthoc_benchmark, session: "2026-09-10" },
+  };
+  const envPresent = loadHomeVm({
+    buildInfo: {
+      schema_version: 1,
+      build_id: "2026-09-10-local-def",
+      market_session: "2026-09-10",
+      publication_surface: "LOCAL",
+      files: { "data/market_close_current_research.json": { sha256: "synthetic" } },
+    },
+    fetchMap: {
+      "data/dashboard_home_summary.json": matchedSummary,
+      "data/market_close_current_research.json": matchedResearch,
+    },
+  });
+  envPresent.listeners.DOMContentLoaded.forEach((cb) => cb());
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(envPresent.requests.includes("data/market_close_current_research.json"), true, "declared current research file must be fetched");
+  assert.equal(envPresent.sections.marketClose.hidden, false, "same-session market-close section must be visible");
+  assert.match(envPresent.nodes["home-market-close"].innerHTML, /1\.300,5/);
+  assert.equal(envPresent.sections.currentResearch.hidden, false, "same-session current-research section must be visible");
+  assert.match(envPresent.nodes["home-current-research"].innerHTML, /1\.725,36/);
 });

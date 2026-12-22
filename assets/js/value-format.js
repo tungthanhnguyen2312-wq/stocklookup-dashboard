@@ -772,6 +772,11 @@
     BREAKOUT_CONFIRMED_BY_RULE: "Bứt phá được quy tắc xác nhận",
     PULLBACK_TO_SUPPORT_IN_UPTREND: "Hồi về hỗ trợ trong xu hướng tăng",
     BREAKOUT_FAILURE: "Bứt phá thất bại",
+    SECTOR_LEADING: "Thuộc nhóm ngành dẫn dắt",
+    SECTOR_WEAKENING: "Nhóm ngành suy yếu",
+    BASE_ACCUMULATION: "Tích lũy nền giá",
+    PULLBACK_TO_SUPPORT: "Nhịp chỉnh về hỗ trợ",
+    MOMENTUM_CONTINUATION: "Tiếp diễn động lượng",
   });
 
   const EARNINGS_STATE_MAP = Object.freeze({

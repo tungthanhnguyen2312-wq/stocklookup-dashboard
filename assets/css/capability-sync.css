@@ -4,7 +4,7 @@
 
 .cs-section-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 0.9rem;
 }
 
@@ -13,6 +13,8 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   padding: 0.9rem 1rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cs-stat-label {
@@ -41,6 +43,8 @@
 .cs-bar-head {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.5rem;
   font-size: 0.82rem;
   color: rgba(226, 232, 240, 0.88);
   margin-bottom: 0.25rem;
@@ -82,6 +86,9 @@
   color: #e2e8f0;
   text-decoration: none;
   cursor: pointer;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
 .cs-chip:hover,
@@ -99,8 +106,12 @@
 
 .cs-strategy-cols {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 1rem;
+}
+.cs-strategy-cols > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cs-strategy-group-title {
@@ -124,7 +135,12 @@
   margin-bottom: 0.55rem;
   color: inherit;
   text-decoration: none;
+  min-width: 0;
+  max-width: 100%;
   transition: border-color 0.15s ease, background 0.15s ease;
+}
+.cs-strategy-item > div {
+  min-width: 0;
 }
 .cs-strategy-item:hover {
   border-color: rgba(32, 231, 207, 0.42);
@@ -156,8 +172,28 @@
 }
 
 .cs-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+.cs-entity-section {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cs-entity-table-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: rgba(226, 232, 240, 0.84);
+  letter-spacing: 0.02em;
+}
+
+.cs-sector-toolbar .btn-group {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .cs-table {
@@ -188,6 +224,10 @@
 .cs-table th.is-num,
 .cs-table td.is-num {
   text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cs-table td.is-num .cs-bar-track {
+  margin-left: auto;
 }
 .cs-table tbody tr:hover {
   background: rgba(32, 231, 207, 0.06);
@@ -216,7 +256,7 @@
 
 .cs-dossier-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 0.75rem;
 }
 .cs-kv-box {
@@ -224,6 +264,8 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   padding: 0.75rem 0.85rem;
+  min-width: 0;
+  max-width: 100%;
 }
 .cs-kv-box h6 {
   font-size: 0.76rem;
@@ -236,7 +278,8 @@
 .cs-kv-row {
   display: flex;
   justify-content: space-between;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
   font-size: 0.82rem;
   padding: 0.22rem 0;
   border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
@@ -345,7 +388,7 @@
 
 .cs-regime-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 0.7rem;
 }
 
@@ -364,6 +407,28 @@
   margin-left: 0.25rem;
 }
 
+.cs-provenance-details {
+  margin-top: 0.85rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+  min-width: 0;
+  max-width: 100%;
+}
+.cs-provenance-summary {
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: rgba(203, 213, 225, 0.78);
+  user-select: none;
+}
+.cs-provenance-summary:hover {
+  color: #f8fafc;
+}
+.cs-provenance-details[open] > .cs-provenance-bar {
+  margin-top: 0.45rem;
+  padding-top: 0;
+  border-top: none;
+}
 .cs-provenance-bar {
   margin-top: 0.85rem;
   padding-top: 0.6rem;
@@ -374,6 +439,9 @@
   font-size: 0.72rem;
   color: rgba(203, 213, 225, 0.72);
   line-height: 1.45;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .cs-provenance-bar strong {
   color: rgba(226, 232, 240, 0.86);
@@ -386,6 +454,26 @@
   padding: 0.05rem 0.3rem;
   border-radius: 4px;
   word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+.vs-content.investor-home .card,
+.vs-content.investor-home .card-body,
+.vs-content.investor-home .table-responsive {
+  min-width: 0;
+  max-width: 100%;
+}
+.vs-content.investor-home .card-header {
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+}
+.vs-content.investor-home .card-header > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.vs-content.investor-home .table-responsive {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 @media (max-width: 768px) {
@@ -399,11 +487,26 @@
   }
 }
 
+@media (max-width: 480px) {
+  .vs-content.investor-home .vs-link-action {
+    white-space: normal;
+  }
+  .cs-search-trigger {
+    padding: 0.22rem 0.5rem;
+    font-size: 0.74rem;
+  }
+  .vs-topbar .vs-topbar-nav {
+    max-width: calc(100vw - 16px);
+  }
+}
+
 /* Valuation & Coverage ("Định giá & độ phủ") + Market Close Turnover Proxy */
 .vc-panel {
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .vc-header {
@@ -495,6 +598,8 @@
   font-size: 0.81rem;
 }
 
+.vc-table th.vc-num,
+.vc-table td.vc-num,
 .vc-table .vc-num {
   text-align: right;
   white-space: nowrap;
@@ -587,6 +692,8 @@
   flex-direction: column;
   gap: 0.5rem;
   margin-bottom: 1rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .vc-local-value {

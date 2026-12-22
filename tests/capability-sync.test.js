@@ -216,3 +216,126 @@ test("capability-sync: HTML renderers include provenance, Producer RSI zones, an
   assert.match(localDossier, /61,4/);
   assert.match(localDossier, /28,50/);
 });
+
+test("capability-sync: splits entity classes from real sectors into a translated second table with raw-code tooltips", () => {
+  const synthetic = {
+    as_of_session: "2026-09-10",
+    contract_version: "dashboard_capability_sync_summary/v1",
+    sector_leadership: {
+      status: "AVAILABLE",
+      group_count: 8,
+      groups: [
+        { sector_name: "bank", leadership_state: "LEADING", observed_count: 6, universe_member_count: 6, advancing: 4, declining: 2, advance_ratio: 0.6667, above_ma20_ratio: 0.5, positive_momentum_ratio: 0.5, median_momentum_20d: 0.025 },
+        { sector_name: "Bất động sản", leadership_state: "LEADING", observed_count: 50, universe_member_count: 80, advancing: 30, declining: 12, advance_ratio: 0.6, above_ma20_ratio: 0.52, positive_momentum_ratio: 0.48, median_momentum_20d: 0.031 },
+        { sector_name: "corporate", leadership_state: "MIXED", observed_count: 20, universe_member_count: 25, advancing: 10, declining: 8, advance_ratio: 0.5, above_ma20_ratio: 0.45, positive_momentum_ratio: 0.4, median_momentum_20d: -0.012 },
+        { sector_name: "Xây dựng", leadership_state: "MIXED", observed_count: 40, universe_member_count: 60, advancing: 15, declining: 18, advance_ratio: 0.375, above_ma20_ratio: 0.3, positive_momentum_ratio: 0.25, median_momentum_20d: -0.02 },
+        { sector_name: "Dầu khí", leadership_state: "WEAKENING", observed_count: 8, universe_member_count: 10, advancing: 1, declining: 7, advance_ratio: 0.125, above_ma20_ratio: 0.125, positive_momentum_ratio: 0.125, median_momentum_20d: -0.055 },
+        { sector_name: "securities", leadership_state: "DATA_LIMITED", observed_count: 3, universe_member_count: 3, advancing: null, declining: null, advance_ratio: null, above_ma20_ratio: null, positive_momentum_ratio: null, median_momentum_20d: null },
+        { sector_name: "insurance", leadership_state: "DATA_LIMITED", observed_count: 2, universe_member_count: 2, advancing: null, declining: null, advance_ratio: null, above_ma20_ratio: null, positive_momentum_ratio: null, median_momentum_20d: null },
+        { sector_name: "finance_company", leadership_state: "DATA_LIMITED", observed_count: 1, universe_member_count: 1, advancing: null, declining: null, advance_ratio: null, above_ma20_ratio: null, positive_momentum_ratio: null, median_momentum_20d: null },
+      ],
+      provenance: {
+        as_of_session: "2026-09-10",
+        source_artifact_identity: "synthetic_sector_leadership:1234",
+        generated_at: "2026-09-10T15:00:00+07:00",
+        method: "current_market_sector_leadership_context/v1",
+        usability: "SCOPED_RESEARCH_DESCRIPTIVE_SECTOR_BREADTH",
+      },
+    },
+  };
+
+  assert.equal(cs.sectorHeadingText(synthetic), "Luân chuyển & Dẫn dắt 3 nhóm ngành");
+
+  const localHtml = cs.renderSectorRotationHtml(synthetic, "all", { publicationSurface: "LOCAL" });
+  assert.match(localHtml, /trên 3 nhóm ngành/);
+  assert.match(localHtml, /Tất cả \(3\)/);
+
+  const sectorTableMatch = localHtml.match(/<table class="cs-table" data-cs-sector-table="true">[\s\S]*?<\/table>/);
+  assert.ok(sectorTableMatch, "main sector table must render");
+  const sectorTable = sectorTableMatch[0];
+  assert.ok(sectorTable.includes("Bất động sản"));
+  assert.ok(sectorTable.includes("Xây dựng"));
+  assert.ok(sectorTable.includes("Dầu khí"));
+  for (const rawCode of ["bank", "corporate", "securities", "insurance", "finance_company"]) {
+    assert.ok(!sectorTable.includes(`>${rawCode}<`), `main sector table must not list raw entity class ${rawCode}`);
+  }
+
+  const entitySectionMatch = localHtml.match(/<div class="cs-entity-section[^>]*data-cs-entity-classes="true">[\s\S]*?<\/div>\s*<details/);
+  assert.ok(entitySectionMatch, "second table for entity classes must render");
+  const entitySection = entitySectionMatch[0];
+  assert.ok(entitySection.includes("Theo loại hình doanh nghiệp đã thẩm định"));
+  const expectedEntities = [
+    ["bank", "Ngân hàng"],
+    ["corporate", "Doanh nghiệp phi tài chính"],
+    ["securities", "Công ty chứng khoán"],
+    ["insurance", "Bảo hiểm"],
+    ["finance_company", "Công ty tài chính"],
+  ];
+  for (const [code, viName] of expectedEntities) {
+    assert.match(entitySection, new RegExp(`title="${code}"[^>]*>${viName}<`), `entity class ${code} must show Vietnamese name with raw code tooltip`);
+  }
+
+  // PUBLIC redacts momentum numbers in both tables
+  const pubHtml = cs.renderSectorRotationHtml(synthetic, "all");
+  assert.doesNotMatch(pubHtml, /\+3,10%|\+2,50%/);
+  assert.match(pubHtml, /Chỉ hiện trạng thái/);
+});
+
+test("capability-sync: reuses value-format.js setup tag labels as single source without a second dictionary", () => {
+  const src = fs.readFileSync(path.join(root, "assets/js/capability-sync.js"), "utf8");
+  assert.ok(!src.includes("SETUP_LABELS_VI"), "capability-sync.js must not maintain a second setup-tag dictionary");
+
+  const vf = require("../assets/js/value-format.js");
+  const synthetic = {
+    as_of_session: "2026-09-10",
+    contract_version: "dashboard_capability_sync_summary/v1",
+    technical_market_pulse: {
+      status: "AVAILABLE",
+      momentum_status: "AVAILABLE",
+      structure_status: "AVAILABLE",
+      setups_status: "AVAILABLE",
+      eligible_count: 1000,
+      momentum_record_count: 1500,
+      ma_breadth: {
+        ma20: { above: 335, total: 1000, status: "AVAILABLE" },
+      },
+      rsi_zones_status: "AVAILABLE",
+      rsi_zones: { OVERBOUGHT: 10, NEUTRAL: 900, OVERSOLD: 90 },
+      bos_state: { BULLISH_BOS_DETECTED_BY_RULE: 20, BEARISH_BOS_DETECTED_BY_RULE: 30 },
+      macd_state: { POSITIVE: 200, NEGATIVE: 800 },
+      boundary_readiness: { status: "AVAILABLE", confirmation_ready: 100, confirmation_conditional: 200, invalidation_ready: 150, invalidation_conditional: 50 },
+      setup_tag_counts: {
+        BREAKOUT_FAILURE: 4,
+        PRICE_VOLUME_DISTRIBUTION_RISK: 120,
+        PULLBACK_TO_SUPPORT_IN_UPTREND: 2,
+        RANGE_COMPRESSION: 80,
+        RANGE_EXPANSION: 95,
+        RELATIVE_STRENGTH_LAGGARD: 100,
+        SECTOR_LEADING: 45,
+        SECTOR_WEAKENING: 9,
+      },
+      provenance: {
+        as_of_session: "2026-09-10",
+        source_artifact_identity: "tactical_momentum_context:abcdef1234567890",
+        generated_at: "2026-09-10T15:00:00+07:00",
+        method: "tactical_momentum_context/v1",
+        usability: "NON_VOTING_DESCRIPTIVE_RESEARCH",
+      },
+    },
+  };
+
+  const pulseHtml = cs.renderTechnicalPulseHtml(synthetic);
+  for (const tag of Object.keys(synthetic.technical_market_pulse.setup_tag_counts)) {
+    const expectedLabel = vf.formatDomainState(tag, "setup_tag").label;
+    assert.ok(pulseHtml.includes(`>${expectedLabel}<`), `expected Vietnamese label "${expectedLabel}" for ${tag}`);
+    assert.ok(!pulseHtml.includes(tag.replace(/_/g, " ")), `raw English label must not appear for ${tag}`);
+  }
+
+  // Item 5: vi-VN decimal separator in displayed percentages (comma, not dot)
+  assert.ok(pulseHtml.includes("335/1.000 (33,5%)"), "MA breadth percentage must use vi-VN decimal comma");
+  assert.ok(!pulseHtml.includes("(33.5%)"), "English decimal point must not appear in displayed percentage");
+
+  // Item 6: long provenance id sits inside a closed <details> "Nguồn & phương pháp"
+  assert.match(pulseHtml, /<details class="cs-provenance-details" data-cs-provenance="true">\s*<summary class="cs-provenance-summary">Nguồn &amp; phương pháp<\/summary>/);
+  assert.ok(!pulseHtml.includes("<details class=\"cs-provenance-details\" open"), "provenance details must be closed by default");
+});
