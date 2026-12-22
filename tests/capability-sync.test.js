@@ -9,6 +9,34 @@ const cs = require("../assets/js/capability-sync.js");
 const summary = JSON.parse(fs.readFileSync(path.join(root, "data/capability_sync_summary.json"), "utf8"));
 const index = JSON.parse(fs.readFileSync(path.join(root, "data/technical_structure_index.json"), "utf8"));
 
+test("macro factors with states precede a closed, counted list of missing factors", () => {
+  const axes = [
+    { axis: "MARKET_BREADTH", state: "UNKNOWN", authority: "ABSENT" },
+    { axis: "EXACT_SESSION_BREADTH", state: "MIXED_BREADTH", authority: "CURRENT_SESSION_DESCRIPTIVE" },
+    { axis: "USD_PRESSURE", state: "UNKNOWN", authority: "OFFICIAL_SOURCE_ROUTE_ATTEMPTED", freshness_status: "stale" },
+    { axis: "FOREIGN_FLOW", state: "UNAVAILABLE", authority: "PRESENTATION_ONLY_NOT_ANALYTICAL", reason: "OBSERVATION_UNAVAILABLE" },
+    { axis: "NEW_AXIS", state: "NEW_STATE", authority: "NEW_AUTHORITY" },
+  ];
+  const fixture = { as_of_session: "2026-01-02", market_breadth_and_regime: {
+    macro_regime: { status: "AVAILABLE", overall_state: "INSUFFICIENT_EVIDENCE", axes },
+  } };
+  const html = cs.renderMacroRegimeHtml(fixture);
+  const [visible, collapsed] = html.split('<details class="cs-provenance-details cs-regime-missing">');
+  assert.match(visible, /Độ rộng thị trường \(mô tả đúng phiên\)/);
+  assert.match(visible, /title="CURRENT_SESSION_DESCRIPTIVE">Dữ liệu mô tả phiên hiện tại/);
+  assert.match(visible, /2026-01-02/);
+  assert.match(visible, /title="NEW_STATE">Trạng thái chưa có bản dịch/);
+  assert.match(visible, /title="NEW_AUTHORITY">Thông tin chưa có bản dịch/);
+  assert.match(collapsed, /Chưa có dữ liệu: 3 yếu tố/);
+  assert.equal((collapsed.match(/<li>/g) || []).length, 3);
+  assert.match(collapsed, /title="ABSENT">Chưa có dữ liệu đầu vào/);
+  assert.match(collapsed, /title="stale">Dữ liệu đã cũ/);
+  assert.match(collapsed, /title="OBSERVATION_UNAVAILABLE">Chưa có số liệu quan sát/);
+  assert.doesNotMatch(html.replace(/<[^>]*>/g, ""), /ABSENT|NEW_STATE|NEW_AUTHORITY|thiếu nguồn chính thức/);
+  fixture.market_breadth_and_regime.macro_regime.axes = [axes[1]];
+  assert.match(cs.renderMacroRegimeHtml(fixture), /Chưa có dữ liệu: 0 yếu tố/);
+});
+
 test("capability-sync: session coherence fails closed when BUILD_INFO or session is missing", () => {
   assert.equal(summary.contract_version, "dashboard_capability_sync_summary/v1");
   assert.equal(index.contract_version, "dashboard_technical_structure_index/v1");
