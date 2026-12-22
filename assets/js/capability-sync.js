@@ -51,7 +51,7 @@
     WEAKENING: { label: "Suy yếu", cls: "bs-amber" },
     LEADING_GROUPS_PRESENT: { label: "Có nhóm ngành dẫn dắt", cls: "bs-green" },
     INSUFFICIENT_EVIDENCE: { label: "Chưa đủ bằng chứng tổng hợp", cls: "bs-amber" },
-    UNKNOWN: { label: "Chưa xác định (thiếu nguồn chính thức)", cls: "bs-gray" },
+    UNKNOWN: { label: "Chưa xác định", cls: "bs-gray" },
     UNAVAILABLE: { label: "Chưa có dữ liệu", cls: "bs-gray" },
   };
 
@@ -64,18 +64,45 @@
     FX_PRESSURE: "Áp lực tỷ giá USD/VND (SBV)",
     CREDIT_CONTEXT: "Tăng trưởng tín dụng nội địa",
     DOMESTIC_LIQUIDITY: "Thanh khoản hệ thống ngân hàng",
-    EXACT_SESSION_BREADTH: "Độ rộng đúng phiên",
+    EXACT_SESSION_BREADTH: "Độ rộng thị trường (mô tả đúng phiên)",
     FOREIGN_FLOW: "Dòng tiền khối ngoại",
     LEADERSHIP_DETERIORATION: "Suy yếu nhóm dẫn dắt",
     LEADERSHIP_PERSISTENCE: "Độ bền nhóm dẫn dắt",
     LIQUIDITY_RISK_APPETITE: "Khẩu vị rủi ro thanh khoản",
-    MARKET_BREADTH: "Độ rộng thị trường",
+    MARKET_BREADTH: "Độ rộng thị trường (theo dữ liệu độ rộng riêng)",
     PARTICIPATION: "Mức độ tham gia",
     PRICE_REGIME: "Chế độ xu hướng giá",
     SECTOR_PARTICIPATION: "Mức độ tham gia theo ngành",
     SECTOR_RELATIVE_STRENGTH: "Sức mạnh tương đối ngành",
     VOLATILITY_STRESS: "Áp lực biến động",
   };
+
+  const REGIME_CONTEXT_VI = {
+    ABSENT: "Chưa có dữ liệu đầu vào",
+    CURRENT_SESSION_DESCRIPTIVE: "Dữ liệu mô tả phiên hiện tại",
+    CURRENT_CROSS_SECTIONAL_DESCRIPTIVE: "So sánh các nhóm trong phiên hiện tại",
+    PRESENTATION_ONLY_NOT_ANALYTICAL: "Chỉ có thông tin trình bày, chưa có dữ liệu phân tích",
+    OFFICIAL_SOURCE_ROUTE_ATTEMPTED: "Đã thử lấy dữ liệu từ nguồn chính thức",
+    OFFICIAL_PUBLIC_SOURCE: "Nguồn công khai chính thức",
+    stale: "Dữ liệu đã cũ",
+    expiring: "Dữ liệu gần hết hạn sử dụng",
+    current: "Dữ liệu còn hiệu lực",
+    unknown: "Chưa xác định độ mới của dữ liệu",
+    NO_EXPLICIT_BREADTH_ARTIFACT_IDENTITY: "Chưa có bộ dữ liệu độ rộng được xác định rõ",
+    IMPROVING_AND_LAGGING_REQUIRE_A_PRIOR_COMPARABLE_SESSION_AND_ARE_NOT_EMITTED: "Cần phiên trước có thể so sánh",
+    OBSERVATION_FRESHNESS_NOT_CURRENT: "Dữ liệu chưa đủ mới",
+    OBSERVATION_AUTHORITY_NOT_QUALIFIED: "Nguồn dữ liệu chưa đủ điều kiện",
+    OBSERVATION_UNAVAILABLE: "Chưa có số liệu quan sát",
+    FRED_OBSERVATION_STALE_OR_UNKNOWN: "Dữ liệu FRED đã cũ hoặc chưa xác định độ mới",
+  };
+
+  function regimeContextHtml(value, fallback) {
+    if (!value) return esc(fallback || MISSING_TEXT);
+    const label = Object.prototype.hasOwnProperty.call(REGIME_CONTEXT_VI, value)
+      ? REGIME_CONTEXT_VI[value]
+      : /^[A-Z][A-Z0-9_]*$/.test(value) ? "Thông tin chưa có bản dịch" : value;
+    return `<span title="${esc(value)}">${esc(label)}</span>`;
+  }
 
   const ENTITY_CLASS_VI = Object.freeze({
     bank: "Ngân hàng",
@@ -289,7 +316,7 @@
     if (Object.prototype.hasOwnProperty.call(REGIME_STATE_VI, state)) {
       return REGIME_STATE_VI[state];
     }
-    return { label: state, cls: "bs-blue" };
+    return { label: "Trạng thái chưa có bản dịch", cls: "bs-blue" };
   }
 
   function isSessionCoherent(payload, buildInfo) {
@@ -665,23 +692,40 @@
       return `<p class="cockpit-note mb-2">${MISSING_TEXT} chế độ vĩ mô cho phiên hiện tại.</p>${provHtml}`;
     }
     const overall = regimeStateMeta(mr.overall_state);
-    const axesHtml = (mr.axes || []).map((a) => {
+    const available = [];
+    const missing = [];
+    for (const a of mr.axes || []) {
       const st = regimeStateMeta(a.state);
-      const label = AXIS_LABELS_VI[a.axis] || a.axis;
-      const meta = [a.source, a.as_of_date].filter(Boolean).join(" · ");
-      return `<div class="cs-stat-card">
-        <div class="cs-stat-label"><span>${esc(label)}</span></div>
-        <div class="mb-1">${badge(st.label, st.cls)}</div>
-        ${meta ? `<div class="cockpit-note mb-0">${esc(meta)}</div>` : `<div class="cockpit-note mb-0">${esc(a.authority === "OFFICIAL_PUBLIC_SOURCE" ? "Nguồn chính thức" : (a.authority || "Chưa có chuỗi chính thức"))}</div>`}
-      </div>`;
-    }).join("");
+      const label = `<span title="${esc(a.axis)}">${esc(AXIS_LABELS_VI[a.axis] || "Yếu tố chưa có tên tiếng Việt")}</span>`;
+      const basis = regimeContextHtml(a.authority, "Chưa có thông tin nguồn");
+      const source = a.source ? ` · ${esc(a.source)}` : "";
+      const freshness = a.freshness_status ? ` · ${regimeContextHtml(a.freshness_status)}` : "";
+      const reason = a.reason ? ` · ${regimeContextHtml(a.reason)}` : "";
+      const session = a.as_of_date || a.reporting_period ||
+        (["CURRENT_SESSION_DESCRIPTIVE", "CURRENT_CROSS_SECTIONAL_DESCRIPTIVE"].includes(a.authority)
+          ? summary.as_of_session : null);
+      const period = ` · ${esc(session || "Chưa có ngày dữ liệu")}`;
+      if (!a.state || ["UNKNOWN", "UNAVAILABLE", "INSUFFICIENT_EVIDENCE"].includes(a.state)) {
+        missing.push(`<li>${label} — ${badge(st.label, st.cls, a.state)} · ${basis}${source}${freshness}${reason}${a.as_of_date ? period : ""}</li>`);
+      } else {
+        available.push(`<div class="cs-stat-card">
+          <div class="cs-stat-label">${label}</div>
+          <div class="mb-1">${badge(st.label, st.cls, a.state)}</div>
+          <div class="cockpit-note mb-0">${basis}${source}${period}${freshness}${reason}</div>
+        </div>`);
+      }
+    }
 
     return `
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-        <div><strong>Trạng thái tổng hợp:</strong> ${badge(overall.label, overall.cls)}</div>
+        <div><strong>Trạng thái tổng hợp:</strong> ${badge(overall.label, overall.cls, mr.overall_state)}</div>
         <span class="cockpit-note mb-0">Phiên ${esc(summary.as_of_session || MISSING_TEXT)} · Các trục độc lập, không suy diễn thành dự báo cổ phiếu.</span>
       </div>
-      <div class="cs-regime-grid">${axesHtml}</div>
+      <div class="cs-regime-grid">${available.join("")}</div>
+      <details class="cs-provenance-details cs-regime-missing">
+        <summary class="cs-provenance-summary">Chưa có dữ liệu: ${missing.length} yếu tố</summary>
+        <ul class="cockpit-note mb-0">${missing.join("")}</ul>
+      </details>
       ${provHtml}
     `;
   }

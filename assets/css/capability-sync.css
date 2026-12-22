@@ -392,6 +392,15 @@
   gap: 0.7rem;
 }
 
+.cs-regime-grid .cs-stat-card,
+.cs-regime-missing {
+  overflow-wrap: anywhere;
+}
+
+.cs-regime-missing li {
+  margin-top: 0.45rem;
+}
+
 .cs-tooltip-q {
   display: inline-flex;
   align-items: center;

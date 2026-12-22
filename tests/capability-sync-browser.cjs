@@ -140,11 +140,37 @@ async function run() {
       }, sessionId);
       await cdp.send("Page.navigate", { url: `${baseUrl}/${relUrl}` }, sessionId);
       await sleep(1600);
+      for (let attempt = 0; attempt < 30; attempt++) {
+        if (await evalJs(`document.readyState === "complete" && !!window.VSCapabilitySync`)) break;
+        await sleep(500);
+      }
     }
 
     const summary = JSON.parse(fs.readFileSync(path.join(ROOT, "data/capability_sync_summary.json"), "utf8"));
     const buildInfo = JSON.parse(fs.readFileSync(path.join(ROOT, "data/build_info.json"), "utf8"));
     const isSameSession = summary.as_of_session === buildInfo.market_session;
+
+    const macroFactors = [];
+    for (const [page, hostId] of [["dashboard.html", "cs-dashboard-macro-regime"], ["macro.html", "cs-macro-regime"]]) {
+      for (const width of [1024, 375]) {
+        await openPage(page, width, 844);
+        const result = await evalJs(`(() => {
+          const host = document.getElementById(${JSON.stringify(hostId)});
+          const details = host?.querySelector(".cs-regime-missing");
+          return {
+            count: details?.querySelector("summary")?.textContent,
+            closed: details?.open === false,
+            cards: host?.querySelectorAll(".cs-regime-grid .cs-stat-card").length,
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
+          };
+        })()`);
+        assert.ok(result.closed, `${page} ${width}: missing factors must start closed`);
+        assert.match(result.count, /Chưa có dữ liệu: \d+ yếu tố/);
+        assert.ok(result.overflow <= 4, `${page} ${width}: overflow ${result.overflow}px`);
+        macroFactors.push({ page, width, ...result });
+      }
+    }
+    console.log(JSON.stringify({ macroFactors }));
 
     // 1. Desktop Dashboard (1440x900)
     await openPage("dashboard.html", 1440, 900);
