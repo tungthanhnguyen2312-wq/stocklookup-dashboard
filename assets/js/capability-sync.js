@@ -77,18 +77,13 @@
     VOLATILITY_STRESS: "Áp lực biến động",
   };
 
-  const SETUP_LABELS_VI = {
-    BREAKOUT_CONFIRMED_BY_RULE: "Breakout xác nhận",
-    EARLY_REVERSAL_STRUCTURE: "Cấu trúc đảo chiều sớm",
-    NEAR_SUPPORT: "Gần vùng hỗ trợ",
-    NEAR_RESISTANCE: "Gần vùng kháng cự",
-    SECTOR_LEADING: "Thuộc nhóm ngành dẫn dắt",
-    TECHNICAL_DETERIORATION: "Kỹ thuật suy yếu",
-    BASE_ACCUMULATION: "Tích lũy nền giá",
-    PULLBACK_TO_SUPPORT: "Nhịp chỉnh về hỗ trợ",
-    MOMENTUM_CONTINUATION: "Tiếp diễn động lượng",
-    RELATIVE_STRENGTH_LEADER: "Dẫn đầu sức mạnh tương đối",
-  };
+  const ENTITY_CLASS_VI = Object.freeze({
+    bank: "Ngân hàng",
+    corporate: "Doanh nghiệp phi tài chính",
+    securities: "Công ty chứng khoán",
+    insurance: "Bảo hiểm",
+    finance_company: "Công ty tài chính",
+  });
 
   const BOS_LABELS_VI = {
     BULLISH_BOS_DETECTED_BY_RULE: { label: "BOS Tăng", cls: "bs-green" },
@@ -160,6 +155,34 @@
       try { return require("./session-coherence.js"); } catch (err) { return null; }
     }
     return null;
+  }
+
+  function getValueFormat() {
+    if (typeof window !== "undefined" && window.VSValueFormat) return window.VSValueFormat;
+    if (typeof require === "function") {
+      try { return require("./value-format.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
+  function normalizeGroupKey(name) {
+    return String(name == null ? "" : name).trim().toLowerCase();
+  }
+
+  function isEntityClassGroup(group) {
+    const key = normalizeGroupKey(group && group.sector_name);
+    return Boolean(key && Object.prototype.hasOwnProperty.call(ENTITY_CLASS_VI, key));
+  }
+
+  function partitionSectorGroups(groups) {
+    const sectors = [];
+    const entityClasses = [];
+    for (const g of Array.isArray(groups) ? groups : []) {
+      if (!g || typeof g !== "object") continue;
+      if (isEntityClassGroup(g)) entityClasses.push(g);
+      else sectors.push(g);
+    }
+    return { sectors, entityClasses };
   }
 
   function resolvePublicationSurface(explicitOrBuildInfo) {
@@ -241,7 +264,12 @@
   }
 
   function setupLabel(tag) {
-    return SETUP_LABELS_VI[tag] || String(tag || "").replace(/_/g, " ");
+    const vf = getValueFormat();
+    if (vf && typeof vf.formatDomainState === "function") {
+      const formatted = vf.formatDomainState(tag, "setup_tag");
+      if (formatted && formatted.known) return formatted.label;
+    }
+    return String(tag || "").replace(/_/g, " ");
   }
 
   function strategyLabel(id, summary) {
@@ -284,8 +312,16 @@
 
   function sectorHeadingText(summary) {
     const sec = summary && summary.sector_leadership;
-    if (sec && sec.status === "AVAILABLE" && isFiniteNum(sec.group_count)) {
-      return `Luân chuyển & Dẫn dắt ${sec.group_count.toLocaleString("vi-VN")} nhóm ngành`;
+    if (sec && sec.status === "AVAILABLE") {
+      if (Array.isArray(sec.groups) && sec.groups.length > 0) {
+        const { sectors } = partitionSectorGroups(sec.groups);
+        if (sectors.length > 0) {
+          return `Luân chuyển & Dẫn dắt ${sectors.length.toLocaleString("vi-VN")} nhóm ngành`;
+        }
+      }
+      if (isFiniteNum(sec.group_count)) {
+        return `Luân chuyển & Dẫn dắt ${sec.group_count.toLocaleString("vi-VN")} nhóm ngành`;
+      }
     }
     return "Luân chuyển & Dẫn dắt nhóm ngành";
   }
@@ -301,14 +337,17 @@
     const usabilityKey = p.usability || "NON_VOTING_DESCRIPTIVE_RESEARCH";
     const usability = USABILITY_VI[usabilityKey] || usabilityKey;
 
-    return `<div class="cs-provenance-bar" data-cs-provenance="true">
-      <span><strong>Phiên dữ liệu:</strong> ${esc(session || MISSING_TEXT)}</span>
-      <span><strong>Kỳ:</strong> ${esc(period || MISSING_TEXT)}</span>
-      <span><strong>Phương pháp:</strong> <code>${esc(method || MISSING_TEXT)}</code></span>
-      <span><strong>Nguồn Producer:</strong> <code title="${esc(sourceId || "")}">${esc(sourceId || MISSING_TEXT)}</code></span>
-      <span><strong>Thời điểm tạo:</strong> <code>${esc(genAt || MISSING_TEXT)}</code></span>
-      <span><strong>Mức sử dụng:</strong> ${esc(usability)}</span>
-    </div>`;
+    return `<details class="cs-provenance-details" data-cs-provenance="true">
+      <summary class="cs-provenance-summary">Nguồn &amp; phương pháp</summary>
+      <div class="cs-provenance-bar">
+        <span><strong>Phiên dữ liệu:</strong> ${esc(session || MISSING_TEXT)}</span>
+        <span><strong>Kỳ:</strong> ${esc(period || MISSING_TEXT)}</span>
+        <span><strong>Phương pháp:</strong> <code>${esc(method || MISSING_TEXT)}</code></span>
+        <span><strong>Nguồn Producer:</strong> <code title="${esc(sourceId || "")}">${esc(sourceId || MISSING_TEXT)}</code></span>
+        <span><strong>Thời điểm tạo:</strong> <code>${esc(genAt || MISSING_TEXT)}</code></span>
+        <span><strong>Mức sử dụng:</strong> ${esc(usability)}</span>
+      </div>
+    </details>`;
   }
 
   function filterTechnicalTickers(tickersMap, filters) {
@@ -402,7 +441,7 @@
           }
           const pct = (m.above / m.total) * 100;
           return `<div class="cs-bar-row">
-            <div class="cs-bar-head"><span>${esc(item.label)}</span><span>${m.above}/${m.total} (${pct.toFixed(1)}%)</span></div>
+            <div class="cs-bar-head"><span>${esc(item.label)}</span><span>${fmtPairCount(m.above, m.total)} (${fmtNum(pct, 1)}%)</span></div>
             <div class="cs-bar-track"><div class="cs-bar-fill ${item.cls}" style="width:${pct.toFixed(1)}%"></div></div>
           </div>`;
         }).join("");
@@ -418,7 +457,7 @@
         rsiCountLabel = `${rsiTotal.toLocaleString("vi-VN")} mã`;
         const segments = zoneEntries.map((item) => {
           const pct = (item.count / rsiTotal) * 100;
-          return `<div class="cs-bar-fill ${item.meta.barCls}" style="width:${pct.toFixed(1)}%" title="${esc(item.meta.label)}: ${item.count} mã (${pct.toFixed(1)}%)"></div>`;
+          return `<div class="cs-bar-fill ${item.meta.barCls}" style="width:${pct.toFixed(1)}%" title="${esc(item.meta.label)}: ${fmtCount(item.count)} mã (${fmtNum(pct, 1)}%)"></div>`;
         }).join("");
         const kvRows = zoneEntries.map((item) => {
           const vCls = item.meta.valCls ? ` ${item.meta.valCls}` : "";
@@ -449,7 +488,7 @@
       setupsHtml = `<div class="cockpit-note">Nhãn mẫu hình chiến thuật: ${MISSING_TEXT}.</div>`;
     } else {
       const chips = Object.entries(pulse.setup_tag_counts).slice(0, 10).map(([tag, cnt]) => {
-        return `<a class="cs-chip" href="investment-workspace.html?view=technical&setup=${encodeURIComponent(tag)}">
+        return `<a class="cs-chip" href="investment-workspace.html?view=technical&setup=${encodeURIComponent(tag)}" data-setup-tag="${esc(tag)}">
           <span>${esc(setupLabel(tag))}</span><span class="cs-chip-count">${fmtCount(cnt)}</span>
         </a>`;
       }).join("");
@@ -491,14 +530,15 @@
     }
 
     const local = isLocalSurface(options);
-    const totalGroups = isFiniteNum(sec.group_count) ? sec.group_count : groups.length;
-    const filtered = groups.filter((g) => {
+    const { sectors, entityClasses } = partitionSectorGroups(groups);
+    const totalSectors = sectors.length;
+    const filtered = sectors.filter((g) => {
       if (filterMode === "leading") return g.leadership_state === "LEADING" || g.leadership_state === "BROAD_STRENGTH";
       if (filterMode === "weak") return g.leadership_state === "WEAK" || g.leadership_state === "LAGGING" || g.leadership_state === "WEAKENING";
       return true;
     });
 
-    const rows = filtered.map((g) => {
+    const renderGroupRow = (g, isEntity) => {
       const lead = LEADERSHIP_VI[g.leadership_state] || LEADERSHIP_VI.UNKNOWN;
       const hasAdvRatio = isFiniteNum(g.advance_ratio);
       const advCell = hasAdvRatio
@@ -509,30 +549,61 @@
       const momCell = hasMom
         ? (local && isFiniteNum(g.median_momentum_20d) ? fmtPct(g.median_momentum_20d, 2) : '<span class="cockpit-note" data-public-status-only="true">Chỉ hiện trạng thái</span>')
         : "—";
+      const obsText = isFiniteNum(g.observed_count) ? g.observed_count.toLocaleString("vi-VN") : "—";
+      const uniText = isFiniteNum(g.universe_member_count) ? g.universe_member_count.toLocaleString("vi-VN") : "—";
+      const advText = isFiniteNum(g.advancing) ? g.advancing.toLocaleString("vi-VN") : "—";
+      const decText = isFiniteNum(g.declining) ? g.declining.toLocaleString("vi-VN") : "—";
+      const rawName = String(g.sector_name || "").trim();
+      const entityKey = isEntity ? normalizeGroupKey(rawName) : "";
+      const nameHtml = isEntity
+        ? `<strong title="${esc(rawName)}" data-entity-class="${esc(entityKey)}">${esc(ENTITY_CLASS_VI[entityKey] || rawName)}</strong>`
+        : `<strong>${esc(rawName)}</strong>`;
       return `<tr>
-        <td><strong>${esc(g.sector_name)}</strong></td>
+        <td>${nameHtml}</td>
         <td>${badge(lead.label, lead.cls)}</td>
-        <td class="is-num">${g.observed_count != null ? g.observed_count : "—"} / ${g.universe_member_count != null ? g.universe_member_count : "—"}</td>
-        <td class="is-num"><span class="val-pos">${g.advancing ?? "—"}</span> / <span class="val-neg">${g.declining ?? "—"}</span></td>
+        <td class="is-num">${obsText} / ${uniText}</td>
+        <td class="is-num"><span class="val-pos">${advText}</span> / <span class="val-neg">${decText}</span></td>
         <td class="is-num">${advCell}</td>
         <td class="is-num">${fmtSharePct(g.above_ma20_ratio)}</td>
         <td class="is-num">${fmtSharePct(g.positive_momentum_ratio)}</td>
         <td class="is-num ${momCls}">${momCell}</td>
       </tr>`;
-    }).join("");
+    };
+
+    const rows = filtered.map((g) => renderGroupRow(g, false)).join("");
+    const entityTableHtml = entityClasses.length
+      ? `<div class="cs-entity-section mt-3" data-cs-entity-classes="true">
+          <h6 class="cs-entity-table-title mb-2">Theo loại hình doanh nghiệp đã thẩm định</h6>
+          <div class="cs-table-wrap">
+            <table class="cs-table cs-entity-table">
+              <thead><tr>
+                <th>Loại hình doanh nghiệp</th>
+                <th>Trạng thái dẫn dắt</th>
+                <th class="is-num">Quan sát / Tổng</th>
+                <th class="is-num">Tăng / Giảm</th>
+                <th class="is-num">% Tăng</th>
+                <th class="is-num">% Trên MA20</th>
+                <th class="is-num">% Động lượng +</th>
+                <th class="is-num">Trung vị Mom 20D</th>
+              </tr></thead>
+              <tbody>${entityClasses.map((g) => renderGroupRow(g, true)).join("")}</tbody>
+            </table>
+          </div>
+        </div>`
+      : "";
 
     return `
-      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-        <p class="cockpit-note mb-0">Phân loại dẫn dắt và độ rộng trên ${totalGroups.toLocaleString("vi-VN")} nhóm ngành (phiên ${esc(summary.as_of_session || MISSING_TEXT)}).</p>
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 cs-sector-toolbar">
+        <p class="cockpit-note mb-0">Phân loại dẫn dắt và độ rộng trên ${totalSectors.toLocaleString("vi-VN")} nhóm ngành (phiên ${esc(summary.as_of_session || MISSING_TEXT)}).</p>
         <div class="btn-group btn-group-sm" role="group" aria-label="Lọc nhóm ngành">
-          <button type="button" class="btn btn-outline-light ${!filterMode || filterMode === "all" ? "active" : ""}" data-cs-sec-filter="all">Tất cả (${totalGroups})</button>
+          <button type="button" class="btn btn-outline-light ${!filterMode || filterMode === "all" ? "active" : ""}" data-cs-sec-filter="all">Tất cả (${totalSectors.toLocaleString("vi-VN")})</button>
           <button type="button" class="btn btn-outline-light ${filterMode === "leading" ? "active" : ""}" data-cs-sec-filter="leading">Dẫn dắt</button>
           <button type="button" class="btn btn-outline-light ${filterMode === "weak" ? "active" : ""}" data-cs-sec-filter="weak">Suy yếu</button>
         </div>
       </div>
       ${!local ? `<p class="cockpit-note mb-2" data-public-status-note="true">${esc(PUBLIC_STATUS_ONLY_NOTE)}.</p>` : ""}
       <div class="cs-table-wrap">
-        <table class="cs-table">
+        <table class="cs-table" data-cs-sector-table="true">
           <thead><tr>
             <th>Nhóm ngành</th>
             <th>Trạng thái dẫn dắt</th>
@@ -546,6 +617,7 @@
           <tbody>${rows || '<tr><td colspan="8" class="cockpit-note">Không có nhóm ngành nào khớp bộ lọc.</td></tr>'}</tbody>
         </table>
       </div>
+      ${entityTableHtml}
       ${provHtml}
     `;
   }
@@ -834,6 +906,16 @@
   }
 
   function bootDashboardPage(summary) {
+    if (typeof window !== "undefined") {
+      window.__VS_CAPABILITY_SYNC_SUMMARY = summary;
+      if (window.VSDashboardOverview && typeof window.VSDashboardOverview.syncHomeSectorsLeadership === "function") {
+        window.VSDashboardOverview.syncHomeSectorsLeadership(summary);
+      }
+    }
+    if (typeof document !== "undefined" && typeof CustomEvent === "function") {
+      document.dispatchEvent(new CustomEvent("vs:capability-sync-summary", { detail: summary }));
+    }
+
     const sectorHeading = document.getElementById("cs-sector-rot-heading");
     if (sectorHeading) sectorHeading.textContent = sectorHeadingText(summary);
 
@@ -908,7 +990,7 @@
         <input id="cs-tech-q" class="form-control form-control-sm" placeholder="Lọc theo mã…" value="${esc(state.query)}">
         <select id="cs-tech-strategy" class="form-select form-select-sm" aria-label="Lọc theo chiến lược">
           <option value="">Tất cả chiến lược</option>
-          ${strategies.map((s) => `<option value="${esc(s.id)}" ${state.strategy === s.id ? "selected" : ""}>${esc(s.label_vi)}${isFiniteNum(s.eligible_count) ? ` (${s.eligible_count})` : ""}</option>`).join("")}
+          ${strategies.map((s) => `<option value="${esc(s.id)}" ${state.strategy === s.id ? "selected" : ""}>${esc(s.label_vi)}${isFiniteNum(s.eligible_count) ? ` (${s.eligible_count.toLocaleString("vi-VN")})` : ""}</option>`).join("")}
         </select>
         <select id="cs-tech-setup" class="form-select form-select-sm" aria-label="Lọc theo mẫu hình">
           <option value="">Tất cả setup</option>
@@ -1120,10 +1202,13 @@
     INDEX_URL,
     MISMATCH_CONTAINER_IDS,
     PRODUCER_RSI_ZONES,
+    ENTITY_CLASS_VI,
     PUBLIC_STATUS_ONLY_NOTE,
     resolvePublicationSurface,
     isSessionCoherent,
     canMountGlobalSearch,
+    partitionSectorGroups,
+    setupLabel,
     sectorHeadingText,
     renderProvenanceBarHtml,
     filterTechnicalTickers,
