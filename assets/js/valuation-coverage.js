@@ -1337,7 +1337,7 @@
     let naCount = 0;
     let anyRedactedOnPublic = false;
 
-    const rowsHtml = methodIds.map((methodId) => {
+    const rows = methodIds.map((methodId) => {
       const rec = methodsMap[methodId];
       const cls = classifyMethodRecord(methodId, rec);
       if (cls.authorityClass === "OFFICIAL") officialCount += 1;
@@ -1397,7 +1397,7 @@
             .join(" ")}</div>`
         : "";
 
-      return `<tr class="vc-method-row vc-row-${cls.authorityClass.toLowerCase()}" data-vc-method="${esc(methodId)}" data-vc-authority="${esc(cls.authorityClass)}" data-vc-usable="${cls.hasUsableValue ? "true" : "false"}">` +
+      const html = `<tr class="vc-method-row vc-row-${cls.authorityClass.toLowerCase()}" data-vc-method="${esc(methodId)}" data-vc-authority="${esc(cls.authorityClass)}" data-vc-usable="${cls.hasUsableValue ? "true" : "false"}">` +
         `<td class="vc-col-method">` +
           `<div class="vc-method-name">${esc(methodLabel)}</div>` +
           `<div class="vc-badges-inline">` +
@@ -1420,7 +1420,29 @@
         `</td>` +
         `<td class="vc-col-reasons">${reasonsHtml}${limitationsHtml}</td>` +
       `</tr>`;
-    }).join("");
+      return { html, hasValue: cls.hasUsableValue || Boolean(localLine) };
+    });
+    // Methods without any value are folded under their count, so the ones with a value read first.
+    const valueRowsHtml = rows.filter((row) => row.hasValue).map((row) => row.html).join("");
+    const emptyRows = rows.filter((row) => !row.hasValue);
+    const tableHtml = (body) => `<div class="table-responsive">` +
+      `<table class="cockpit-table vc-table">` +
+        `<thead><tr>` +
+          `<th>Phương pháp &amp; bậc thẩm quyền</th>` +
+          `<th>${isPublic ? "Trạng thái dữ liệu" : "Giá trị / Trạng thái"}</th>` +
+          `<th>Tình trạng &amp; mức sử dụng</th>` +
+          `<th>Ngày, kỳ báo cáo &amp; nguồn</th>` +
+          `<th>Lý do &amp; giới hạn từ nguồn phát hành</th>` +
+        `</tr></thead>` +
+        `<tbody>${body}</tbody>` +
+      `</table>` +
+    `</div>`;
+    const emptyRowsHtml = emptyRows.length
+      ? `<details class="vc-empty-methods" data-vc-empty-methods="${formatInt(emptyRows.length)}">` +
+          `<summary>${valueRowsHtml ? `${formatInt(emptyRows.length)} phương pháp chưa có số` : "Chưa phương pháp nào có số"}: bấm để xem lý do</summary>` +
+          tableHtml(emptyRows.map((row) => row.html).join("")) +
+        `</details>`
+      : "";
 
     const countsStrip = [
       `<span class="vc-badge vc-badge-official">Chính thức: ${formatInt(officialCount)}</span>`,
@@ -1449,18 +1471,7 @@
         `<div class="vc-counts-strip">${countsStrip}</div>` +
       `</div>` +
       `${publicBannerHtml}${localNoteHtml}` +
-      `<div class="table-responsive">` +
-        `<table class="cockpit-table vc-table">` +
-          `<thead><tr>` +
-            `<th>Phương pháp &amp; bậc thẩm quyền</th>` +
-            `<th>${isPublic ? "Trạng thái dữ liệu" : "Giá trị / Trạng thái"}</th>` +
-            `<th>Tình trạng &amp; mức sử dụng</th>` +
-            `<th>Ngày, kỳ báo cáo &amp; nguồn</th>` +
-            `<th>Lý do &amp; giới hạn từ nguồn phát hành</th>` +
-          `</tr></thead>` +
-          `<tbody>${rowsHtml}</tbody>` +
-        `</table>` +
-      `</div>` +
+      `${valueRowsHtml ? tableHtml(valueRowsHtml) : ""}${emptyRowsHtml}` +
       `${renderProvenanceBarHtml({
         session,
         reportingPeriod: "Ghi rõ trên từng phương pháp",

@@ -82,7 +82,14 @@ test("ticker panel shows LOCAL values only on LOCAL; PUBLIC ignores a supplied L
   assert.match(localText, /LOCAL: 9,88/);
   assert.match(localText, /Chỉ để tham khảo/);
   assert.match(localText, /Giữ lại theo chính sách nguồn dữ liệu/);
-  assert.doesNotMatch(local, /<details/);
+  // Every method with a value reads before the fold; only methods without one sit inside it.
+  const [shown, folded, ...rest] = local.split("<details");
+  assert.equal(rest.length, 0);
+  assert.equal((shown.match(/data-vc-local-method=/g) || []).length, 3);
+  assert.match(folded, /^ class="vc-empty-methods" data-vc-empty-methods="1"/);
+  assert.match(stripTags(folded), /1 phương pháp chưa có số/);
+  assert.match(folded, /data-vc-method="EBITDA"/);
+  assert.doesNotMatch(folded, /data-vc-local-method=/);
   assert.doesNotMatch(localText, RAW_CODE);
   assert.doesNotMatch(localText, /chưa có nhãn tiếng Việt/);
 
