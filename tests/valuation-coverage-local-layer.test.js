@@ -55,6 +55,17 @@ test("parameterised and real Producer reason codes map to Vietnamese labels", ()
   }
 });
 
+test("codes used by values read from original filings have Vietnamese labels", () => {
+  for (const tail of ["REVIEWED_TTM_BRIDGE_ONLY", "LAST_YEAR_Q4_OVER_HALF", "REVIEWED_ONE_OFF_ITEMS", "NOT_EVALUATED"]) {
+    assert.match(vc.mapCodeLabel(`EARNINGS_QUALITY:${tail}`, "reason").label, /^Chất lượng lợi nhuận: ./, tail);
+  }
+  for (const tail of ["PRICE_LAST_TRADE_NOT_SESSION", "OFFICIAL_REGISTRATION_EXCLUDES_PENDING_RIGHTS",
+    "PENDING_RIGHTS_SHARES_NOT_REGISTERED_OBSERVE_ONLY", "REGISTERED_SHARES_EXCEED_LISTED_VOLUME_UNLISTED_CLASS_OBSERVE_ONLY"]) {
+    assert.equal(vc.mapCodeLabel(`WARNING:${tail}`, "reason").known, true, tail);
+  }
+  assert.equal(vc.mapCodeLabel("REVIEWED_ORIGINAL_FILING", "tier").known, true);
+});
+
 test("validateLocalIndex requires contract, LOCAL surface, AVAILABLE and the exact page session", () => {
   assert.equal(vc.validateLocalIndex(LOCAL_INDEX, SESSION).ok, true);
   assert.equal(vc.validateLocalIndex(LOCAL_INDEX, "").ok, false);

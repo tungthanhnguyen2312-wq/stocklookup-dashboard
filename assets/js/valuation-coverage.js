@@ -254,6 +254,7 @@
     OFFLINE_RESEARCH_ONLY: "Nghiên cứu ngoại tuyến",
     PROVIDER_RESEARCH: "Nghiên cứu từ nhà cung cấp dữ liệu",
     PROVIDER_RESEARCH_TIER: "Nghiên cứu từ nhà cung cấp dữ liệu",
+    REVIEWED_ORIGINAL_FILING: "Đọc từ báo cáo gốc, đã đối chiếu",
     DUAL_READER_REVIEWED_TRANSCRIPTION: "Bản chép số liệu đã đối chiếu hai người đọc",
     SCOPED_RESEARCH: "Nghiên cứu theo phạm vi giới hạn",
     AVAILABLE_REFERENCE_ONLY: "Tham khảo đối chiếu",
@@ -450,10 +451,18 @@
   const EARNINGS_QUALITY_LABELS_VI = {
     SINGLE_QUARTER_PROFIT_SPIKE: "Lợi nhuận một quý tăng đột biến trong cửa sổ 4 quý",
     EARNINGS_NOT_BACKED_BY_CASH: "Lợi nhuận chưa được dòng tiền kinh doanh hỗ trợ",
+    REVIEWED_TTM_BRIDGE_ONLY: "tính từ số cả năm và lũy kế, chưa xét riêng từng quý",
+    LAST_YEAR_Q4_OVER_HALF: "quý 4 năm trước chiếm hơn nửa lợi nhuận bốn quý",
+    REVIEWED_ONE_OFF_ITEMS: "có khoản bất thường lớn, xem phần cảnh báo",
+    NOT_EVALUATED: "chưa đủ dữ liệu để đánh giá",
   };
   const WARNING_LABELS_VI = {
     non_recurring_research_candidate: "Có dấu hiệu lợi nhuận bất thường (không lặp lại)",
     LATEST_BALANCE_SHEET_PERIOD_UNUSABLE_EARLIER_PERIOD_USED: "Kỳ cân đối mới nhất chưa dùng được nên dùng kỳ trước",
+    PRICE_LAST_TRADE_NOT_SESSION: "Giá là của lần khớp gần nhất, không phải phiên này",
+    OFFICIAL_REGISTRATION_EXCLUDES_PENDING_RIGHTS: "Số cổ phiếu đăng ký chưa gồm phần quyền đang chờ phát hành",
+    PENDING_RIGHTS_SHARES_NOT_REGISTERED_OBSERVE_ONLY: "Cổ phiếu từ quyền mua chưa được đăng ký, chỉ quan sát",
+    REGISTERED_SHARES_EXCEED_LISTED_VOLUME_UNLISTED_CLASS_OBSERVE_ONLY: "Số cổ phiếu đăng ký cao hơn số niêm yết vì có phần chưa niêm yết, chỉ quan sát",
   };
 
   // Parameterised Producer codes ("CODE:detail"). Returns null when the family is unknown.
@@ -1209,6 +1218,8 @@
   const LOCAL_PROVIDER_LABELS_VI = {
     VietstockOwner: "Vietstock (tài khoản nghiên cứu riêng của Owner)",
     VCI: "Nhà cung cấp dữ liệu VCI",
+    "BCTC gốc": "Báo cáo tài chính công ty công bố",
+    AlgolabOwner: "Algolab (tài khoản nghiên cứu riêng của Owner)",
     official_issuer_ir: "Trang quan hệ nhà đầu tư của doanh nghiệp",
   };
   const LOCAL_COLUMN_LABELS_VI = {
