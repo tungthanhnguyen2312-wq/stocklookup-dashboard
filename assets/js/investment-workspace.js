@@ -458,6 +458,13 @@
     }
     return null;
   }
+  const OFFICIAL_SCOPE_REASON_VI = Object.freeze({
+    FIRST_PARTY_CURRENT_HOSE_STOCK_MASTER_ROW: "có trong danh sách niêm yết của HOSE",
+    FIRST_PARTY_CURRENT_HNX_OR_UPCOM_STOCK_LIST_ROW: "có trong danh sách của HNX hoặc UPCoM",
+    DELISTED_OR_NO_LONGER_CURRENT: "đã hủy niêm yết hoặc không còn trong danh sách của sở",
+    UNRESOLVED: "chưa rõ lý do",
+  });
+
   function sectorDisplayHtml(value) {
     const vf = getValueFormat();
     if (vf && typeof vf.formatSectorLineage === "function") return `<span data-sector="${escHtml(value || "")}">${escHtml(vf.formatSectorLineage(value).label)}</span>`;
@@ -1436,7 +1443,7 @@
               <b>Mã</b> ${escHtml(ticker)} · <b>Ngành</b> ${sectorDisplayHtml(card.sector)}<br>
               <div class="mt-1"><b>Phạm vi nghiên cứu chính thức</b> ${card.official_research_scope ? pill(card.official_research_scope.scope_bucket, "official_scope") : pill(null, "official_scope")}${
                 card.official_research_scope && card.official_research_scope.current_research_scope_reason
-                  ? ` <span class="cockpit-note">${escHtml(card.official_research_scope.current_research_scope_reason)}</span>` : ""
+                  ? ` <span class="cockpit-note">(${escHtml(OFFICIAL_SCOPE_REASON_VI[card.official_research_scope.current_research_scope_reason] || "Lý do chưa có bản dịch")})</span>` : ""
               }</div>
               <div class="mt-1"><b>Quyết định hành động</b> ${actionPostureHtml(card)} ${evidenceCurrencyHtml(card.evidence_currency)} <span class="cockpit-note">(quyết định chính, từ Quyết định tích hợp)</span></div>
               <div class="mt-1"><b>Vị thế</b> ${pill(((card.position_context || {}).position_state) || "UNKNOWN_POSITION_NOT_SUPPLIED", "position_context")} · ${opportunityPriorityHtml(card)}</div>
