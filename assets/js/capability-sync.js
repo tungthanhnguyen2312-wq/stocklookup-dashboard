@@ -50,6 +50,21 @@
     MIXED_BREADTH: { label: "Độ rộng phân hóa", cls: "bs-amber" },
     WEAKENING: { label: "Suy yếu", cls: "bs-amber" },
     LEADING_GROUPS_PRESENT: { label: "Có nhóm ngành dẫn dắt", cls: "bs-green" },
+    NO_LEADING_GROUP: { label: "Không có nhóm ngành dẫn dắt", cls: "bs-amber" },
+    EASING: { label: "Giảm áp lực", cls: "bs-green" },
+    STABLE: { label: "Ổn định", cls: "bs-blue" },
+    TIGHTENING: { label: "Thắt chặt", cls: "bs-amber" },
+    ACCELERATING: { label: "Tăng tốc", cls: "bs-amber" },
+    IMPROVING: { label: "Cải thiện", cls: "bs-teal" },
+    MIXED: { label: "Phân hóa", cls: "bs-amber" },
+    BROAD_PARTICIPATION: { label: "Nhiều mã cùng tăng", cls: "bs-green" },
+    DETERIORATING_BREADTH: { label: "Phần lớn mã suy yếu", cls: "bs-red" },
+    BREADTH_POSITIVE: { label: "Độ rộng tích cực", cls: "bs-green" },
+    BREADTH_NEGATIVE: { label: "Độ rộng tiêu cực", cls: "bs-red" },
+    MOMENTUM_BREADTH_POSITIVE: { label: "Động lượng chung tích cực", cls: "bs-green" },
+    MOMENTUM_BREADTH_NEGATIVE: { label: "Động lượng chung tiêu cực", cls: "bs-red" },
+    EMPIRICAL_COHORT_TREND_PARTICIPATION_BROAD: { label: "Nhiều mã trong xu hướng tăng", cls: "bs-green" },
+    EMPIRICAL_COHORT_TREND_PARTICIPATION_NARROW: { label: "Ít mã trong xu hướng tăng", cls: "bs-amber" },
     INSUFFICIENT_EVIDENCE: { label: "Chưa đủ bằng chứng tổng hợp", cls: "bs-amber" },
     UNKNOWN: { label: "Chưa xác định", cls: "bs-gray" },
     UNAVAILABLE: { label: "Chưa có dữ liệu", cls: "bs-gray" },
@@ -290,6 +305,9 @@
     return `<span class="badge-soft ${esc(cls || "bs-gray")}"${t}>${esc(text)}</span>`;
   }
 
+  // Market-wide context: every ticker carries the same tag, so it is not a pattern to filter by.
+  const MARKET_WIDE_SETUP_TAGS = new Set(["MARKET_REGIME_HEADWIND", "MARKET_REGIME_TAILWIND"]);
+
   function setupLabel(tag) {
     const vf = getValueFormat();
     if (vf && typeof vf.formatDomainState === "function") {
@@ -514,7 +532,7 @@
     if (pulse.setups_status === "UNAVAILABLE" || !pulse.setup_tag_counts) {
       setupsHtml = `<div class="cockpit-note">Nhãn mẫu hình chiến thuật: ${MISSING_TEXT}.</div>`;
     } else {
-      const chips = Object.entries(pulse.setup_tag_counts).slice(0, 10).map(([tag, cnt]) => {
+      const chips = Object.entries(pulse.setup_tag_counts).filter(([tag]) => !MARKET_WIDE_SETUP_TAGS.has(tag)).slice(0, 10).map(([tag, cnt]) => {
         return `<a class="cs-chip" href="investment-workspace.html?view=technical&setup=${encodeURIComponent(tag)}" data-setup-tag="${esc(tag)}">
           <span>${esc(setupLabel(tag))}</span><span class="cs-chip-count">${fmtCount(cnt)}</span>
         </a>`;

@@ -777,6 +777,8 @@
     BASE_ACCUMULATION: "Tích lũy nền giá",
     PULLBACK_TO_SUPPORT: "Nhịp chỉnh về hỗ trợ",
     MOMENTUM_CONTINUATION: "Tiếp diễn động lượng",
+    MARKET_REGIME_HEADWIND: "Thị trường chung bất lợi",
+    MARKET_REGIME_TAILWIND: "Thị trường chung thuận lợi",
   });
 
   const EARNINGS_STATE_MAP = Object.freeze({

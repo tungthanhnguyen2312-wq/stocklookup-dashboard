@@ -367,3 +367,13 @@ test("capability-sync: reuses value-format.js setup tag labels as single source 
   assert.match(pulseHtml, /<details class="cs-provenance-details" data-cs-provenance="true">\s*<summary class="cs-provenance-summary">Nguồn &amp; phương pháp<\/summary>/);
   assert.ok(!pulseHtml.includes("<details class=\"cs-provenance-details\" open"), "provenance details must be closed by default");
 });
+
+test("axis states the engine emits are labelled in Vietnamese", () => {
+  const states = ["DETERIORATING_BREADTH", "BROAD_PARTICIPATION", "NO_LEADING_GROUP", "EASING", "STABLE", "TIGHTENING", "ACCELERATING", "RISING"];
+  const html = cs.renderMacroRegimeHtml({ as_of_session: "2026-01-02", market_breadth_and_regime: {
+    macro_regime: { status: "AVAILABLE", overall_state: "INSUFFICIENT_EVIDENCE",
+      axes: states.map((state, i) => ({ axis: `AXIS_${i}`, state, authority: "CURRENT_SESSION_DESCRIPTIVE" })) },
+  } });
+  for (const state of states) assert.match(html, new RegExp(`title="${state}"`));
+  assert.doesNotMatch(html, /Trạng thái chưa có bản dịch/);
+});
