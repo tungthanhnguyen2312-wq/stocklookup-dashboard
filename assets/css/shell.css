@@ -806,3 +806,14 @@ body.is-resizing-panel * { user-select: none !important; }
   .vs-topbar { gap: 0.6rem; }
   .vs-topnav-link { padding: 0.4rem 0.45rem; }
 }
+
+/* ---------- Trang Tổng quan trên điện thoại (phone-home.js) ---------- */
+.phone-more, .phone-jump { display: none; }
+@media (max-width: 640px) {
+  .investor-home section { scroll-margin-top: 4.5rem; }
+  .investor-home section.phone-clamp { max-height: 640px; overflow: hidden; position: relative; }
+  .phone-more { display: block; width: 100%; min-height: 44px; border: 0; border-radius: 0 0 1rem 1rem; background: #1b2438; color: #fff; font-weight: 600; }
+  .phone-clamp > .phone-more { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; box-shadow: 0 -28px 28px rgba(15, 20, 34, .85); }
+  .phone-jump { display: flex; gap: .5rem; overflow-x: auto; margin: 0 0 1rem; padding-bottom: .25rem; scrollbar-width: none; }
+  .phone-jump button { flex: 0 0 auto; min-height: 40px; padding: 0 .9rem; border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; background: rgba(20, 28, 48, .7); color: #fff; font-size: .85rem; }
+}
