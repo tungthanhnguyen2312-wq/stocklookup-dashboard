@@ -815,7 +815,7 @@
 }
 
 /* Phones & narrow viewports (<=760px): one compact block per valuation method,
-   name and value on line 1, usage chip on line 2, period/source on line 3, reasons below.
+   name on line 1, value on line 2, usage chip on line 3, then period/source and reasons.
    No sideways scrolling at 360px. Table semantics stay intact for screen readers. */
 #ws-ticker-valuation-coverage {
   min-width: 0;
@@ -881,7 +881,7 @@
   }
 
   .vc-panel[data-vc-panel="ticker"] .vc-table .vc-method-row > .vc-col-method {
-    grid-column: 1;
+    grid-column: 1 / -1;
     grid-row: 1;
   }
 
@@ -898,13 +898,13 @@
   }
 
   .vc-panel[data-vc-panel="ticker"] .vc-table .vc-method-row > .vc-col-value {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-    text-align: right;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: stretch;
+    text-align: left;
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
+    align-items: flex-start;
     min-width: 0;
     max-width: 100%;
   }
@@ -927,7 +927,7 @@
 
   .vc-panel[data-vc-panel="ticker"] .vc-table .vc-method-row > .vc-col-status {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 3;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -955,7 +955,7 @@
 
   .vc-panel[data-vc-panel="ticker"] .vc-table .vc-method-row > .vc-col-basis {
     grid-column: 1 / -1;
-    grid-row: 3;
+    grid-row: 4;
     display: flex;
     flex-wrap: wrap;
     gap: 0.12rem 0.65rem;
@@ -965,7 +965,7 @@
 
   .vc-panel[data-vc-panel="ticker"] .vc-table .vc-method-row > .vc-col-reasons {
     grid-column: 1 / -1;
-    grid-row: 4;
+    grid-row: 5;
     font-size: 0.76rem;
   }
 
