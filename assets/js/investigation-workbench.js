@@ -2161,7 +2161,7 @@
     const ownPeriods = extractLocalPeriods(ownRow);
     const fallbackOwnPeriod = ownPeriods.length === 1 ? ownPeriods[0] : "";
 
-    const rows = LOCAL_PEER_ROW_SPECS.map((spec) => {
+    const allRows = LOCAL_PEER_ROW_SPECS.map((spec) => {
       let ownVal = null;
       let ownEligible = null;
       let ownPeriod = "";
@@ -2216,6 +2216,8 @@
       };
     });
 
+    // a ratio that neither the company nor its industry has (EV/sales of a bank) is not a gap worth a row
+    const rows = allRows.filter((r) => r.enoughPeers || !r.ownMissing);
     const filledRows = rows.filter((r) => r.enoughPeers).length;
     if (!filledRows) return null;
 
