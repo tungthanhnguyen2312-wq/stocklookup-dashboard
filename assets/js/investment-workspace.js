@@ -670,19 +670,90 @@
     const filtered = list.filter((rec) => matchesLocalAnalysisFilters(localRowForTicker(localIndexResult.rowsByTicker, rec.ticker), s.filters));
     return sortAnalysisRows(filtered, localIndexResult.rowsByTicker, s.sortKey, s.sortDir);
   }
+  const LOCAL_ANALYSIS_VIEW_STORAGE_KEY = "stocklookup.analysis-table-view.v1";
+  const LOCAL_ANALYSIS_VIEWS = Object.freeze(["compact", "full"]);
+  const DEFAULT_LOCAL_ANALYSIS_VIEW = "compact";
+
+  function normalizeLocalAnalysisView(value) {
+    return value === "full" ? "full" : DEFAULT_LOCAL_ANALYSIS_VIEW;
+  }
+  function readLocalAnalysisView(storage) {
+    try {
+      const store = storage !== undefined ? storage : (typeof localStorage !== "undefined" ? localStorage : null);
+      if (!store || typeof store.getItem !== "function") return DEFAULT_LOCAL_ANALYSIS_VIEW;
+      const raw = store.getItem(LOCAL_ANALYSIS_VIEW_STORAGE_KEY);
+      return raw === "full" || raw === "compact" ? raw : DEFAULT_LOCAL_ANALYSIS_VIEW;
+    } catch (err) {
+      return DEFAULT_LOCAL_ANALYSIS_VIEW;
+    }
+  }
+  function writeLocalAnalysisView(view, storage) {
+    const normalized = normalizeLocalAnalysisView(view);
+    try {
+      const store = storage !== undefined ? storage : (typeof localStorage !== "undefined" ? localStorage : null);
+      if (!store || typeof store.setItem !== "function") return false;
+      store.setItem(LOCAL_ANALYSIS_VIEW_STORAGE_KEY, normalized);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+  function analysisColumnCount(localActive, viewMode) {
+    if (!localActive) return 6;
+    return normalizeLocalAnalysisView(viewMode) === "compact"
+      ? 2 + LOCAL_ANALYSIS_COLUMNS.length
+      : 6 + LOCAL_ANALYSIS_COLUMNS.length;
+  }
+  function analysisEmptyRowHtml(localActive, viewMode) {
+    return `<tr data-analysis-empty="true"><td colspan="${analysisColumnCount(localActive, viewMode)}" class="cockpit-note text-center py-3">Không có công ty nào khớp bộ lọc hiện tại.</td></tr>`;
+  }
+  function compactDecisionFullText(rec) {
+    const postureCard = {
+      research_action_posture: rec.posture === "UNAVAILABLE" ? null : rec.posture,
+      evidence_currency: rec.evidence_currency,
+      position_context: rec.position_context,
+    };
+    const parts = [actionPostureLabel(postureCard)];
+    if (rec.evidence_currency) {
+      const evLabel = evidenceCurrencyLabel(rec.evidence_currency);
+      if (evLabel && !parts.includes(evLabel)) parts.push(evLabel);
+    }
+    if (rec.stance && rec.stance !== "UNAVAILABLE") {
+      parts.push(`Sàng lọc nghiên cứu (phụ): ${researchScreenLabel({ research_stance: rec.stance, evidence_currency: rec.evidence_currency })}`);
+    }
+    return parts.join(" · ");
+  }
+  function compactDecisionCellHtml(rec) {
+    const postureCard = {
+      research_action_posture: rec.posture === "UNAVAILABLE" ? null : rec.posture,
+      evidence_currency: rec.evidence_currency,
+      position_context: rec.position_context,
+    };
+    const label = actionPostureLabel(postureCard);
+    const fullTitle = compactDecisionFullText(rec);
+    const raw = postureCard.research_action_posture || "UNAVAILABLE";
+    const violating = evidenceCurrencyClass(rec.evidence_currency) === "NO_CURRENT_EVIDENCE" && raw === "WAIT_FOR_CONFIRMATION";
+    const vf = getValueFormat();
+    const tone = violating ? "neutral" : ((vf && typeof vf.getSemanticTone === "function") ? vf.getSemanticTone(raw, "research_action_posture") : "neutral");
+    return `<td class="ws-compact-decision-cell" data-analysis-col="decision" title="${escHtml(fullTitle)}"><span class="cockpit-state tone-${tone} ws-action-posture ws-compact-decision-pill" data-action-posture="${escHtml(raw)}" data-tone="${tone}"${violating ? ' data-contract-violation="NO_CURRENT_EVIDENCE_WAIT"' : ""} title="${escHtml(fullTitle)}">${escHtml(label)}</span></td>`;
+  }
   function formatLocalMatchCount(count) {
     const n = isFiniteNum(count) ? Math.max(0, Math.round(count)) : 0;
     return `${n.toLocaleString("vi-VN")} công ty phù hợp`;
   }
-  function analysisHeadHtml(localActive, sortKey, sortDir) {
+  function analysisHeadHtml(localActive, sortKey, sortDir, viewMode) {
     const base = '<th class="sticky-col">Mã</th><th>Quyết định</th><th>Cơ bản</th><th>Định giá</th><th>Kỹ thuật</th><th>Bằng chứng</th>';
     if (!localActive) return base;
+    const compact = normalizeLocalAnalysisView(viewMode) === "compact";
     const extra = LOCAL_ANALYSIS_COLUMNS.map((col) => {
       const isActive = sortKey === col.key && (sortDir === "asc" || sortDir === "desc");
       const ariaSort = isActive ? (sortDir === "asc" ? "ascending" : "descending") : "none";
       const arrow = isActive ? (sortDir === "asc" ? "▲" : "▼") : "⇅";
       return `<th class="text-end" scope="col" aria-sort="${escHtml(ariaSort)}" data-local-col-head="${escHtml(col.key)}"><button type="button" class="ws-sort-btn${isActive ? " is-active" : ""}" data-local-sort="${escHtml(col.key)}" aria-label="${escHtml(`Sắp xếp theo ${col.label}`)}">${escHtml(col.label)} <span class="ws-sort-arrow" aria-hidden="true">${escHtml(arrow)}</span></button></th>`;
     }).join("");
+    if (compact) {
+      return `<th class="sticky-col">Mã</th>${extra}<th data-analysis-col-head="decision">Quyết định</th>`;
+    }
     return base.replace("</th>", () => "</th>" + extra);
   }
   function analysisLocalCellsHtml(localRow) {
@@ -709,7 +780,9 @@
       + `<td class="text-end ws-num-cell" data-local-col="net_debt_to_equity"${nde.cashRich ? ' data-cash-rich="true"' : ""}><span class="${nde.missing ? "cockpit-note" : ""}">${escHtml(nde.valueText)}</span>${ndeNoteHtml}</td>`
       + `<td class="text-end ws-num-cell" data-local-col="operating_cash_flow_vnd"${ocf.flowMonths ? ` data-flow-months="${escHtml(String(ocf.flowMonths))}"` : ""}><span class="${ocf.missing ? "cockpit-note" : ""}">${escHtml(ocf.valueText)}</span>${ocfNoteHtml}</td>`;
   }
-  function analysisLocalControlsHtml(matchCount) {
+  function analysisLocalControlsHtml(matchCount, viewMode) {
+    const currentView = normalizeLocalAnalysisView(viewMode);
+    const isCompact = currentView === "compact";
     return `<div class="ws-local-screen" data-local-screen="true">
       <div class="ws-local-screen-groups">
         <fieldset class="ws-local-group" data-local-filter-group="valuation">
@@ -741,6 +814,13 @@
       <div class="ws-local-screen-meta">
         <span id="ws-local-screen-count" class="badge-soft bs-blue" aria-live="polite">${escHtml(formatLocalMatchCount(matchCount))}</span>
         <button type="button" id="ws-local-screen-reset" class="btn btn-sm btn-outline-light">Đặt lại</button>
+        <div class="ws-local-view-switch" role="group" aria-labelledby="ws-local-view-label" data-analysis-view-switch="true">
+          <span id="ws-local-view-label" class="ws-local-view-label">Hiển thị</span>
+          <div class="ws-local-view-group">
+            <button type="button" id="ws-analysis-view-compact" class="ws-local-view-btn${isCompact ? " is-active" : ""}" data-analysis-view="compact" aria-pressed="${isCompact ? "true" : "false"}">Gọn</button>
+            <button type="button" id="ws-analysis-view-full" class="ws-local-view-btn${!isCompact ? " is-active" : ""}" data-analysis-view="full" aria-pressed="${!isCompact ? "true" : "false"}">Đầy đủ</button>
+          </div>
+        </div>
         <span class="cockpit-note ws-local-screen-note">${escHtml(LOCAL_ANALYSIS_READING_NOTE)}</span>
       </div>
     </div>`;
@@ -748,6 +828,10 @@
   function analysisRowHtml(rec, localOptions) {
     const localActive = Boolean(localOptions && localOptions.localActive);
     const extraCells = localActive ? analysisLocalCellsHtml(localOptions.localRow || null) : "";
+    if (localActive && normalizeLocalAnalysisView(localOptions.viewMode) === "compact") {
+      const sectorTitle = sectorDisplayLabel(rec.sector);
+      return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button><div class="cockpit-note ws-ticker-sector" title="${escHtml(sectorTitle)}">${sectorDisplayHtml(rec.sector)}</div></td>${extraCells}${compactDecisionCellHtml(rec)}</tr>`;
+    }
     return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button><div class="cockpit-note">${sectorDisplayHtml(rec.sector)}</div></td>${extraCells}<td>${actionPostureHtml({ research_action_posture: rec.posture === "UNAVAILABLE" ? null : rec.posture, evidence_currency: rec.evidence_currency, position_context: rec.position_context })}<div>${evidenceCurrencyHtml(rec.evidence_currency)}</div><div>${researchScreenHtml({ research_stance: rec.stance, evidence_currency: rec.evidence_currency })}</div></td><td>${pill(rec.fundamental, "fundamental_state")}</td><td>${pill(rec.valuation, "valuation_state")}</td><td>${pill(rec.tactical, "tactical_state")}</td><td>${analysisEvidenceHtml(rec)}</td></tr>`;
   }
   function analysisKpi(label, value) {
@@ -1997,6 +2081,7 @@
         },
         sortKey: "",
         sortDir: "",
+        viewMode: readLocalAnalysisView(),
       };
 
       function ensureLocalIndexLoaded() {
@@ -2017,10 +2102,41 @@
         return LOCAL_INDEX_PROMISE;
       }
 
+      function setLocalAnalysisView(nextView) {
+        const normalized = normalizeLocalAnalysisView(nextView);
+        if (LOCAL_ANALYSIS_STATE.viewMode === normalized) return;
+        LOCAL_ANALYSIS_STATE.viewMode = normalized;
+        writeLocalAnalysisView(normalized);
+        const prevScrollX = typeof window.scrollX === "number" ? window.scrollX : null;
+        const prevScrollY = typeof window.scrollY === "number" ? window.scrollY : null;
+        renderAnalysisView();
+        if (
+          prevScrollX !== null && prevScrollY !== null &&
+          typeof window.scrollTo === "function" &&
+          (window.scrollX !== prevScrollX || window.scrollY !== prevScrollY)
+        ) {
+          window.scrollTo(prevScrollX, prevScrollY);
+        }
+      }
+
+      function syncLocalAnalysisViewSwitch(viewMode) {
+        const isCompact = normalizeLocalAnalysisView(viewMode) === "compact";
+        const compactBtn = document.getElementById("ws-analysis-view-compact");
+        const fullBtn = document.getElementById("ws-analysis-view-full");
+        if (compactBtn) {
+          if (compactBtn.classList && typeof compactBtn.classList.toggle === "function") compactBtn.classList.toggle("is-active", isCompact);
+          if (typeof compactBtn.setAttribute === "function") compactBtn.setAttribute("aria-pressed", isCompact ? "true" : "false");
+        }
+        if (fullBtn) {
+          if (fullBtn.classList && typeof fullBtn.classList.toggle === "function") fullBtn.classList.toggle("is-active", !isCompact);
+          if (typeof fullBtn.setAttribute === "function") fullBtn.setAttribute("aria-pressed", !isCompact ? "true" : "false");
+        }
+      }
+
       function mountLocalAnalysisControls(matchCount) {
         const host = document.getElementById("analysis-local-controls");
         if (!host || LOCAL_CONTROLS_MOUNTED) return;
-        host.innerHTML = analysisLocalControlsHtml(matchCount);
+        host.innerHTML = analysisLocalControlsHtml(matchCount, LOCAL_ANALYSIS_STATE.viewMode);
         LOCAL_CONTROLS_MOUNTED = true;
         const nums = [
           ["ws-local-min-growth", "minRevenueGrowthPct"],
@@ -2049,6 +2165,22 @@
           el.addEventListener("change", () => {
             LOCAL_ANALYSIS_STATE.filters[key] = Boolean(el.checked);
             renderAnalysisView();
+          });
+        });
+        const viewSwitchButtons = [
+          [document.getElementById("ws-analysis-view-compact"), "compact"],
+          [document.getElementById("ws-analysis-view-full"), "full"],
+        ];
+        viewSwitchButtons.forEach(([btn, mode], idx) => {
+          if (!btn) return;
+          btn.addEventListener("click", () => setLocalAnalysisView(mode));
+          btn.addEventListener("keydown", (event) => {
+            if (!event || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+            if (typeof event.preventDefault === "function") event.preventDefault();
+            const other = viewSwitchButtons[idx === 0 ? 1 : 0];
+            if (!other || !other[0]) return;
+            setLocalAnalysisView(other[1]);
+            if (typeof other[0].focus === "function") other[0].focus({ preventScroll: true });
           });
         });
         const resetBtn = document.getElementById("ws-local-screen-reset");
@@ -2098,6 +2230,7 @@
         if (!WORKSPACE) return;
         ensureLocalIndexLoaded();
         const localActive = Boolean(isLocalSurface() && LOCAL_INDEX_RESULT && LOCAL_INDEX_RESULT.ok === true && LOCAL_INDEX_RESULT.rowsByTicker);
+        const viewMode = localActive ? normalizeLocalAnalysisView(LOCAL_ANALYSIS_STATE.viewMode) : "full";
         const baseRows = filteredTickers().map((t) => analysisRecord(WORKSPACE.cards[t]));
         const rows = localActive
           ? filterAndSortAnalysisRows(baseRows, LOCAL_INDEX_RESULT, LOCAL_ANALYSIS_STATE)
@@ -2107,17 +2240,33 @@
           if (localActive) {
             mountLocalAnalysisControls(rows.length);
             controlsHost.hidden = false;
+            syncLocalAnalysisViewSwitch(viewMode);
             const countEl = document.getElementById("ws-local-screen-count");
             if (countEl) countEl.textContent = formatLocalMatchCount(rows.length);
           } else {
             controlsHost.hidden = true;
           }
         }
+        const analysisTable = document.getElementById("analysis-table");
+        if (analysisTable) {
+          const isCompactTable = localActive && viewMode === "compact";
+          if (analysisTable.classList && typeof analysisTable.classList.toggle === "function") {
+            analysisTable.classList.toggle("is-compact", isCompactTable);
+            analysisTable.classList.toggle("is-local-full", localActive && !isCompactTable);
+          }
+          if (analysisTable.dataset) {
+            if (localActive) {
+              analysisTable.dataset.analysisView = viewMode;
+            } else {
+              delete analysisTable.dataset.analysisView;
+            }
+          }
+        }
         const headRow = document.getElementById("analysis-head-row");
         if (headRow) {
           if (localActive) {
             bindLocalSortHeader();
-            headRow.innerHTML = analysisHeadHtml(true, LOCAL_ANALYSIS_STATE.sortKey, LOCAL_ANALYSIS_STATE.sortDir);
+            headRow.innerHTML = analysisHeadHtml(true, LOCAL_ANALYSIS_STATE.sortKey, LOCAL_ANALYSIS_STATE.sortDir, viewMode);
           } else if (headRow.dataset && headRow.dataset.localHeadRendered === "true") {
             headRow.innerHTML = analysisHeadHtml(false);
           }
@@ -2125,8 +2274,8 @@
         }
         document.getElementById("analysis-rows").innerHTML = localActive
           ? (rows.length
-              ? rows.map((rec) => analysisRowHtml(rec, { localActive: true, localRow: localRowForTicker(LOCAL_INDEX_RESULT.rowsByTicker, rec.ticker) })).join("")
-              : `<tr><td colspan="${6 + LOCAL_ANALYSIS_COLUMNS.length}" class="cockpit-note text-center py-3">Không có công ty nào khớp bộ lọc hiện tại.</td></tr>`)
+              ? rows.map((rec) => analysisRowHtml(rec, { localActive: true, localRow: localRowForTicker(LOCAL_INDEX_RESULT.rowsByTicker, rec.ticker), viewMode })).join("")
+              : analysisEmptyRowHtml(true, viewMode))
           : rows.map((rec) => analysisRowHtml(rec)).join("");
         document.getElementById("analysis-row-count").textContent = `${rows.length} / ${Object.keys(WORKSPACE.cards).length}`;
         const cov = WORKSPACE.coverage || {};
@@ -2803,6 +2952,9 @@
     cssEscapeSelector,
     analysisRecord, analysisRows, analysisRowHtml, analysisEvidenceHtml,
     LOCAL_ANALYSIS_SORT_KEYS, LOCAL_ANALYSIS_READING_NOTE,
+    LOCAL_ANALYSIS_VIEW_STORAGE_KEY, LOCAL_ANALYSIS_VIEWS, DEFAULT_LOCAL_ANALYSIS_VIEW,
+    normalizeLocalAnalysisView, readLocalAnalysisView, writeLocalAnalysisView,
+    analysisColumnCount, analysisEmptyRowHtml, compactDecisionFullText, compactDecisionCellHtml,
     formatLocalRevenueGrowth, formatLocalGrossMargin, formatLocalMetric, formatLocalEvSales,
     formatLocalBillionsVnd, formatLocalNetDebtToEquity, formatLocalOperatingCashFlow, localRowForTicker,
     matchesLocalAnalysisFilters, sortAnalysisRows, filterAndSortAnalysisRows,
