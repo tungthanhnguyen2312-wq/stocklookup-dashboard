@@ -887,3 +887,28 @@ test("mobile 375px CSS keeps dossier peer block contained with inner horizontal 
   assert.match(css, /\.wb-peer-table th\.wb-sticky-col\s*\{[^}]*position:\s*sticky;[^}]*left:\s*0/);
   assert.match(css, /@media \(max-width:\s*480px\)[\s\S]*\.wb-peer-table th\.wb-sticky-col\s*\{[^}]*white-space:\s*normal/);
 });
+
+test("industry named by the private index wins, and harmless reading marks still count for the median", () => {
+  const cards = {}, rows = {};
+  const own = makeLocalRow("SYN0"); own.industry = "Ngành Mẫu Gamma"; rows.SYN0 = own;
+  cards.SYN0 = makeCard("SYN0", { sector: "UNKNOWN" });
+  const marks = [
+    ["EARNINGS_QUALITY:REVIEWED_TTM_BRIDGE_ONLY"], ["WARNING:PRICE_LAST_TRADE_NOT_SESSION"],
+    ["EARNINGS_QUALITY:REVIEWED_TTM_BRIDGE_ONLY", "WARNING:PRICE_LAST_TRADE_NOT_SESSION"], null, null,
+    ["EARNINGS_QUALITY:REVIEWED_ONE_OFF_ITEMS", "EARNINGS_QUALITY:REVIEWED_TTM_BRIDGE_ONLY"], [],
+  ];
+  marks.forEach((reasons, i) => {
+    const t = `SYN${i + 1}`;
+    const pe = makeMetric(i < 5 ? 10 + i : 900, { eligible: !reasons });
+    if (reasons) pe.screen_ineligible_reasons = reasons;
+    rows[t] = Object.assign(makeLocalRow(t, { pe }), { industry: "Ngành Mẫu Gamma" });
+    cards[t] = makeCard(t, { sector: "UNKNOWN" });
+  });
+  rows.OTH1 = Object.assign(makeLocalRow("OTH1"), { industry: "Khác" }); cards.OTH1 = makeCard("OTH1", { sector: "UNKNOWN" });
+  const res = wb.buildLocalPeerComparison("SYN0", cards.SYN0, { cards, session: SESSION, localIndex: { ok: true, session: SESSION, rowsByTicker: rows } });
+  assert.equal(res.industry, "Ngành Mẫu Gamma");
+  assert.equal(res.groupSize, 7);
+  const pe = res.rows.find((r) => r.id === "pe_ttm");
+  assert.equal(pe.peerCount, 5);
+  assert.equal(pe.median, 12);
+});

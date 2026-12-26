@@ -2048,6 +2048,19 @@
     if (!label || GENERIC_PEER_SECTORS.has(label.toLowerCase())) return null;
     return { key: label.toLowerCase(), label };
   }
+  // the private index names the industry of nearly every company; the card often names only its class
+  function peerIndustryFor(row, card) {
+    const own = str(obj(row).industry).trim();
+    return own ? { key: own.toLowerCase(), label: own } : peerIndustryOf(card.sector);
+  }
+  // Marked for reading only because the profit was added up from the filings or the last trade was earlier:
+  // fine for the middle of an industry. One-off profits, reference prices and old periods are not.
+  const PEER_HARMLESS_REASONS = new Set(["EARNINGS_QUALITY:REVIEWED_TTM_BRIDGE_ONLY", "WARNING:PRICE_LAST_TRADE_NOT_SESSION"]);
+  function usableForPeers(metric) {
+    if (metric.screen_eligible === true) return true;
+    const reasons = metric.screen_ineligible_reasons;
+    return Array.isArray(reasons) && reasons.length > 0 && reasons.every((r) => PEER_HARMLESS_REASONS.has(r));
+  }
   function peerEntityClassOf(row, card) {
     const raw = str(obj(row).entity_class).trim().toLowerCase();
     if (raw && raw !== "unknown") return raw;
@@ -2111,7 +2124,7 @@
     const cards = obj(context.cards || obj(context.indexDoc).cards);
     const ownCard = Object.keys(c).length ? c : obj(cards[targetTicker]);
     const ownRow = localRowLookup(valid.rowsByTicker, targetTicker);
-    const targetIndustry = peerIndustryOf(ownCard.sector || obj(cards[targetTicker]).sector);
+    const targetIndustry = peerIndustryFor(ownRow, { sector: ownCard.sector || obj(cards[targetTicker]).sector });
     if (!targetIndustry) return null;
     const targetClass = peerEntityClassOf(ownRow, ownCard);
     if (!targetClass) return null;
@@ -2129,7 +2142,7 @@
       seen.add(peerTicker);
       const peerCard = cards[peerTicker] || cards[rawKey];
       if (!peerCard || typeof peerCard !== "object") continue;
-      const peerInd = peerIndustryOf(peerCard.sector);
+      const peerInd = peerIndustryFor(peerRow, peerCard);
       if (!peerInd || peerInd.key !== targetIndustry.key) continue;
       const peerCls = peerEntityClassOf(peerRow, peerCard);
       if (!peerCls || peerCls !== targetClass) continue;
@@ -2162,7 +2175,7 @@
         if (ownPeriod) {
           for (let i = 0; i < peers.length; i++) {
             const pm = peers[i].metrics[spec.id];
-            if (!pm || typeof pm !== "object" || pm.screen_eligible !== true) continue;
+            if (!pm || typeof pm !== "object" || !usableForPeers(pm)) continue;
             if (!isFiniteNum(pm.value) || (spec.positiveOnly && !(pm.value > 0))) continue;
             if (str(pm.period_end).trim() !== ownPeriod) continue;
             peerValues.push(pm.value);
@@ -2258,7 +2271,7 @@
       ? `<p class="wb-peer-actions mb-0"><a class="wb-brief-more wb-peer-link" href="${h(pc.compareHref)}" data-wb-open-compare="${h(pc.compareTickers.join(","))}" data-wb-compare-session="${h(pc.session)}">${h(`So sánh với ${pc.closestPeers.length} công ty gần nhất về vốn hóa`)}</a></p>`
       : "";
     return briefCard("wb-brief-peer", "So với cùng ngành",
-      `<p class="cockpit-note wb-peer-meta">Nhóm cùng ngành: ${h(pc.industry)} (cùng loại hình, không tính ${h(pc.ticker)}).</p>
+      `<p class="cockpit-note wb-peer-meta">Nhóm cùng ngành: ${h(pc.industry)} (cùng loại hình, không tính ${h(pc.ticker)}). Trung vị bỏ các công ty có lãi bất thường hoặc chưa có giá khớp.</p>
       <div class="table-responsive wb-local-scroll"><table class="cockpit-table wb-table wb-peer-table"><thead><tr><th scope="col" class="wb-sticky-col">Chỉ tiêu</th><th scope="col" class="text-end">${h(pc.ticker)}</th><th scope="col" class="text-end">Trung vị ngành</th><th scope="col" class="text-end">Số công ty</th><th scope="col">Vị trí</th></tr></thead><tbody>${bodyRows}</tbody></table></div>
       <p class="cockpit-note wb-peer-note" data-peer-disclaimer="true">${h(LOCAL_PEER_READING_NOTE)}</p>
       ${compareLinkHtml}`,
