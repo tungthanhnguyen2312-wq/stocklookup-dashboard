@@ -1936,7 +1936,19 @@
       localIndexPromise = Promise.resolve()
         .then(() => fetcher(LOCAL_INDEX_URL))
         .catch(() => null)
-        .then((doc) => doc || (typeof window !== "undefined" ? window.LOCAL_VALUATION_INDEX || null : null));
+        .then((doc) => {
+          if (doc) return doc;
+          if (typeof window !== "undefined" && window.LOCAL_VALUATION_INDEX) return window.LOCAL_VALUATION_INDEX;
+          if (
+            typeof location !== "undefined" &&
+            location.protocol === "file:" &&
+            valueFormatApi &&
+            typeof valueFormatApi.loadFallbackScript === "function"
+          ) {
+            return valueFormatApi.loadFallbackScript("data/local_valuation_index.js", "LOCAL_VALUATION_INDEX").catch(() => null);
+          }
+          return null;
+        });
     }
     return localIndexPromise.then((doc) => {
       localIndexResult = Object.assign(validateLocalIndex(doc, expectedSession), { expectedSession: normStr(expectedSession) });
