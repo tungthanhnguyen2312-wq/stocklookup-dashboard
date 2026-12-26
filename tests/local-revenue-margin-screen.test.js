@@ -182,7 +182,7 @@ test("missing values never pass any active filter and render as '—', never as 
 
   // Display of missing cells shows "—" and never "0".
   const cellsHtml = ws.analysisLocalCellsHtml(null);
-  assert.equal((cellsHtml.match(/>—</g) || []).length, 5);
+  assert.equal((cellsHtml.match(/>—</g) || []).length, 7);
   assert.doesNotMatch(stripTags(cellsHtml), /\b0\b|0,0%|0,00/);
 
   // Ineligible EV/Sales still renders with "Tham khảo".
