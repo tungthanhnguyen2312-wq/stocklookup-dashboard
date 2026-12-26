@@ -385,6 +385,41 @@
   color: #ffffff;
   outline: none;
 }
+.cs-modal-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.1rem;
+}
+.cs-modal-row-main {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cs-modal-company {
+  color: rgba(241, 245, 249, 0.92);
+  font-size: 0.82rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cs-modal-industry {
+  color: rgba(148, 163, 184, 0.9);
+  font-size: 0.74rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cs-modal-row-meta {
+  font-size: 0.74rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .cs-regime-grid {
   display: grid;
@@ -946,4 +981,10 @@
     margin: 0.1rem 0 0;
     padding-left: 1.05rem;
   }
+}
+
+@media (max-width: 480px) {
+  .cs-modal-row-main { flex-wrap: wrap; }
+  .cs-modal-row-main .cs-modal-company { flex: 1 1 60%; max-width: 100%; white-space: normal; overflow: visible; }
+  .cs-modal-row-main .cs-modal-industry { flex: 1 1 100%; max-width: 100%; }
 }

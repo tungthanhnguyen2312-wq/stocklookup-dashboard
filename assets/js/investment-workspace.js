@@ -221,11 +221,53 @@
     return activeIds.every((id) => byId[id] && byId[id].test(card));
   }
 
-  function matchesSearch(ticker, card, query) {
+  function shortCompanyName(fullName) {
+    const vf = getValueFormat();
+    if (vf && typeof vf.shortCompanyName === "function") return vf.shortCompanyName(fullName);
+    return String(fullName ?? "").replace(/\s+/g, " ").trim();
+  }
+  function normalizeSearchText(value) {
+    const vf = getValueFormat();
+    if (vf && typeof vf.normalizeSearchText === "function") return vf.normalizeSearchText(value);
+    const raw = String(value ?? "");
+    if (!raw) return "";
+    return (typeof raw.normalize === "function" ? raw.normalize("NFD") : raw)
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[đĐ]/g, "d")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  function companyNameMatchRank(ticker, companyName, query) {
+    const vf = getValueFormat();
+    if (vf && typeof vf.companyNameMatchRank === "function") return vf.companyNameMatchRank(ticker, companyName, query);
+    const q = normalizeSearchText(query);
+    if (!q) return -1;
+    const tk = normalizeSearchText(ticker);
+    if (tk === q) return 0;
+    if (tk.startsWith(q)) return 1;
+    const nm = normalizeSearchText(companyName);
+    if (nm) {
+      const qWords = q.replace(/[^a-z0-9]+/g, " ").trim();
+      const nWords = nm.replace(/[^a-z0-9]+/g, " ").trim();
+      if (qWords && (" " + nWords).includes(" " + qWords)) return 2;
+      if (nm.includes(q)) return 3;
+    }
+    if (tk.includes(q)) return 4;
+    return -1;
+  }
+
+  function matchesSearch(ticker, card, query, localRow) {
     if (!query) return true;
-    const q = String(query).trim().toUpperCase();
+    const q = normalizeSearchText(query);
     if (!q) return true;
-    return ticker.toUpperCase().includes(q) || String(card.sector || "").toUpperCase().includes(q);
+    if (normalizeSearchText(ticker).includes(q)) return true;
+    if (normalizeSearchText(card && card.sector).includes(q)) return true;
+    const localName = localRow && typeof localRow === "object" && typeof localRow.company_name === "string"
+      ? localRow.company_name
+      : "";
+    if (localName && normalizeSearchText(localName).includes(q)) return true;
+    return false;
   }
 
   // No ticker requested -> deterministic default (HPG if present, else the first ticker).
@@ -863,12 +905,32 @@
       return String(a.ticker || "").localeCompare(String(b.ticker || ""));
     });
   }
+  function rankAnalysisRowsByQuery(rows, rowsByTicker, query) {
+    const list = Array.isArray(rows) ? rows.slice() : [];
+    if (!normalizeSearchText(query)) return list;
+    return list.sort((a, b) => {
+      const aName = localRowForTicker(rowsByTicker, a.ticker)?.company_name || "";
+      const bName = localRowForTicker(rowsByTicker, b.ticker)?.company_name || "";
+      const aRank = companyNameMatchRank(a.ticker, aName, query);
+      const bRank = companyNameMatchRank(b.ticker, bName, query);
+      const ra = aRank >= 0 ? aRank : 99;
+      const rb = bRank >= 0 ? bRank : 99;
+      if (ra !== rb) return ra - rb;
+      return String(a.ticker || "").localeCompare(String(b.ticker || ""));
+    });
+  }
   function filterAndSortAnalysisRows(rows, localIndexResult, state, options) {
     const list = Array.isArray(rows) ? rows.slice() : [];
     const active = Boolean(isLocalSurface(options) && localIndexResult && localIndexResult.ok === true && localIndexResult.rowsByTicker);
     if (!active) return list;
     const s = state || {};
     const filtered = list.filter((rec) => matchesLocalAnalysisFilters(localRowForTicker(localIndexResult.rowsByTicker, rec.ticker), s.filters, rec));
+    if (s.sortKey && LOCAL_ANALYSIS_SORT_KEYS.includes(s.sortKey) && (s.sortDir === "asc" || s.sortDir === "desc")) {
+      return sortAnalysisRows(filtered, localIndexResult.rowsByTicker, s.sortKey, s.sortDir);
+    }
+    if (normalizeSearchText(s.query)) {
+      return rankAnalysisRowsByQuery(filtered, localIndexResult.rowsByTicker, s.query);
+    }
     return sortAnalysisRows(filtered, localIndexResult.rowsByTicker, s.sortKey, s.sortDir);
   }
   const LOCAL_ANALYSIS_VIEW_STORAGE_KEY = "stocklookup.analysis-table-view.v1";
@@ -1364,14 +1426,21 @@
     const localRow = localActive ? (localOptions.localRow || null) : null;
     const extraCells = localActive ? analysisLocalCellsHtml(localRow) : "";
     const indexIndustry = localActive ? localIndexIndustryLabel(localRow) : "";
+    const companyFull = localActive && localRow && typeof localRow.company_name === "string"
+      ? localRow.company_name.trim()
+      : "";
+    const companyShort = companyFull ? shortCompanyName(companyFull) : "";
+    const companyNameHtml = companyShort
+      ? `<div class="cockpit-note ws-ticker-company" data-local-company-name="true" title="${escHtml(companyFull)}">${escHtml(companyShort)}</div>`
+      : "";
     const sectorHtml = indexIndustry
       ? `<span data-local-industry="${escHtml(indexIndustry)}">${escHtml(indexIndustry)}</span>`
       : sectorDisplayHtml(rec.sector);
     if (localActive && normalizeLocalAnalysisView(localOptions.viewMode) === "compact") {
       const sectorTitle = indexIndustry || sectorDisplayLabel(rec.sector);
-      return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button><div class="cockpit-note ws-ticker-sector" title="${escHtml(sectorTitle)}">${sectorHtml}</div></td>${extraCells}${compactDecisionCellHtml(rec)}</tr>`;
+      return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button>${companyNameHtml}<div class="cockpit-note ws-ticker-sector" title="${escHtml(sectorTitle)}">${sectorHtml}</div></td>${extraCells}${compactDecisionCellHtml(rec)}</tr>`;
     }
-    return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button><div class="cockpit-note">${sectorHtml}</div></td>${extraCells}<td>${actionPostureHtml({ research_action_posture: rec.posture === "UNAVAILABLE" ? null : rec.posture, evidence_currency: rec.evidence_currency, position_context: rec.position_context })}<div>${evidenceCurrencyHtml(rec.evidence_currency)}</div><div>${researchScreenHtml({ research_stance: rec.stance, evidence_currency: rec.evidence_currency })}</div></td><td>${pill(rec.fundamental, "fundamental_state")}</td><td>${pill(rec.valuation, "valuation_state")}</td><td>${pill(rec.tactical, "tactical_state")}</td><td>${analysisEvidenceHtml(rec)}</td></tr>`;
+    return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button>${companyNameHtml}<div class="cockpit-note">${sectorHtml}</div></td>${extraCells}<td>${actionPostureHtml({ research_action_posture: rec.posture === "UNAVAILABLE" ? null : rec.posture, evidence_currency: rec.evidence_currency, position_context: rec.position_context })}<div>${evidenceCurrencyHtml(rec.evidence_currency)}</div><div>${researchScreenHtml({ research_stance: rec.stance, evidence_currency: rec.evidence_currency })}</div></td><td>${pill(rec.fundamental, "fundamental_state")}</td><td>${pill(rec.valuation, "valuation_state")}</td><td>${pill(rec.tactical, "tactical_state")}</td><td>${analysisEvidenceHtml(rec)}</td></tr>`;
   }
   function analysisKpi(label, value) {
     return `<div class="cockpit-kpi"><div class="label">${escHtml(label)}</div><div class="value">${escHtml(value)}</div></div>`;
@@ -2512,7 +2581,11 @@
 
       function filteredTickers() {
         const cards = WORKSPACE.cards;
-        return Object.keys(cards).filter((t) => matchesFilters(cards[t], ACTIVE_FILTERS) && matchesSearch(t, cards[t], SEARCH_QUERY)).sort();
+        const localActive = Boolean(isLocalSurface() && LOCAL_INDEX_RESULT && LOCAL_INDEX_RESULT.ok === true && LOCAL_INDEX_RESULT.rowsByTicker);
+        const rowsByTicker = localActive ? LOCAL_INDEX_RESULT.rowsByTicker : null;
+        return Object.keys(cards)
+          .filter((t) => matchesFilters(cards[t], ACTIVE_FILTERS) && matchesSearch(t, cards[t], SEARCH_QUERY, rowsByTicker ? localRowForTicker(rowsByTicker, t) : null))
+          .sort();
       }
 
       // capability-sync may finish before or after the workspace. Fill only
@@ -2953,7 +3026,7 @@
         }
         const baseRows = filteredTickers().map((t) => analysisRecord(WORKSPACE.cards[t]));
         const rows = localActive
-          ? filterAndSortAnalysisRows(baseRows, LOCAL_INDEX_RESULT, LOCAL_ANALYSIS_STATE)
+          ? filterAndSortAnalysisRows(baseRows, LOCAL_INDEX_RESULT, Object.assign({}, LOCAL_ANALYSIS_STATE, { query: SEARCH_QUERY }))
           : baseRows;
         if (localActive) LOCAL_LAST_ANALYSIS_ROWS = rows;
         const controlsHost = document.getElementById("analysis-local-controls");

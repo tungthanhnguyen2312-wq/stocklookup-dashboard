@@ -368,6 +368,8 @@
 #analysis-table.is-compact th.sticky-col,
 #analysis-table.is-compact td.sticky-col { width: 112px; max-width: 112px; }
 #analysis-table.is-compact .ws-ticker-link { font-size: .86rem; line-height: 1.2; min-height: 0; display: inline-flex; align-items: center; }
+#analysis-table .ws-ticker-company { font-size: .72rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+#analysis-table.is-compact .ws-ticker-company { font-size: .68rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100px; }
 #analysis-table.is-compact .ws-ticker-sector { font-size: .68rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100px; }
 #analysis-table.is-compact td[data-local-col] { white-space: nowrap; }
 #analysis-table.is-compact td[data-local-col] .cockpit-note { font-size: .67rem; line-height: 1.18; margin-top: 1px; white-space: nowrap; }
@@ -387,6 +389,7 @@
   #analysis-table.is-compact { min-width: 680px; }
   #analysis-table.is-compact th.sticky-col,
   #analysis-table.is-compact td.sticky-col { width: 100px; max-width: 100px; }
+  #analysis-table.is-compact .ws-ticker-company { max-width: 88px; }
   #analysis-table.is-compact .ws-ticker-sector { max-width: 88px; }
   #analysis-table.is-compact .ws-ticker-link { min-height: 40px; }
 }

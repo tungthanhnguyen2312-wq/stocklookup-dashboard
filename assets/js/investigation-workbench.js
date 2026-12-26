@@ -30,6 +30,16 @@
     }
     return null;
   }
+  function shortCompanyName(fullName) {
+    const vf = getValueFormat();
+    if (vf && typeof vf.shortCompanyName === "function") return vf.shortCompanyName(fullName);
+    return String(fullName ?? "").replace(/\s+/g, " ").trim();
+  }
+  function localCompanyNameOf(localRow) {
+    return localRow && typeof localRow === "object" && typeof localRow.company_name === "string"
+      ? localRow.company_name.trim()
+      : "";
+  }
   function getCardPresentation() {
     if (typeof window !== "undefined" && window.VSWorkspaceCardPresentation) return window.VSWorkspaceCardPresentation;
     if (typeof require === "function") {
@@ -1074,9 +1084,11 @@
       ? context.localValuation.row
       : (validLocal ? localRowLookup(validLocal.rowsByTicker, ticker) : null);
     const quickRead = buildQuickRead(ticker, c, { localRow, localPeerComparison, session });
+    const companyName = localCompanyNameOf(localRow);
     return {
       ticker,
       session,
+      companyName,
       sector: { raw: str(c.sector), label: sectorDisplay(c.sector), industry: industryOf(c.sector) },
       entityClass: entityClassOf(c),
       posture,
@@ -1492,10 +1504,15 @@
       ${b.trend.differ ? '<p class="wb-brief-foot" data-two-lenses="true">Đây là hai cách nhìn khác nhau: xu hướng nói về đường đi của chính giá cổ phiếu, còn "so với thị trường" là sức mạnh tương đối so với các mã khác trong cùng thời gian. Hai kết quả có thể khác nhau và không gộp thành một kết luận.</p>' : ""}`);
     const peerComparison = localPeerComparisonHtml(m, { publicationSurface: surface, foldState: opts && opts.foldState, compactPhone: opts && opts.compactPhone });
     const quickReadMarkup = quickReadHtml(m, { publicationSurface: surface });
+    const companyFull = local && typeof m.companyName === "string" ? m.companyName.trim() : "";
+    const companyShort = companyFull ? shortCompanyName(companyFull) : "";
+    const companyNameHtml = companyShort
+      ? `<div class="wb-dossier-company" data-local-company-name="true" title="${h(companyFull)}">${h(companyShort)}</div>`
+      : "";
     return `<section class="wb-overview" id="wb-overview" aria-labelledby="wb-dossier-heading" data-dossier-ticker="${h(m.ticker)}" data-publication-surface="${h(surface)}">
       <div class="wb-overview-head">
         <div><div class="section-eyebrow">Hồ sơ cổ phiếu · phiên ${h(fmtDate(m.session) || "—")}</div>
-          <h2 id="wb-dossier-heading" class="wb-dossier-title" tabindex="-1">${h(m.ticker)} <span>${h(m.sector.label)}</span></h2></div>
+          <h2 id="wb-dossier-heading" class="wb-dossier-title" tabindex="-1">${h(m.ticker)} <span>${h(m.sector.label)}</span></h2>${companyNameHtml}</div>
         <div class="wb-posture">${p.html} ${p.evidenceCurrencyHtml}</div>
       </div>
       ${m.freshness.sessionMismatch ? `<div class="vs-alert vs-alert-warning" role="status">Dữ liệu chi tiết thuộc phiên ${h(fmtDate(m.freshness.cardSession))}, khác phiên đang hiển thị ${h(fmtDate(m.freshness.indexSession))}. Không ghép hai phiên.</div>` : ""}
@@ -2461,10 +2478,16 @@
       );
     }
 
+    const companyNamesByTicker = {};
+    companies.forEach((c) => {
+      const name = localCompanyNameOf(c.row);
+      if (name) companyNamesByTicker[c.ticker] = name;
+    });
     return {
       ok: true,
       session: valid.session,
       tickers: companies.map((c) => c.ticker),
+      companyNamesByTicker,
       rows,
       hasDebt,
       mixedPeriods,
@@ -2763,9 +2786,18 @@
         ? '<p class="cockpit-note wb-local-note" data-compare-financial-mix="true">Khi đặt ngân hàng hoặc công ty chứng khoán cạnh doanh nghiệp thường: P/E, P/B có thể so sánh, còn các dòng doanh thu, nợ và dòng tiền thì không.</p>'
         : '<p class="cockpit-note wb-local-note" data-compare-financial-mix="true">Khi đặt ngân hàng hoặc công ty chứng khoán cạnh doanh nghiệp thường: P/E, P/B có thể so sánh, còn các dòng doanh thu thì không.</p>')
       : "";
+    const namesMap = lv.companyNamesByTicker && typeof lv.companyNamesByTicker === "object" ? lv.companyNamesByTicker : null;
+    const compareHeaderCell = (t) => {
+      const full = namesMap && typeof namesMap[t] === "string" ? namesMap[t].trim() : "";
+      const short = full ? shortCompanyName(full) : "";
+      const nameHtml = short
+        ? `<div class="wb-compare-company" data-local-company-name="true" title="${h(full)}">${h(short)}</div>`
+        : "";
+      return `<th scope="col" class="text-end">${h(t)}${nameHtml}</th>`;
+    };
     return `<section class="wb-local-valuation" data-compare-local-valuation="true" aria-labelledby="wb-compare-local-heading">
       <h3 id="wb-compare-local-heading" class="h6 mt-3">${h(heading)}</h3>
-      <div class="table-responsive wb-local-scroll"><table class="cockpit-table wb-table wb-compare-table wb-local-table"><thead><tr><th scope="col" class="wb-sticky-col">Chỉ tiêu</th>${tickers.map((t) => `<th scope="col" class="text-end">${h(t)}</th>`).join("")}</tr></thead><tbody>${bodyHtml}</tbody></table></div>
+      <div class="table-responsive wb-local-scroll"><table class="cockpit-table wb-table wb-compare-table wb-local-table"><thead><tr><th scope="col" class="wb-sticky-col">Chỉ tiêu</th>${tickers.map(compareHeaderCell).join("")}</tr></thead><tbody>${bodyHtml}</tbody></table></div>
       ${mixedNote}${finMixNote}
     </section>`;
   }

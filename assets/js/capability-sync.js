@@ -207,6 +207,129 @@
     return null;
   }
 
+  function getValuationCoverage() {
+    if (typeof window !== "undefined" && window.VSValuationCoverage) return window.VSValuationCoverage;
+    if (typeof require === "function") {
+      try { return require("./valuation-coverage.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
+  function shortCompanyName(fullName) {
+    const vf = getValueFormat();
+    if (vf && typeof vf.shortCompanyName === "function") return vf.shortCompanyName(fullName);
+    return String(fullName ?? "").replace(/\s+/g, " ").trim();
+  }
+
+  function normalizeSearchText(value) {
+    const vf = getValueFormat();
+    if (vf && typeof vf.normalizeSearchText === "function") return vf.normalizeSearchText(value);
+    const raw = String(value ?? "");
+    if (!raw) return "";
+    return (typeof raw.normalize === "function" ? raw.normalize("NFD") : raw)
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[đĐ]/g, "d")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function companyNameMatchRank(ticker, companyName, query) {
+    const vf = getValueFormat();
+    if (vf && typeof vf.companyNameMatchRank === "function") return vf.companyNameMatchRank(ticker, companyName, query);
+    const q = normalizeSearchText(query);
+    if (!q) return -1;
+    const tk = normalizeSearchText(ticker);
+    if (tk === q) return 0;
+    if (tk.startsWith(q)) return 1;
+    const nm = normalizeSearchText(companyName);
+    if (nm) {
+      const qWords = q.replace(/[^a-z0-9]+/g, " ").trim();
+      const nWords = nm.replace(/[^a-z0-9]+/g, " ").trim();
+      if (qWords && (" " + nWords).includes(" " + qWords)) return 2;
+      if (nm.includes(q)) return 3;
+    }
+    if (tk.includes(q)) return 4;
+    return -1;
+  }
+
+  const GLOBAL_SEARCH_QUERY_LIMIT = 25;
+  const GLOBAL_SEARCH_DEFAULT_LIMIT = 15;
+  const GLOBAL_SEARCH_EMPTY_HTML = '<div class="p-3 cockpit-note" data-search-empty="true" role="status" aria-live="polite">Không tìm thấy mã hoặc công ty phù hợp. Hãy kiểm tra lại chính tả hoặc thử tìm bằng mã cổ phiếu.</div>';
+
+  function localRowLookup(rowsByTicker, ticker) {
+    if (!rowsByTicker || typeof rowsByTicker !== "object") return null;
+    return rowsByTicker[ticker] || rowsByTicker[String(ticker || "").trim().toUpperCase()] || null;
+  }
+
+  function searchTickers(tickersMap, query, options) {
+    const opts = options && typeof options === "object" ? options : {};
+    const tickers = tickersMap && typeof tickersMap === "object" ? tickersMap : {};
+    const allKeys = Object.keys(tickers).sort();
+    const qNorm = normalizeSearchText(query);
+    if (!qNorm) {
+      return allKeys
+        .filter((k) => tickers[k] && Array.isArray(tickers[k].strategies) && tickers[k].strategies.length > 0)
+        .slice(0, GLOBAL_SEARCH_DEFAULT_LIMIT);
+    }
+    const local = resolvePublicationSurface(opts) === "LOCAL";
+    const rowsByTicker = local && opts.localRowsByTicker && typeof opts.localRowsByTicker === "object"
+      ? opts.localRowsByTicker
+      : null;
+    const scored = [];
+    for (let i = 0; i < allKeys.length; i++) {
+      const tk = allKeys[i];
+      const localRow = rowsByTicker ? localRowLookup(rowsByTicker, tk) : null;
+      const localName = localRow && typeof localRow.company_name === "string" ? localRow.company_name : "";
+      const rank = companyNameMatchRank(tk, localName, query);
+      if (rank >= 0) scored.push({ tk, rank });
+    }
+    scored.sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.tk.localeCompare(b.tk)));
+    return scored.slice(0, GLOBAL_SEARCH_QUERY_LIMIT).map((item) => item.tk);
+  }
+
+  function renderGlobalSearchRowHtml(tk, rec, summary, options) {
+    const opts = options && typeof options === "object" ? options : {};
+    const r = rec && typeof rec === "object" ? rec : {};
+    const local = resolvePublicationSurface(opts) === "LOCAL";
+    const localRow = local && opts.localRow && typeof opts.localRow === "object" ? opts.localRow : null;
+    const bos = BOS_LABELS_VI[r.bos_state];
+    const meta = local
+      ? [
+          r.close != null ? `Giá ${fmtNum(r.close, 2)}` : null,
+          r.ret1d != null ? fmtPct(r.ret1d, 2) : null,
+          r.rsi14 != null ? `RSI ${fmtNum(r.rsi14, 0)}` : null,
+        ].filter(Boolean).join(" · ")
+      : "Mở hồ sơ";
+    const companyFull = localRow && typeof localRow.company_name === "string" ? localRow.company_name.trim() : "";
+    const companyShort = companyFull ? shortCompanyName(companyFull) : "";
+    const industry = localRow && typeof localRow.industry === "string" ? localRow.industry.trim() : "";
+    const hasNameOrIndustry = local && Boolean(companyShort || industry);
+    const leftHtml = hasNameOrIndustry
+      ? `<span class="cs-modal-row-text"><span class="cs-modal-row-main"><strong>${esc(tk)}</strong>${companyShort ? ` <span class="cs-modal-company" data-local-company-name="true" title="${esc(companyFull)}">${esc(companyShort)}</span>` : ""}${industry ? ` <span class="cs-modal-industry" data-local-industry="${esc(industry)}">${esc(industry)}</span>` : ""}</span>${meta ? `<span class="cockpit-note cs-modal-row-meta">${esc(meta)}</span>` : ""}</span>`
+      : `<span><strong>${esc(tk)}</strong> <span class="cockpit-note ms-2">${esc(meta || "Mở hồ sơ")}</span></span>`;
+    return `<a class="cs-modal-row" href="investment-workspace.html?ticker=${encodeURIComponent(tk)}&view=dossier">
+      ${leftHtml}
+      <span>${bos && r.bos_state !== "NO_BOS" ? badge(bos.label, bos.cls) : ""}${(r.strategies || []).slice(0, 1).map((s) => " " + badge(strategyLabel(s, summary), "bs-blue")).join("")}</span>
+    </a>`;
+  }
+
+  function renderGlobalSearchResultsHtml(tickersMap, query, summary, options) {
+    const opts = options && typeof options === "object" ? options : {};
+    const tickers = tickersMap && typeof tickersMap === "object" ? tickersMap : {};
+    const surface = resolvePublicationSurface(opts);
+    const local = surface === "LOCAL";
+    const rowsByTicker = local && opts.localRowsByTicker && typeof opts.localRowsByTicker === "object"
+      ? opts.localRowsByTicker
+      : null;
+    const matches = searchTickers(tickers, query, { localRowsByTicker: rowsByTicker, publicationSurface: surface });
+    if (!matches.length) return GLOBAL_SEARCH_EMPTY_HTML;
+    return matches.map((tk) => renderGlobalSearchRowHtml(tk, tickers[tk], summary, {
+      publicationSurface: surface,
+      localRow: rowsByTicker ? localRowLookup(rowsByTicker, tk) : null,
+    })).join("");
+  }
+
   function normalizeGroupKey(name) {
     return String(name == null ? "" : name).trim().toLowerCase();
   }
@@ -395,13 +518,18 @@
     </details>`;
   }
 
-  function filterTechnicalTickers(tickersMap, filters) {
+  function filterTechnicalTickers(tickersMap, filters, localRowsByTicker) {
     const f = filters || {};
-    const q = String(f.query || "").trim().toUpperCase();
+    const qNorm = normalizeSearchText(f.query);
+    const rowsByTicker = localRowsByTicker && typeof localRowsByTicker === "object" ? localRowsByTicker : null;
     const out = [];
     for (const [ticker, row] of Object.entries(tickersMap || {})) {
       if (!row || typeof row !== "object") continue;
-      if (q && !ticker.includes(q)) continue;
+      if (qNorm) {
+        const localRow = rowsByTicker ? localRowLookup(rowsByTicker, ticker) : null;
+        const localName = localRow && typeof localRow.company_name === "string" ? localRow.company_name : "";
+        if (companyNameMatchRank(ticker, localName, qNorm) < 0) continue;
+      }
       if (f.strategy && !(Array.isArray(row.strategies) && row.strategies.includes(f.strategy))) continue;
       if (f.setup && !(Array.isArray(row.setups) && row.setups.includes(f.setup))) continue;
       if (f.bos) {
@@ -889,16 +1017,22 @@
     btn.innerHTML = '<span>Tìm mã…</span><span class="cs-search-kbd">Ctrl+K</span>';
     spacer.insertAdjacentElement("afterend", btn);
 
+    const local = isLocalSurface();
+    const placeholder = local
+      ? "Nhập mã hoặc tên công ty (ví dụ: HPG, hoa phat, FPT)…"
+      : "Nhập mã cổ phiếu (ví dụ: HPG, FPT, VCB, SSI)…";
+    const dialogLabel = local ? "Tìm nhanh mã cổ phiếu hoặc tên công ty" : "Tìm nhanh mã cổ phiếu";
     const backdrop = document.createElement("div");
     backdrop.id = "cs-search-modal";
     backdrop.className = "cs-modal-backdrop";
     backdrop.hidden = true;
     backdrop.innerHTML = `
-      <div class="cs-modal" role="dialog" aria-modal="true" aria-label="Tìm nhanh mã cổ phiếu">
+      <div class="cs-modal" role="dialog" aria-modal="true" aria-label="${esc(dialogLabel)}">
         <div class="cs-modal-head">
-          <input id="cs-search-input" class="cs-modal-input" type="search" placeholder="Nhập mã cổ phiếu (ví dụ: HPG, FPT, VCB, SSI)…" autocomplete="off">
+          <input id="cs-search-input" class="cs-modal-input" type="search" placeholder="${esc(placeholder)}" aria-label="${esc(dialogLabel)}" autocomplete="off">
           <button type="button" id="cs-search-close" class="btn btn-sm btn-outline-light">Đóng</button>
         </div>
+        <div id="cs-search-status" class="visually-hidden" role="status" aria-live="polite"></div>
         <div id="cs-search-results" class="cs-modal-results"></div>
       </div>
     `;
@@ -906,44 +1040,64 @@
 
     const input = document.getElementById("cs-search-input");
     const results = document.getElementById("cs-search-results");
+    const statusEl = document.getElementById("cs-search-status");
     const closeBtn = document.getElementById("cs-search-close");
     const tickers = (indexPayload && indexPayload.tickers) || {};
-    const allKeys = Object.keys(tickers).sort();
+    const session = (indexPayload && indexPayload.as_of_session) || (summary && summary.as_of_session) || "";
+    let localRowsByTicker = null;
+    let localIndexRequested = false;
+    let lastFocused = null;
+
+    function ensureLocalIndexForSearch() {
+      if (!isLocalSurface() || localIndexRequested || !session) return;
+      const vc = getValuationCoverage();
+      if (!vc || typeof vc.loadLocalIndex !== "function") return;
+      localIndexRequested = true;
+      vc.loadLocalIndex(session)
+        .then((res) => {
+          if (res && res.ok === true && res.rowsByTicker) {
+            localRowsByTicker = res.rowsByTicker;
+            if (!backdrop.hidden) renderResults(input.value);
+          }
+        })
+        .catch(() => {});
+    }
 
     function renderResults(query) {
-      const q = String(query || "").trim().toUpperCase();
-      const matches = q
-        ? allKeys.filter((k) => k.startsWith(q)).concat(allKeys.filter((k) => !k.startsWith(q) && k.includes(q))).slice(0, 25)
-        : allKeys.filter((k) => Array.isArray(tickers[k].strategies) && tickers[k].strategies.length > 0).slice(0, 15);
-      if (!matches.length) {
-        results.innerHTML = '<div class="p-3 cockpit-note">Không tìm thấy mã phù hợp.</div>';
-        return;
+      const surface = isLocalSurface() ? "LOCAL" : "PUBLIC";
+      const matches = searchTickers(tickers, query, { localRowsByTicker, publicationSurface: surface });
+      results.innerHTML = renderGlobalSearchResultsHtml(tickers, query, summary, {
+        localRowsByTicker,
+        publicationSurface: surface,
+      });
+      if (statusEl) {
+        statusEl.textContent = matches.length
+          ? `${matches.length.toLocaleString("vi-VN")} kết quả phù hợp.`
+          : "Không tìm thấy mã hoặc công ty phù hợp.";
       }
-      const local = isLocalSurface();
-      results.innerHTML = matches.map((tk) => {
-        const r = tickers[tk] || {};
-        const bos = BOS_LABELS_VI[r.bos_state];
-        const meta = local
-          ? [
-              r.close != null ? `Giá ${fmtNum(r.close, 2)}` : null,
-              r.ret1d != null ? fmtPct(r.ret1d, 2) : null,
-              r.rsi14 != null ? `RSI ${fmtNum(r.rsi14, 0)}` : null,
-            ].filter(Boolean).join(" · ")
-          : "Mở hồ sơ";
-        return `<a class="cs-modal-row" href="investment-workspace.html?ticker=${encodeURIComponent(tk)}&view=dossier">
-          <span><strong>${esc(tk)}</strong> <span class="cockpit-note ms-2">${esc(meta || "Mở hồ sơ")}</span></span>
-          <span>${bos && r.bos_state !== "NO_BOS" ? badge(bos.label, bos.cls) : ""}${(r.strategies || []).slice(0, 1).map((s) => " " + badge(strategyLabel(s, summary), "bs-blue")).join("")}</span>
-        </a>`;
-      }).join("");
     }
 
     function openModal() {
+      lastFocused = document.activeElement;
       backdrop.hidden = false;
+      ensureLocalIndexForSearch();
       renderResults(input.value);
       setTimeout(() => input.focus(), 10);
     }
     function closeModal() {
       backdrop.hidden = true;
+      if (lastFocused && typeof lastFocused.focus === "function") {
+        lastFocused.focus();
+      }
+      lastFocused = null;
+    }
+
+    function focusRowAt(index) {
+      const rows = Array.from(results.querySelectorAll("a.cs-modal-row"));
+      if (!rows.length) return;
+      if (index < 0) { input.focus(); return; }
+      const target = rows[Math.min(index, rows.length - 1)];
+      if (target && typeof target.focus === "function") target.focus();
     }
 
     btn.addEventListener("click", openModal);
@@ -952,9 +1106,26 @@
     input.addEventListener("input", () => renderResults(input.value));
     input.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") closeModal();
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        focusRowAt(0);
+      }
       if (ev.key === "Enter") {
         const first = results.querySelector("a.cs-modal-row");
         if (first) window.location.href = first.getAttribute("href");
+      }
+    });
+    results.addEventListener("keydown", (ev) => {
+      const rows = Array.from(results.querySelectorAll("a.cs-modal-row"));
+      const idx = rows.indexOf(document.activeElement);
+      if (ev.key === "ArrowDown" && idx >= 0) {
+        ev.preventDefault();
+        focusRowAt(idx + 1);
+      } else if (ev.key === "ArrowUp" && idx >= 0) {
+        ev.preventDefault();
+        focusRowAt(idx - 1);
+      } else if (ev.key === "Escape") {
+        closeModal();
       }
     });
     document.addEventListener("keydown", (ev) => {
@@ -1114,8 +1285,26 @@
     const countEl = document.getElementById("cs-tech-count");
     const moreBtn = document.getElementById("cs-tech-more");
 
+    function loadedLocalRowsMap() {
+      if (!isLocalSurface()) return null;
+      const vc = getValuationCoverage();
+      const session = (indexPayload && indexPayload.as_of_session) || (summary && summary.as_of_session) || "";
+      if (!vc || typeof vc.localRowFor !== "function" || !session) return null;
+      const map = {};
+      let found = false;
+      for (const tk of Object.keys(tickersMap)) {
+        const row = vc.localRowFor(tk, session);
+        if (row && typeof row === "object") {
+          map[tk] = row;
+          found = true;
+        }
+      }
+      return found ? map : null;
+    }
+
     function renderTable() {
-      const rows = filterTechnicalTickers(tickersMap, state);
+      const localRows = loadedLocalRowsMap();
+      const rows = filterTechnicalTickers(tickersMap, state, localRows);
       countEl.textContent = `${rows.length.toLocaleString("vi-VN")} mã`;
       const slice = rows.slice(0, state.limit);
       moreBtn.hidden = rows.length <= state.limit;
@@ -1269,6 +1458,13 @@
     resolvePublicationSurface,
     isSessionCoherent,
     canMountGlobalSearch,
+    mountGlobalSearch,
+    GLOBAL_SEARCH_QUERY_LIMIT,
+    GLOBAL_SEARCH_DEFAULT_LIMIT,
+    GLOBAL_SEARCH_EMPTY_HTML,
+    searchTickers,
+    renderGlobalSearchRowHtml,
+    renderGlobalSearchResultsHtml,
     partitionSectorGroups,
     setupLabel,
     sectorHeadingText,
