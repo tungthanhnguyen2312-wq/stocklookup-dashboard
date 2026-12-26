@@ -298,6 +298,7 @@
 .ws-local-group { margin: 0; padding: .55rem .7rem .65rem; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: rgba(15, 23, 42, .18); min-width: 0; min-inline-size: 0; max-width: 100%; }
 .ws-local-group-title { float: none; width: auto; font-size: .72rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--text-muted); margin: 0 0 .45rem; padding: 0; max-width: 100%; overflow-wrap: anywhere; }
 .ws-local-screen-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: .5rem .65rem; align-items: end; min-width: 0; max-width: 100%; }
+[data-local-filter-group="history"] .ws-local-field { grid-column: 1 / -1; }
 .ws-local-field { display: grid; gap: .2rem; font-size: .72rem; color: var(--text-muted); margin: 0; min-width: 0; }
 .ws-local-field span { min-width: 0; overflow-wrap: anywhere; }
 .ws-local-field input, .ws-local-field select { width: 100%; min-width: 0; box-sizing: border-box; }

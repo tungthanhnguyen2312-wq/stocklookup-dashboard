@@ -547,6 +547,8 @@ test("2. URL round-trip serializes all private filters and sort, ignores bad val
       maxNetDebtToEquityPct: "-20",
       positiveOperatingCashFlow: true,
       ocfAtLeastHalfPbt: true,
+      minAnnualRevenueCagrPct: "",
+      steadyProfitAndOcf: false,
     },
     sortKey: "ytd_growth",
     sortDir: "desc",
@@ -588,6 +590,8 @@ test("2. URL round-trip serializes all private filters and sort, ignores bad val
       maxNetDebtToEquityPct: "-20",
       positiveOperatingCashFlow: true,
       ocfAtLeastHalfPbt: true,
+      minAnnualRevenueCagrPct: "",
+      steadyProfitAndOcf: false,
     },
     sortKey: "ytd_growth",
     sortDir: "desc",
@@ -696,32 +700,32 @@ test("3. CSV export produces UTF-8 BOM, plain numbers, reference notes, and neut
   assert.equal(lines.length, 6);
   assert.equal(
     lines[0],
-    "Mã,Công ty,Ngành,P/E,ROE (%),Doanh thu 9T (%),Biên lãi gộp (%),EV/Doanh thu,Nợ ròng/Vốn (%),Dòng tiền KD (tỷ VND),Ngày dữ liệu,Ghi chú"
+    "Mã,Công ty,Ngành,P/E,ROE (%),Doanh thu 9T (%),Biên lãi gộp (%),EV/Doanh thu,Nợ ròng/Vốn (%),Dòng tiền KD (tỷ VND),Tăng trưởng nhiều năm (%/năm),Năm đầu,Năm cuối,Năm có lãi,Năm dòng tiền KD dương,Ngày dữ liệu,Ghi chú"
   );
   // SYN5: formula company quoted & neutralized; P/E & EV/Doanh thu marked Tham khảo; negative growth -12 plain number
   assert.equal(
     lines[1],
-    `SYN5,"'=Formula, ""Co""",Sản xuất mẫu,9,12,-12,15,0.8,30,350,${SESSION},"Tham khảo: P/E, EV/Doanh thu"`
+    `SYN5,"'=Formula, ""Co""",Sản xuất mẫu,9,12,-12,15,0.8,30,350,,,,,,${SESSION},"Tham khảo: P/E, EV/Doanh thu"`
   );
   // SYN2: clean eligible row, negative net debt -15 is a plain number (NOT prefixed with ')
   assert.equal(
     lines[2],
-    `SYN2,Công ty Mẫu Hai,Công nghệ mẫu,6.5,14,20,30,0.95,-15,300,${SESSION},`
+    `SYN2,Công ty Mẫu Hai,Công nghệ mẫu,6.5,14,20,30,0.95,-15,300,,,,,,${SESSION},`
   );
   // SYN6: leading dash company neutralized; missing metrics are empty (never 0 or —)
   assert.equal(
     lines[3],
-    `SYN6,'-Leading Dash,Công nghệ mẫu,,,-28,,,,,${SESSION},`
+    `SYN6,'-Leading Dash,Công nghệ mẫu,,,-28,,,,,,,,,,${SESSION},`
   );
   // SYN7: leading plus company neutralized; genuine 0 cash flow stays 0
   assert.equal(
     lines[4],
-    `SYN7,'+Plus Name,Sản xuất mẫu,7,8,-10,14,1.2,120,0,${SESSION},`
+    `SYN7,'+Plus Name,Sản xuất mẫu,7,8,-10,14,1.2,120,0,,,,,,${SESSION},`
   );
   // SYN8: leading @ company neutralized; ROE marked Tham khảo; 2.5 growth exported as plain 250; negative OCF -50 plain
   assert.equal(
     lines[5],
-    `SYN8,'@At Name,Công nghệ mẫu,20,25,250,40,3.1,-25,-50,${SESSION},Tham khảo: ROE`
+    `SYN8,'@At Name,Công nghệ mẫu,20,25,250,40,3.1,-25,-50,,,,,,${SESSION},Tham khảo: ROE`
   );
   assert.equal(ws.localAnalysisCsvFilename(SESSION), `danh-sach-loc-${SESSION}.csv`);
 });
@@ -772,7 +776,7 @@ test("4. When no company matches, suggests removing the single filter giving the
 
   // Escapes hostile suggestion labels safely and preserves colspan
   const hostileHtml = ws.analysisEmptyRowHtml(true, "compact", { key: 'x"y', label: "<img src=x>", count: 3 });
-  assert.match(hostileHtml, /colspan="9"/);
+  assert.match(hostileHtml, /colspan="10"/);
   assert.doesNotMatch(hostileHtml, /<img/);
   assert.match(hostileHtml, /&lt;img src=x&gt;/);
   assert.doesNotMatch(hostileHtml, /\b(val-pos|val-neg|text-success|text-danger|tone-positive|tone-adverse)\b/);

@@ -491,7 +491,7 @@
   }
   const LOCAL_ANALYSIS_SORT_KEYS = Object.freeze([
     "pe_ttm", "roe_ttm", "ytd_growth", "ytd_gross_margin", "ev_sales",
-    "net_debt_to_equity", "operating_cash_flow_vnd",
+    "net_debt_to_equity", "operating_cash_flow_vnd", "annual_revenue_cagr",
   ]);
   const LOCAL_ANALYSIS_READING_NOTE = "Số ghi “Tham khảo” còn điểm cần xem lại, ví dụ lợi nhuận có khoản một lần; mở hồ sơ của mã để biết lý do. Bộ lọc giúp đọc số liệu, không phải lời khuyên đầu tư.";
   const LOCAL_ANALYSIS_COLUMNS = Object.freeze([
@@ -502,6 +502,7 @@
     { key: "ev_sales", label: "EV/Doanh thu", defaultDir: "asc" },
     { key: "net_debt_to_equity", label: "Nợ ròng/Vốn", defaultDir: "asc" },
     { key: "operating_cash_flow_vnd", label: "Dòng tiền KD", defaultDir: "desc" },
+    { key: "annual_revenue_cagr", label: "Tăng trưởng nhiều năm", defaultDir: "desc" },
   ]);
 
   function isFiniteNum(value) {
@@ -518,6 +519,103 @@
   function reviewedDebtOf(localRow) {
     const d = localRow && localRow.reviewed_debt;
     return d && typeof d === "object" && !Array.isArray(d) ? d : null;
+  }
+  function validYearCountPair(good, known, maxKnown) {
+    if (typeof good !== "number" || typeof known !== "number") return null;
+    if (!Number.isInteger(good) || !Number.isInteger(known)) return null;
+    if (known < 1 || good < 0 || good > known || known > maxKnown) return null;
+    return { good, known };
+  }
+  function annualHistoryOf(localRow) {
+    const raw = localRow && localRow.annual_history;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const firstYear = raw.first_year;
+    const lastYear = raw.last_year;
+    const years = raw.years;
+    if (
+      typeof firstYear !== "number" || !Number.isInteger(firstYear) ||
+      typeof lastYear !== "number" || !Number.isInteger(lastYear) ||
+      typeof years !== "number" || !Number.isInteger(years)
+    ) {
+      return null;
+    }
+    if (firstYear < 1900 || lastYear > 2200 || lastYear < firstYear) return null;
+    if (years < 1 || years > (lastYear - firstYear + 1)) return null;
+    const revenueCagr = isFiniteNum(raw.revenue_cagr) ? raw.revenue_cagr : null;
+    const revenueUp = validYearCountPair(raw.revenue_up_years, raw.revenue_compared_years, Math.max(0, years - 1));
+    const profit = validYearCountPair(raw.profit_years, raw.profit_known_years, years);
+    const cashFlow = validYearCountPair(raw.cash_flow_positive_years, raw.cash_flow_known_years, years);
+    const debtToEquityFirst = isFiniteNum(raw.debt_to_equity_first) && raw.debt_to_equity_first >= 0
+      ? raw.debt_to_equity_first : null;
+    const debtToEquityLast = isFiniteNum(raw.debt_to_equity_last) && raw.debt_to_equity_last >= 0
+      ? raw.debt_to_equity_last : null;
+    if (
+      revenueCagr === null && !revenueUp && !profit && !cashFlow &&
+      debtToEquityFirst === null && debtToEquityLast === null
+    ) {
+      return null;
+    }
+    return {
+      firstYear,
+      lastYear,
+      years,
+      revenueCagr,
+      revenueUpYears: revenueUp ? revenueUp.good : null,
+      revenueComparedYears: revenueUp ? revenueUp.known : null,
+      profitYears: profit ? profit.good : null,
+      profitKnownYears: profit ? profit.known : null,
+      cashFlowPositiveYears: cashFlow ? cashFlow.good : null,
+      cashFlowKnownYears: cashFlow ? cashFlow.known : null,
+      debtToEquityFirst,
+      debtToEquityLast,
+    };
+  }
+  function isAnnualHistorySteady(hist) {
+    if (!hist || hist.years < 3) return false;
+    if (hist.profitKnownYears !== hist.years || hist.profitYears !== hist.profitKnownYears) return false;
+    if (hist.cashFlowKnownYears !== hist.years || hist.cashFlowPositiveYears !== hist.cashFlowKnownYears) return false;
+    return true;
+  }
+  function formatLocalYearRange(firstYear, lastYear) {
+    if (!Number.isInteger(firstYear) || !Number.isInteger(lastYear)) return "";
+    return firstYear === lastYear ? String(firstYear) : `${firstYear}–${lastYear}`;
+  }
+  function formatLocalAnnualCagr(cagr, firstYear, lastYear) {
+    if (!isFiniteNum(cagr)) {
+      return { valueText: "—", rangeText: "", missing: true, value: null };
+    }
+    const pct = cagr * 100;
+    const rounded = Math.round(pct * 10) / 10;
+    const normalized = Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+    const sign = normalized > 0 ? "+" : "";
+    return {
+      valueText: `${sign}${normalized.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%/năm`,
+      rangeText: formatLocalYearRange(firstYear, lastYear),
+      missing: false,
+      value: cagr,
+    };
+  }
+  function formatLocalYearRatio(good, known) {
+    if (typeof good !== "number" || typeof known !== "number") return "—";
+    if (!Number.isInteger(good) || !Number.isInteger(known) || known < 1 || good < 0 || good > known) return "—";
+    return `${good}/${known}`;
+  }
+  function formatLocalDebtEquityPct(ratio) {
+    if (!isFiniteNum(ratio) || ratio < 0) return null;
+    const pct = ratio * 100;
+    const rounded = Math.round(pct * 10) / 10;
+    const safe = Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+    return `${safe.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  }
+  function countCompaniesWithAnnualHistory(baseRows, rowsByTicker) {
+    const list = Array.isArray(baseRows) ? baseRows : [];
+    let count = 0;
+    for (let i = 0; i < list.length; i++) {
+      const rec = list[i];
+      if (!rec || typeof rec !== "object") continue;
+      if (annualHistoryOf(localRowForTicker(rowsByTicker, rec.ticker))) count++;
+    }
+    return count;
   }
   function formatLocalBillionsVnd(vnd) {
     if (!isFiniteNum(vnd)) return "—";
@@ -808,10 +906,13 @@
     const maxNetDebtPct = parseOptionalNumber(f.maxNetDebtToEquityPct);
     const positiveOcf = Boolean(f.positiveOperatingCashFlow);
     const ocfHalfPbt = Boolean(f.ocfAtLeastHalfPbt);
+    const minHistCagrPct = parseOptionalNumber(f.minAnnualRevenueCagrPct);
+    const steadyHist = Boolean(f.steadyProfitAndOcf);
     if (
       !industryFilter &&
       minRevPct === null && maxRevPct === null && !improvingMargin && maxPe === null && minRoePct === null && maxEvSales === null &&
-      maxNetDebtPct === null && !positiveOcf && !ocfHalfPbt
+      maxNetDebtPct === null && !positiveOcf && !ocfHalfPbt &&
+      minHistCagrPct === null && !steadyHist
     ) {
       return true;
     }
@@ -860,6 +961,14 @@
       const pbt = debt && isFiniteNum(debt.pbt_vnd) ? debt.pbt_vnd : null;
       if (ocf === null || pbt === null || !(pbt > 0) || ocf / pbt < 0.5 - 1e-9) return false;
     }
+    if (minHistCagrPct !== null || steadyHist) {
+      const hist = annualHistoryOf(localRow);
+      if (minHistCagrPct !== null) {
+        const cagr = hist && hist.revenueCagr !== null ? hist.revenueCagr : null;
+        if (cagr === null || cagr * 100 < minHistCagrPct - 1e-9) return false;
+      }
+      if (steadyHist && !isAnnualHistorySteady(hist)) return false;
+    }
     return true;
   }
   function localRowForTicker(rowsByTicker, ticker) {
@@ -887,6 +996,10 @@
     if (sortKey === "operating_cash_flow_vnd") {
       const debt = reviewedDebtOf(localRow);
       return debt && isFiniteNum(debt.operating_cash_flow_vnd) ? debt.operating_cash_flow_vnd : null;
+    }
+    if (sortKey === "annual_revenue_cagr") {
+      const hist = annualHistoryOf(localRow);
+      return hist && hist.revenueCagr !== null ? hist.revenueCagr : null;
     }
     return null;
   }
@@ -1000,6 +1113,14 @@
       sortKey: "ytd_growth",
       sortDir: "asc",
     },
+    {
+      id: "steady_multi_year",
+      label: "Bền qua nhiều năm",
+      description: "Có lãi và dòng tiền kinh doanh dương mọi năm (từ 3 năm đủ dữ liệu trở lên), ROE tối thiểu 10%; sắp xếp tăng trưởng doanh thu nhiều năm từ cao đến thấp.",
+      filters: { steadyProfitAndOcf: true, minRoePct: "10" },
+      sortKey: "annual_revenue_cagr",
+      sortDir: "desc",
+    },
   ]);
   const LOCAL_ANALYSIS_FILTER_META = Object.freeze([
     { key: "industry", label: "Ngành", param: "industry", clearValue: "", inputId: "ws-local-industry", kind: "select" },
@@ -1013,6 +1134,8 @@
     { key: "maxNetDebtToEquityPct", label: "Nợ ròng/Vốn tối đa (%)", param: "nde", clearValue: "", inputId: "ws-local-max-net-debt-equity", kind: "number" },
     { key: "positiveOperatingCashFlow", label: "Dòng tiền kinh doanh dương", param: "ocf", clearValue: false, inputId: "ws-local-positive-ocf", kind: "check" },
     { key: "ocfAtLeastHalfPbt", label: "Dòng tiền kinh doanh ≥ 50% lợi nhuận trước thuế", param: "ocfp", clearValue: false, inputId: "ws-local-ocf-half-pbt", kind: "check" },
+    { key: "minAnnualRevenueCagrPct", label: "Tăng trưởng DT nhiều năm tối thiểu (%/năm)", param: "hcg", clearValue: "", inputId: "ws-local-min-hist-cagr", kind: "number" },
+    { key: "steadyProfitAndOcf", label: "Có lãi và dòng tiền kinh doanh dương mọi năm", param: "hst", clearValue: false, inputId: "ws-local-hist-steady", kind: "check" },
   ]);
   const LOCAL_ANALYSIS_QUERY_KEYS = Object.freeze(
     LOCAL_ANALYSIS_FILTER_META.map((m) => m.param).concat(["sort", "dir"])
@@ -1030,6 +1153,8 @@
       maxNetDebtToEquityPct: "",
       positiveOperatingCashFlow: false,
       ocfAtLeastHalfPbt: false,
+      minAnnualRevenueCagrPct: "",
+      steadyProfitAndOcf: false,
     };
   }
   function parseQueryNumber(raw, opts) {
@@ -1218,6 +1343,11 @@
       "EV/Doanh thu",
       "Nợ ròng/Vốn (%)",
       "Dòng tiền KD (tỷ VND)",
+      "Tăng trưởng nhiều năm (%/năm)",
+      "Năm đầu",
+      "Năm cuối",
+      "Năm có lãi",
+      "Năm dòng tiền KD dương",
       "Ngày dữ liệu",
       "Ghi chú",
     ];
@@ -1231,6 +1361,7 @@
       const metrics = localRow && localRow.metrics && typeof localRow.metrics === "object" ? localRow.metrics : {};
       const rev = localRow && localRow.reviewed_revenue && typeof localRow.reviewed_revenue === "object" ? localRow.reviewed_revenue : {};
       const debt = reviewedDebtOf(localRow) || {};
+      const hist = annualHistoryOf(localRow);
       const pe = metrics.pe_ttm && isFiniteNum(metrics.pe_ttm.value) ? metrics.pe_ttm : null;
       const roe = metrics.roe_ttm && isFiniteNum(metrics.roe_ttm.value) ? metrics.roe_ttm : null;
       const evs = metrics.ev_sales && isFiniteNum(metrics.ev_sales.value) ? metrics.ev_sales : null;
@@ -1251,6 +1382,11 @@
         evs ? roundPlainNumber(evs.value, 4) : null,
         isFiniteNum(debt.net_debt_to_equity) ? roundPlainNumber(debt.net_debt_to_equity * 100, 4) : null,
         isFiniteNum(debt.operating_cash_flow_vnd) ? roundPlainNumber(debt.operating_cash_flow_vnd / 1e9, 4) : null,
+        hist && hist.revenueCagr !== null ? roundPlainNumber(hist.revenueCagr * 100, 4) : null,
+        hist ? hist.firstYear : null,
+        hist ? hist.lastYear : null,
+        hist && hist.profitYears !== null ? formatLocalYearRatio(hist.profitYears, hist.profitKnownYears) : null,
+        hist && hist.cashFlowPositiveYears !== null ? formatLocalYearRatio(hist.cashFlowPositiveYears, hist.cashFlowKnownYears) : null,
         dataDate,
         note,
       ];
@@ -1262,14 +1398,20 @@
     const clean = String(session || "").trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
     return clean ? `danh-sach-loc-${clean}.csv` : "danh-sach-loc.csv";
   }
-  function analysisEmptyRowHtml(localActive, viewMode, suggestion) {
+  function analysisEmptyRowHtml(localActive, viewMode, suggestion, historyMeta) {
     const colspan = analysisColumnCount(localActive, viewMode);
+    const histCount = historyMeta && historyMeta.active === true && isFiniteNum(historyMeta.withHistoryCount)
+      ? Math.max(0, Math.round(historyMeta.withHistoryCount))
+      : null;
+    const histHint = localActive && histCount !== null
+      ? `<div class="ws-local-empty-history mt-1" data-empty-history-count="${escHtml(String(histCount))}">Hiện có ${escHtml(histCount.toLocaleString("vi-VN"))} công ty có dữ liệu nhiều năm.</div>`
+      : "";
     if (localActive && suggestion && suggestion.key && isFiniteNum(suggestion.count) && suggestion.count > 0) {
       const label = String(suggestion.label || "");
       const countText = Math.round(suggestion.count).toLocaleString("vi-VN");
-      return `<tr data-analysis-empty="true"><td colspan="${colspan}" class="cockpit-note text-center py-3"><div>Không có công ty nào khớp bộ lọc hiện tại.</div><div class="ws-local-empty-suggestion mt-2" data-empty-suggestion="true"><span>Nếu bỏ bộ lọc <strong>${escHtml(label)}</strong> sẽ có ${escHtml(countText)} công ty phù hợp.</span> <button type="button" class="btn btn-sm btn-outline-light ws-local-remove-filter-btn" data-remove-local-filter="${escHtml(suggestion.key)}">Bỏ bộ lọc ${escHtml(label)}</button></div></td></tr>`;
+      return `<tr data-analysis-empty="true"><td colspan="${colspan}" class="cockpit-note text-center py-3"><div>Không có công ty nào khớp bộ lọc hiện tại.</div>${histHint}<div class="ws-local-empty-suggestion mt-2" data-empty-suggestion="true"><span>Nếu bỏ bộ lọc <strong>${escHtml(label)}</strong> sẽ có ${escHtml(countText)} công ty phù hợp.</span> <button type="button" class="btn btn-sm btn-outline-light ws-local-remove-filter-btn" data-remove-local-filter="${escHtml(suggestion.key)}">Bỏ bộ lọc ${escHtml(label)}</button></div></td></tr>`;
     }
-    return `<tr data-analysis-empty="true"><td colspan="${colspan}" class="cockpit-note text-center py-3">Không có công ty nào khớp bộ lọc hiện tại.</td></tr>`;
+    return `<tr data-analysis-empty="true"><td colspan="${colspan}" class="cockpit-note text-center py-3"><div>Không có công ty nào khớp bộ lọc hiện tại.</div>${histHint}</td></tr>`;
   }
   function compactDecisionFullText(rec) {
     const postureCard = {
@@ -1336,13 +1478,17 @@
     const ndeNoteHtml = nde.note ? `<div class="cockpit-note">${escHtml(nde.note)}</div>` : "";
     const ocf = formatLocalOperatingCashFlow(debt ? debt.operating_cash_flow_vnd : null, debt ? debt.flow_months : null);
     const ocfNoteHtml = ocf.note ? `<div class="cockpit-note">${escHtml(ocf.note)}</div>` : "";
+    const hist = annualHistoryOf(localRow);
+    const histCagr = formatLocalAnnualCagr(hist ? hist.revenueCagr : null, hist ? hist.firstYear : null, hist ? hist.lastYear : null);
+    const histRangeHtml = !histCagr.missing && histCagr.rangeText ? `<div class="cockpit-note">${escHtml(histCagr.rangeText)}</div>` : "";
     return localMetricCellHtml("pe_ttm", formatLocalMetric(metrics.pe_ttm, 1, 1, ""))
       + localMetricCellHtml("roe_ttm", formatLocalMetric(metrics.roe_ttm, 1, 100, "%"))
       + `<td class="text-end ws-num-cell" data-local-col="ytd_growth"><span class="${growthCls}">${escHtml(growthText)}</span></td>`
       + `<td class="text-end ws-num-cell" data-local-col="ytd_gross_margin"><span class="${gm.missing ? "cockpit-note" : ""}">${escHtml(gm.valueText)}</span>${gmDeltaHtml}</td>`
       + localMetricCellHtml("ev_sales", evs)
       + `<td class="text-end ws-num-cell" data-local-col="net_debt_to_equity"${nde.cashRich ? ' data-cash-rich="true"' : ""}><span class="${nde.missing ? "cockpit-note" : ""}">${escHtml(nde.valueText)}</span>${ndeNoteHtml}</td>`
-      + `<td class="text-end ws-num-cell" data-local-col="operating_cash_flow_vnd"${ocf.flowMonths ? ` data-flow-months="${escHtml(String(ocf.flowMonths))}"` : ""}><span class="${ocf.missing ? "cockpit-note" : ""}">${escHtml(ocf.valueText)}</span>${ocfNoteHtml}</td>`;
+      + `<td class="text-end ws-num-cell" data-local-col="operating_cash_flow_vnd"${ocf.flowMonths ? ` data-flow-months="${escHtml(String(ocf.flowMonths))}"` : ""}><span class="${ocf.missing ? "cockpit-note" : ""}">${escHtml(ocf.valueText)}</span>${ocfNoteHtml}</td>`
+      + `<td class="text-end ws-num-cell" data-local-col="annual_revenue_cagr"><span class="${histCagr.missing ? "cockpit-note" : ""}">${escHtml(histCagr.valueText)}</span>${histRangeHtml}</td>`;
   }
   function analysisLocalControlsHtml(matchCount, viewMode, options) {
     const currentView = normalizeLocalAnalysisView(viewMode);
@@ -1404,6 +1550,13 @@
             <label class="ws-local-check" for="ws-local-ocf-half-pbt"><input id="ws-local-ocf-half-pbt" type="checkbox"><span>Dòng tiền kinh doanh ≥ 50% lợi nhuận trước thuế</span></label>
           </div>
           <p class="cockpit-note mb-0 mt-1">Tiền gồm cả tiền gửi ngắn hạn, và có thể có tiền khách hàng trả trước.</p>
+        </fieldset>
+        <fieldset class="ws-local-group" data-local-filter-group="history">
+          <legend class="ws-local-group-title">Nhiều năm</legend>
+          <div class="ws-local-screen-fields">
+            <label class="ws-local-field" for="ws-local-min-hist-cagr"><span>Tăng trưởng DT nhiều năm tối thiểu (%/năm)</span><input id="ws-local-min-hist-cagr" type="number" step="any" class="form-control form-control-sm" placeholder="VD: 10"></label>
+            <label class="ws-local-check" for="ws-local-hist-steady"><input id="ws-local-hist-steady" type="checkbox"><span>Có lãi và dòng tiền kinh doanh dương mọi năm</span></label>
+          </div>
         </fieldset>
       </div>
       <div class="ws-local-screen-meta">
@@ -2921,6 +3074,7 @@
           ["ws-local-min-roe", "minRoePct"],
           ["ws-local-max-ev-sales", "maxEvSales"],
           ["ws-local-max-net-debt-equity", "maxNetDebtToEquityPct"],
+          ["ws-local-min-hist-cagr", "minAnnualRevenueCagrPct"],
         ];
         nums.forEach(([id, key]) => {
           const el = document.getElementById(id);
@@ -2936,6 +3090,7 @@
           ["ws-local-include-reference", "includeReference"],
           ["ws-local-positive-ocf", "positiveOperatingCashFlow"],
           ["ws-local-ocf-half-pbt", "ocfAtLeastHalfPbt"],
+          ["ws-local-hist-steady", "steadyProfitAndOcf"],
         ];
         checks.forEach(([id, key]) => {
           const el = document.getElementById(id);
@@ -3074,7 +3229,15 @@
         document.getElementById("analysis-rows").innerHTML = localActive
           ? (rows.length
               ? rows.map((rec) => analysisRowHtml(rec, { localActive: true, localRow: localRowForTicker(LOCAL_INDEX_RESULT.rowsByTicker, rec.ticker), viewMode })).join("")
-              : analysisEmptyRowHtml(true, viewMode, suggestLocalFilterRemoval(baseRows, LOCAL_INDEX_RESULT.rowsByTicker, LOCAL_ANALYSIS_STATE.filters)))
+              : analysisEmptyRowHtml(
+                  true,
+                  viewMode,
+                  suggestLocalFilterRemoval(baseRows, LOCAL_INDEX_RESULT.rowsByTicker, LOCAL_ANALYSIS_STATE.filters),
+                  {
+                    active: parseOptionalNumber(LOCAL_ANALYSIS_STATE.filters.minAnnualRevenueCagrPct) !== null || Boolean(LOCAL_ANALYSIS_STATE.filters.steadyProfitAndOcf),
+                    withHistoryCount: countCompaniesWithAnnualHistory(baseRows, LOCAL_INDEX_RESULT.rowsByTicker),
+                  }
+                ))
           : rows.map((rec) => analysisRowHtml(rec)).join("");
         document.getElementById("analysis-row-count").textContent = `${rows.length} / ${Object.keys(WORKSPACE.cards).length}`;
         const cov = WORKSPACE.coverage || {};
@@ -3790,6 +3953,8 @@
     analysisColumnCount, analysisEmptyRowHtml, compactDecisionFullText, compactDecisionCellHtml,
     formatLocalRevenueGrowth, formatLocalGrossMargin, formatLocalMetric, formatLocalEvSales,
     formatLocalBillionsVnd, formatLocalNetDebtToEquity, formatLocalOperatingCashFlow, localRowForTicker,
+    annualHistoryOf, isAnnualHistorySteady, formatLocalYearRange, formatLocalAnnualCagr,
+    formatLocalYearRatio, formatLocalDebtEquityPct, countCompaniesWithAnnualHistory,
     matchesLocalAnalysisFilters, sortAnalysisRows, filterAndSortAnalysisRows,
     LOCAL_INDUSTRY_OVERVIEW_COLUMNS, indexHasIndustry, collectLocalIndustries, resolveIndustryFromQuery,
     buildLocalIndustryOverview, sortLocalIndustryOverview, localIndustryOverviewHtml,
