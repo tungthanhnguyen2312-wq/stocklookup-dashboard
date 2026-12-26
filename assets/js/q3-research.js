@@ -11,6 +11,41 @@
 
   const PUBLIC_STATUS_ONLY_NOTE = "Số liệu chi tiết chỉ hiển thị trong bản nghiên cứu riêng (giới hạn quyền dữ liệu nguồn)";
 
+  function getValuationCoverage() {
+    if (typeof window !== "undefined" && window.VSValuationCoverage) return window.VSValuationCoverage;
+    if (typeof require === "function") {
+      try { return require("./valuation-coverage.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
+  function fmtDate(value) {
+    const vc = getValuationCoverage();
+    return vc && typeof vc.formatDisplayDate === "function" ? vc.formatDisplayDate(value) : (value == null ? "" : String(value));
+  }
+
+  function fmtPeriod(value) {
+    const vc = getValuationCoverage();
+    return vc && typeof vc.formatDisplayPeriod === "function" ? vc.formatDisplayPeriod(value) : (value == null ? "" : String(value));
+  }
+
+  function getBuildInfo() {
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    if (!scope) return null;
+    const info = scope.BUILD_INFO || scope.STOCK_LOOKUP_BUILD_INFO;
+    return info && typeof info === "object" ? info : null;
+  }
+
+  /** Returns true if BUILD_INFO.files explicitly lists the artifact, false if a populated manifest omits it, or null if unknown (missing or empty manifest). */
+  function filePublishedState(buildInfo, basename, relPath) {
+    const files = buildInfo && buildInfo.files;
+    if (!files || typeof files !== "object" || Array.isArray(files)) return null;
+    if (Object.keys(files).length === 0) return null;
+    return Object.prototype.hasOwnProperty.call(files, basename) ||
+      Object.prototype.hasOwnProperty.call(files, relPath) ||
+      Object.prototype.hasOwnProperty.call(files, relPath.replace(/^data\//, ""));
+  }
+
   function getSessionCoherence() {
     if (typeof window !== "undefined" && window.VSSessionCoherence) return window.VSSessionCoherence;
     if (typeof require === "function") {
@@ -245,7 +280,7 @@
     const lines = observations.filter((row) => Object.hasOwn(label, row.metric)
       && Number.isSafeInteger(row.value) && ["VND", "shares"].includes(row.unit)
       && Number.isInteger(row.pdf_page)).map((row) => {
-      const period = row.period === "2026-9M" ? "9 tháng 2026" : row.period;
+      const period = row.period === "2026-9M" ? "9 tháng 2026" : fmtPeriod(row.period);
       const unit = row.unit === "shares" ? "cổ phiếu" : "đồng";
       const scope = row.statement_scope === "separate"
         ? " · BCTC riêng"
@@ -261,11 +296,11 @@
       ? `<a href="${escHtml(url)}">PDF công bố qua HOSE</a>` : "PDF công bố qua HOSE";
     const bookSensitivityParagraph = local && hasProviderBookNumbers
       ? `<p><b>P/B minh họa khác ngày ${number(book.illustrative_multiple)}×.</b> Giá tham chiếu đã điều chỉnh hồi tố
-        ${number(book.reference_price_vnd)} đồng ngày ${escHtml(book.reference_price_session)} và ${number(book.quarter_end_shares)} cổ phiếu cuối kỳ.
-        Vốn chủ quy về cổ đông mẹ ${number(book.derived_equity_excluding_nci_vnd)} đồng bằng tổng vốn chủ trừ lợi ích không kiểm soát tại ${escHtml(book.book_date)}.
+        ${number(book.reference_price_vnd)} đồng ngày ${escHtml(fmtDate(book.reference_price_session))} và ${number(book.quarter_end_shares)} cổ phiếu cuối kỳ.
+        Vốn chủ quy về cổ đông mẹ ${number(book.derived_equity_excluding_nci_vnd)} đồng bằng tổng vốn chủ trừ lợi ích không kiểm soát tại ${escHtml(fmtDate(book.book_date))}.
         P/B cổ đông phổ thông chưa đủ điều kiện do chưa xác minh biến động cổ phiếu đến phiên giá, giá gốc và phương pháp vốn chủ.</p>`
-      : `<p><b>P/B minh họa khác ngày (chỉ hiện trạng thái).</b> Đã có đối chiếu theo phiên giá tham chiếu ngày ${escHtml(book.reference_price_session || "—")} và ${number(book.quarter_end_shares)} cổ phiếu cuối kỳ; <span data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}</span>.
-        Vốn chủ quy về cổ đông mẹ ${number(book.derived_equity_excluding_nci_vnd)} đồng bằng tổng vốn chủ trừ lợi ích không kiểm soát tại ${escHtml(book.book_date)}.
+      : `<p><b>P/B minh họa khác ngày (chỉ hiện trạng thái).</b> Đã có đối chiếu theo phiên giá tham chiếu ngày ${escHtml(fmtDate(book.reference_price_session) || "—")} và ${number(book.quarter_end_shares)} cổ phiếu cuối kỳ; <span data-public-status-note="true">${escHtml(PUBLIC_STATUS_ONLY_NOTE)}</span>.
+        Vốn chủ quy về cổ đông mẹ ${number(book.derived_equity_excluding_nci_vnd)} đồng bằng tổng vốn chủ trừ lợi ích không kiểm soát tại ${escHtml(fmtDate(book.book_date))}.
         P/B cổ đông phổ thông chưa đủ điều kiện do chưa xác minh biến động cổ phiếu đến phiên giá, giá gốc và phương pháp vốn chủ.</p>`;
     return `<div class="ws-q3-successor cockpit-note mt-1" data-official-fact="false" data-session-binding="NOT_A_SEALED_SESSION_FACT" data-valuation-use="CLOSED" data-publication-surface="${escHtml(local ? "LOCAL" : "PUBLIC")}">
       <b>BCTC hợp nhất Q3/2026 · Nghiên cứu sau Daily</b>
@@ -278,7 +313,7 @@
       ${bookSensitivityParagraph}
       <details><summary>Đối chiếu số liệu và nguồn</summary><ul>${lines.join("")}</ul>
         ${record.rejected_income_columns && record.rejected_income_columns["2026-9M"] ? "<p>Cột kết quả kinh doanh 9 tháng không qua kiểm tra cộng ngang.</p>" : ""}
-        ${source} · công bố ${escHtml(record.issuer_disclosure_date || "")} · chưa soát xét · SHA-256 ${escHtml(record.sha256 || "")}.
+        ${source} · công bố ${escHtml(fmtDate(record.issuer_disclosure_date || ""))} · chưa soát xét · SHA-256 ${escHtml(record.sha256 || "")}.
       </details>
     </div>`;
   }
@@ -330,7 +365,7 @@
         Chưa soát xét. Không phải fact chính thức. Không tính P/B, nợ vay thuần hay EPS chuẩn hóa.</p>
       ${claimList(powDurabilityClaims(record, number))}
       <details><summary>Đối chiếu số liệu và nguồn</summary><ul>${lines.join("")}</ul>
-        ${source} · công bố ${escHtml(record.issuer_disclosure_date || "")} · hợp nhất · chưa soát xét · SHA-256 ${escHtml(record.sha256 || "")}.
+        ${source} · công bố ${escHtml(fmtDate(record.issuer_disclosure_date || ""))} · hợp nhất · chưa soát xét · SHA-256 ${escHtml(record.sha256 || "")}.
       </details>
     </div>`;
   }
@@ -378,7 +413,7 @@
         Đây là công ty tài chính, không phải ngân hàng thương mại. Không tính P/B, NIM dùng để định giá, EV/EBITDA hay EPS chuẩn hóa. Host IR chưa được admit thành fact chính thức.</p>
       ${claimList(evfDurabilityClaims(record, number))}
       <details><summary>Đối chiếu số liệu và nguồn</summary><ul>${lines.join("")}</ul>
-        ${source} · công bố ${escHtml(record.issuer_disclosure_date || "")} · soát xét ${escHtml(record.review_standard || "")} · SHA-256 ${escHtml(record.sha256 || "")}.
+        ${source} · công bố ${escHtml(fmtDate(record.issuer_disclosure_date || ""))} · soát xét ${escHtml(record.review_standard || "")} · SHA-256 ${escHtml(record.sha256 || "")}.
       </details>
     </div>`;
   }
@@ -429,7 +464,7 @@
         Lợi nhuận sau thuế 9 tháng chưa được đưa vào vì một chữ số trên trang còn mơ hồ. Đây là công ty chứng khoán. Không tính P/B, EV/EBITDA hay EPS chuẩn hóa. Host IR chưa được admit thành fact chính thức.</p>
       ${claimList(ssiDurabilityClaims(record, number))}
       <details><summary>Đối chiếu số liệu và nguồn</summary><ul>${lines.join("")}</ul>
-        ${source} · công bố ${escHtml(record.issuer_disclosure_date || "")} · hợp nhất · chưa soát xét · SHA-256 ${escHtml(record.sha256 || "")}.
+        ${source} · công bố ${escHtml(fmtDate(record.issuer_disclosure_date || ""))} · hợp nhất · chưa soát xét · SHA-256 ${escHtml(record.sha256 || "")}.
       </details>
     </div>`;
   }
@@ -442,7 +477,7 @@
     if (Array.isArray(record.observations)) return q3ObservationHtml(record, options);
     if (Array.isArray(record.shadow_rows) && record.official_fact_admitted === false) {
       const lines = record.shadow_rows.map((row) => {
-        const period = row.reporting_period === "2026-9M" ? "9 tháng 2026 (không phải quý riêng)" : row.reporting_period;
+        const period = row.reporting_period === "2026-9M" ? "9 tháng 2026 (không phải quý riêng)" : fmtPeriod(row.reporting_period);
         const label = Q3_METRIC_LABELS[row.canonical_metric] || row.canonical_metric;
         return `${label}, ${period}: ${Number(row.value_vnd).toLocaleString("vi-VN")} đồng`;
       });
@@ -467,12 +502,32 @@
 
   let artifactPromise;
   function load() {
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    if (scope && scope.Q3_SUCCESSOR_RESEARCH && typeof scope.Q3_SUCCESSOR_RESEARCH === "object") {
+      return Promise.resolve(scope.Q3_SUCCESSOR_RESEARCH);
+    }
+    const published = filePublishedState(getBuildInfo(), "q3_successor_research.json", "data/q3_successor_research.json");
+    if (published === false) {
+      return Promise.resolve(null);
+    }
     if (!artifactPromise) {
       artifactPromise = fetch("data/q3_successor_research.json", { cache: "no-store" })
-        .then((response) => response.ok ? response.json() : null).catch(() => null);
+        .then((response) => {
+          if (response.ok) return response.json();
+          if (response.status !== 404 && typeof console !== "undefined" && typeof console.warn === "function") {
+            console.warn("Không thể tải data/q3_successor_research.json (HTTP " + response.status + ").");
+          }
+          return null;
+        })
+        .catch((err) => {
+          if (typeof console !== "undefined" && typeof console.warn === "function") {
+            console.warn("Lỗi tải data/q3_successor_research.json:", err);
+          }
+          return null;
+        });
     }
     return artifactPromise;
   }
 
-  return { q3SuccessorFor, q3SuccessorHtml, load, PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface };
+  return { q3SuccessorFor, q3SuccessorHtml, load, filePublishedState, PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface };
 });

@@ -81,6 +81,19 @@
     return null;
   }
 
+  function fmtDate(value) {
+    const vc = getValuationCoverage();
+    return vc && typeof vc.formatDisplayDate === "function" ? vc.formatDisplayDate(value) : (value == null ? "" : String(value));
+  }
+  function fmtDatesInText(value) {
+    const vc = getValuationCoverage();
+    return vc && typeof vc.formatDisplayDatesInText === "function" ? vc.formatDisplayDatesInText(value) : (value == null ? "" : String(value));
+  }
+  function fmtVisibleDatesInEl(el) {
+    const vc = getValuationCoverage();
+    if (vc && typeof vc.formatVisibleDatesInElement === "function") vc.formatVisibleDatesInElement(el);
+  }
+
   function getInvestmentWorkspace() {
     if (typeof window !== "undefined" && window.VSInvestmentWorkspace) return window.VSInvestmentWorkspace;
     if (typeof require === "function") {
@@ -1205,8 +1218,8 @@
     const f = m.fundamentals;
     const data = [];
     if (noCurrent) data.push("Giá & kỹ thuật: không có dữ liệu giao dịch của phiên hiện tại.");
-    else if (p.evidenceCurrencyClass === "LAST_TRADE_AS_OF") data.push(`Giá & kỹ thuật: dùng giao dịch gần nhất trước phiên ${m.session || "hiện tại"} (${String(p.evidenceCurrencyRaw || "").split(":")[1] || "chưa rõ ngày"}).`);
-    else data.push(`Giá & kỹ thuật: dữ liệu phiên ${m.session || "—"}.`);
+    else if (p.evidenceCurrencyClass === "LAST_TRADE_AS_OF") data.push(`Giá & kỹ thuật: dùng giao dịch gần nhất trước phiên ${fmtDate(m.session) || "hiện tại"} (${fmtDate(String(p.evidenceCurrencyRaw || "").split(":")[1] || "chưa rõ ngày")}).`);
+    else data.push(`Giá & kỹ thuật: dữ liệu phiên ${fmtDate(m.session) || "—"}.`);
     if (!f.period) data.push("Tài chính: chưa có số liệu báo cáo dùng được.");
     else if (f.freshness && f.freshness !== "CURRENT") data.push(`Tài chính: đang dùng số liệu kỳ ${f.period}; cần thận trọng vì có thể chưa phản ánh đầy đủ tình hình mới.`);
     else data.push(`Tài chính: số liệu kỳ ${f.period}.`);
@@ -1215,7 +1228,7 @@
     if (local && m.valuation.local.status === "LOADED" && m.valuation.local.periods.length) {
       data.push(`Định giá LOCAL: số liệu ${m.valuation.local.periods.join(", ")}${f.period && !m.valuation.local.periods.some((x) => x.includes(String(f.period).replace(/^(\d{4})-Q(\d)$/, "Quý $2/$1"))) ? ` — khác kỳ tài chính ${f.period} ở trên; hai nguồn được giữ riêng` : ""}.`);
     }
-    if (m.freshness.sessionMismatch) data.push(`Dữ liệu chi tiết thuộc phiên ${m.freshness.cardSession}, khác phiên đang hiển thị ${m.freshness.indexSession}; hai phiên không được ghép.`);
+    if (m.freshness.sessionMismatch) data.push(`Dữ liệu chi tiết thuộc phiên ${fmtDate(m.freshness.cardSession)}, khác phiên đang hiển thị ${fmtDate(m.freshness.indexSession)}; hai phiên không được ghép.`);
 
     const t = m.technical;
     const trendLabel = codeLabel(t.entryState, "tactical_state");
@@ -1280,7 +1293,7 @@
     if (it.detail) meta.push(`<span>${h(it.detail)}</span>`);
     if (it.period) meta.push(`<span>${/^\d/.test(String(it.period)) ? `Kỳ ${h(it.period)}` : `Cơ sở kỳ: ${h(it.period)}`}</span>`);
     if (it.source && !o.hideSource) meta.push(`<span>${h(it.source)}</span>`);
-    if (it.knownAt) meta.push(`<span>Biết từ ${h(it.knownAt)}</span>`);
+    if (it.knownAt) meta.push(`<span>Biết từ ${h(fmtDate(it.knownAt))}</span>`);
     return `<li class="wb-item wb-item-${h(EVIDENCE_KINDS[it.kind] ? EVIDENCE_KINDS[it.kind].cls : "inference")}" data-polarity="${h(it.polarity || "neutral")}" data-evidence-kind="${h(it.kind)}"${it.raw ? ` data-code="${h(it.raw)}"` : ""}>
       <div class="wb-item-head">${o.hideKind ? "" : kindBadgeHtml(it.kind)}<span class="wb-item-label"${it.verbatim ? ' lang="en"' : ""}${it.originalText && !it.verbatim ? ` title="${h(it.originalText)}"` : ""}>${h(it.label)}</span></div>
       ${meta.length ? `<div class="wb-item-meta">${meta.join(" · ")}</div>` : ""}
@@ -1312,8 +1325,8 @@
   }
   function citationHtml(cit) {
     return `<div class="wb-citation">${kindBadgeHtml("SOURCE_FACT")}
-      <div>Đầu vào có trích dẫn báo cáo: kỳ ${h(cit.reportingPeriod || "—")}${cit.periodStart || cit.periodEnd ? ` (${h(cit.periodStart)} → ${h(cit.periodEnd)})` : ""}${cit.statementScope ? ` · ${h(cit.statementScope === "consolidated" ? "hợp nhất" : cit.statementScope)}` : ""}${cit.sourcePage !== null ? ` · trang ${h(cit.sourcePage)}` : ""}${cit.lineCode ? ` · mã chỉ tiêu ${h(cit.lineCode)}` : ""}</div>
-      <div>Thời điểm biết: ${h(cit.knowledgeAvailableAt || "—")} · Ngày công bố: ${h(cit.publicationDate || "chưa công bố")} · Mức đảm bảo (kiểm toán/soát xét): ${h(cit.assurance || "chưa được công bố trong dữ liệu")}</div>
+      <div>Đầu vào có trích dẫn báo cáo: kỳ ${h(cit.reportingPeriod || "—")}${cit.periodStart || cit.periodEnd ? ` (${h(fmtDate(cit.periodStart))} → ${h(fmtDate(cit.periodEnd))})` : ""}${cit.statementScope ? ` · ${h(cit.statementScope === "consolidated" ? "hợp nhất" : cit.statementScope)}` : ""}${cit.sourcePage !== null ? ` · trang ${h(cit.sourcePage)}` : ""}${cit.lineCode ? ` · mã chỉ tiêu ${h(cit.lineCode)}` : ""}</div>
+      <div>Thời điểm biết: ${h(fmtDate(cit.knowledgeAvailableAt) || "—")} · Ngày công bố: ${h(fmtDate(cit.publicationDate) || "chưa công bố")} · Mức đảm bảo (kiểm toán/soát xét): ${h(cit.assurance || "chưa được công bố trong dữ liệu")}</div>
       <details class="wb-tech"><summary>Định danh trích dẫn</summary><div class="wb-mono">${h(cit.citationId)}</div><div class="wb-mono">tài liệu ${h(cit.documentSha256)}</div></details>
     </div>`;
   }
@@ -1329,9 +1342,9 @@
     if (cond.direction) parts.push(`<div><b>Chiều</b> ${h(cond.direction.label)}</div>`);
     if (cond.level !== null || cond.levelRedacted) {
       if (local && cond.level !== null) {
-        parts.push(`<div><b>Mức tham chiếu</b> ${h(formatNumber(cond.level, 4))}${cond.unit ? ` <span class="cockpit-note">(${h(cond.unit)})</span>` : ""}${cond.baselineSession ? ` <span class="cockpit-note">từ phiên ${h(cond.baselineSession)}</span>` : ""}</div>`);
+        parts.push(`<div><b>Mức tham chiếu</b> ${h(formatNumber(cond.level, 4))}${cond.unit ? ` <span class="cockpit-note">(${h(cond.unit)})</span>` : ""}${cond.baselineSession ? ` <span class="cockpit-note">từ phiên ${h(fmtDate(cond.baselineSession))}</span>` : ""}</div>`);
       } else {
-        parts.push(`<div><b>Mức tham chiếu</b> <span class="cockpit-note" data-public-status-only="true">Có mức tham chiếu (chỉ hiện trạng thái)</span>${cond.baselineSession ? ` <span class="cockpit-note">từ phiên ${h(cond.baselineSession)}</span>` : ""}</div>`);
+        parts.push(`<div><b>Mức tham chiếu</b> <span class="cockpit-note" data-public-status-only="true">Có mức tham chiếu (chỉ hiện trạng thái)</span>${cond.baselineSession ? ` <span class="cockpit-note">từ phiên ${h(fmtDate(cond.baselineSession))}</span>` : ""}</div>`);
         parts.push(`<div class="cockpit-note" data-public-status-note="true">${h(PUBLIC_STATUS_ONLY_NOTE)}.</div>`);
       }
     }
@@ -1481,11 +1494,11 @@
     const quickReadMarkup = quickReadHtml(m, { publicationSurface: surface });
     return `<section class="wb-overview" id="wb-overview" aria-labelledby="wb-dossier-heading" data-dossier-ticker="${h(m.ticker)}" data-publication-surface="${h(surface)}">
       <div class="wb-overview-head">
-        <div><div class="section-eyebrow">Hồ sơ cổ phiếu · phiên ${h(m.session || "—")}</div>
+        <div><div class="section-eyebrow">Hồ sơ cổ phiếu · phiên ${h(fmtDate(m.session) || "—")}</div>
           <h2 id="wb-dossier-heading" class="wb-dossier-title" tabindex="-1">${h(m.ticker)} <span>${h(m.sector.label)}</span></h2></div>
         <div class="wb-posture">${p.html} ${p.evidenceCurrencyHtml}</div>
       </div>
-      ${m.freshness.sessionMismatch ? `<div class="vs-alert vs-alert-warning" role="status">Dữ liệu chi tiết thuộc phiên ${h(m.freshness.cardSession)}, khác phiên đang hiển thị ${h(m.freshness.indexSession)}. Không ghép hai phiên.</div>` : ""}
+      ${m.freshness.sessionMismatch ? `<div class="vs-alert vs-alert-warning" role="status">Dữ liệu chi tiết thuộc phiên ${h(fmtDate(m.freshness.cardSession))}, khác phiên đang hiển thị ${h(fmtDate(m.freshness.indexSession))}. Không ghép hai phiên.</div>` : ""}
       ${quickReadMarkup}
       <div class="wb-lead" data-brief="situation">
         <h3 class="wb-brief-title">Tình hình hiện tại</h3>
@@ -1551,15 +1564,15 @@
       : '<span class="cockpit-note">Chưa có giá được giữ lại</span>';
     const volumeCell = hasVolume
       ? (local && t.liquidity.volume !== null
-        ? ` · ${h(formatNumber(t.liquidity.volume, 0))} cổ phiếu${t.liquidity.session ? ` (phiên ${h(t.liquidity.session)})` : ""}`
-        : ` · <span class="cockpit-note" data-public-status-only="true">Có dữ liệu khối lượng (chỉ hiện trạng thái)${t.liquidity.session ? ` (phiên ${h(t.liquidity.session)})` : ""}</span>`)
+        ? ` · ${h(formatNumber(t.liquidity.volume, 0))} cổ phiếu${t.liquidity.session ? ` (phiên ${h(fmtDate(t.liquidity.session))})` : ""}`
+        : ` · <span class="cockpit-note" data-public-status-only="true">Có dữ liệu khối lượng (chỉ hiện trạng thái)${t.liquidity.session ? ` (phiên ${h(fmtDate(t.liquidity.session))})` : ""}</span>`)
       : "";
     const rows = [
       ["Xu hướng giá", pillHtml(t.entryState, "tactical_state")],
       ["Mức sẵn sàng kỹ thuật", pillHtml(t.entryAction, "entry_action")],
       ["Giá hiện tại", priceCell],
       ["Diễn biến tín hiệu qua nhiều phiên", `${pillHtml(t.signalVelocity.state, "signal_velocity_state")}${t.signalVelocity.reason ? ` <span class="cockpit-note">${h(t.signalVelocity.reason.label)}</span>` : ""}`],
-      ["Dòng vốn ngoại và giá", t.flow.cohort === "OUTSIDE_CURRENT_FLOW_RESEARCH_COHORT" ? '<span class="cockpit-note">Chưa thuộc nhóm theo dõi dòng ngoại</span>' : `${pillHtml(t.flow.relationship, "flow_price_relationship")} ${t.flow.foreignFlow ? pillHtml(t.flow.foreignFlow, "foreign_flow_state") : ""}${t.flow.latestSession ? ` <span class="cockpit-note">phiên ${h(t.flow.latestSession)}</span>` : ""}`],
+      ["Dòng vốn ngoại và giá", t.flow.cohort === "OUTSIDE_CURRENT_FLOW_RESEARCH_COHORT" ? '<span class="cockpit-note">Chưa thuộc nhóm theo dõi dòng ngoại</span>' : `${pillHtml(t.flow.relationship, "flow_price_relationship")} ${t.flow.foreignFlow ? pillHtml(t.flow.foreignFlow, "foreign_flow_state") : ""}${t.flow.latestSession ? ` <span class="cockpit-note">phiên ${h(fmtDate(t.flow.latestSession))}</span>` : ""}`],
       ["Độ rộng thị trường", pillHtml(t.market.breadth, "data_fitness", "neutral")],
       ["Vị thế của ngành", pillHtml(t.market.leadership, "data_fitness", "neutral")],
       ["Sức mạnh so với thị trường / trong ngành", `${pillHtml(t.market.marketBucket, "data_fitness", "neutral")} / ${pillHtml(t.market.sectorBucket, "data_fitness", "neutral")}`],
@@ -1622,14 +1635,14 @@
     if (lv.status === "UNAVAILABLE") return `<p class="cockpit-note" data-local-valuation-unavailable="true">${h(lv.reason)}.</p>`;
     if (lv.status === "NO_ROW") return '<p class="cockpit-note">Chỉ số định giá LOCAL chưa có số cho mã này.</p>';
     if (lv.status !== "LOADED") return "";
-    const rows = lv.metrics.map((d) => `<tr data-local-method="${h(d.methodId)}">
-        <td><b>${h(d.columnLabel)}</b><div class="cockpit-note">${h(d.methodLabel)}</div></td>
-        <td><b>${h(d.valueText)}</b>${d.normalizedText ? `<div class="cockpit-note">Nếu thay quý đột biến bằng trung vị các quý còn lại: ${h(d.normalizedText)}</div>` : ""}</td>
-        <td><span class="cockpit-state tone-${d.eligible ? "constructive" : "neutral"}">${h(d.eligibilityText)}</span>${d.inconsistent ? '<div class="cockpit-note">Không nhất quán giữa các chỉ số — không ghép</div>' : ""}</td>
-        <td>${h([d.periodText, d.tierLabel, d.providerLabel].filter(Boolean).join(" · "))}${d.shareBasisDate ? `<div class="cockpit-note">Số cổ phiếu tính đến ${h(d.shareBasisDate)}</div>` : ""}</td>
-        <td>${d.reasons.length ? `<ul class="wb-reason-list">${d.reasons.map((r) => `<li>${h(r)}</li>`).join("")}</ul>` : '<span class="cockpit-note">Không có</span>'}</td>
+    const rows = lv.metrics.map((d) => `<tr role="row" data-local-method="${h(d.methodId)}">
+        <td role="cell" data-label="Chỉ số"><b>${h(d.columnLabel)}</b><div class="cockpit-note">${h(d.methodLabel)}</div></td>
+        <td role="cell" data-label="Giá trị"><b>${h(d.valueText)}</b>${d.normalizedText ? `<div class="cockpit-note">Nếu thay quý đột biến bằng trung vị các quý còn lại: ${h(d.normalizedText)}</div>` : ""}</td>
+        <td role="cell" data-label="Mức dùng"><span class="cockpit-state tone-${d.eligible ? "constructive" : "neutral"}">${h(d.eligibilityText)}</span>${d.inconsistent ? '<div class="cockpit-note">Không nhất quán giữa các chỉ số — không ghép</div>' : ""}</td>
+        <td role="cell" data-label="Kỳ, bậc &amp; nguồn">${h([fmtDatesInText(d.periodText), d.tierLabel, d.providerLabel].filter(Boolean).join(" · "))}${d.shareBasisDate ? `<div class="cockpit-note">Số cổ phiếu tính đến ${h(fmtDate(d.shareBasisDate))}</div>` : ""}</td>
+        <td role="cell" data-label="Lý do chưa đủ điều kiện sàng lọc">${d.reasons.length ? `<ul class="wb-reason-list">${d.reasons.map((r) => `<li>${h(r)}</li>`).join("")}</ul>` : '<span class="cockpit-note">Không có</span>'}</td>
       </tr>`).join("");
-    return `<div class="table-responsive"><table class="cockpit-table wb-table" data-local-valuation-table="true"><thead><tr><th>Chỉ số</th><th>Giá trị</th><th>Mức dùng</th><th>Kỳ, bậc &amp; nguồn</th><th>Lý do chưa đủ điều kiện sàng lọc</th></tr></thead><tbody>${rows}</tbody></table></div>
+    return `<div class="table-responsive wb-local-val-wrap"><table class="cockpit-table wb-table" role="table" data-local-valuation-table="true"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Chỉ số</th><th role="columnheader" scope="col">Giá trị</th><th role="columnheader" scope="col">Mức dùng</th><th role="columnheader" scope="col">Kỳ, bậc &amp; nguồn</th><th role="columnheader" scope="col">Lý do chưa đủ điều kiện sàng lọc</th></tr></thead><tbody role="rowgroup">${rows}</tbody></table></div>
       ${lv.shareStatus ? `<p class="cockpit-note">Cơ sở số cổ phiếu: ${h(lv.shareStatus)}.</p>` : ""}
       ${lv.rowWarnings.length ? `<p class="cockpit-note">Cảnh báo chung: ${h(lv.rowWarnings.join("; "))}.</p>` : ""}
       ${lv.priceBasisReview ? `<p class="cockpit-note" data-price-basis-review="true" title="${h(lv.priceBasisReview)}">Cơ sở giá phiên đang được rà soát độc lập — các chỉ số dựa trên giá chỉ để quan sát.</p>` : ""}
@@ -1668,7 +1681,7 @@
       <h6 class="mt-3">Vô hiệu / xem xét lại</h6>${c.invalidation.map((cond) => conditionHtml(cond, opts)).join("")}
       ${c.fundamentalInvalidation ? `<div class="wb-condition" data-condition-role="fundamental-invalidation"><div class="wb-condition-head"><b>Điều kiện về nền tảng</b> ${pillHtml(c.fundamentalInvalidation.statusRaw, "invalidation_state")} ${c.fundamentalInvalidation.fired ? '<span class="cockpit-state tone-adverse" data-fired="producer-reported">Dữ liệu ghi nhận đã xảy ra</span>' : '<span class="cockpit-state tone-neutral" data-fired="future">Chưa xảy ra — điều kiện cho kỳ báo cáo tới</span>'}</div>
         ${c.fundamentalInvalidation.dimension ? `<div><b>Khía cạnh</b> ${h(c.fundamentalInvalidation.dimension)}${c.fundamentalInvalidation.baseline ? ` · hiện tại ${h(c.fundamentalInvalidation.baseline)}` : ""}${c.fundamentalInvalidation.watch ? ` · cần xem lại nếu chuyển sang ${h(c.fundamentalInvalidation.watch)}` : ""}</div>` : ""}
-        ${c.fundamentalInvalidation.asOf ? `<div class="cockpit-note">Kỳ cơ sở ${h(c.fundamentalInvalidation.asOf)}</div>` : ""}</div>` : ""}`;
+        ${c.fundamentalInvalidation.asOf ? `<div class="cockpit-note">Kỳ cơ sở ${h(fmtDate(c.fundamentalInvalidation.asOf))}</div>` : ""}</div>` : ""}`;
   }
 
   // Display order only: questions whose single root cause blocks the most figures come first.
@@ -1699,7 +1712,7 @@
 
   function freshnessHtml(m) {
     const f = m.freshness;
-    return `<div class="table-responsive"><table class="cockpit-table wb-table"><thead><tr><th>Nhóm dữ liệu</th><th>Độ mới</th><th>Phiên/kỳ nguồn</th><th>Mức đủ điều kiện</th></tr></thead><tbody>${f.axes.map((a) => `<tr><td>${h(a.label)}</td><td>${pillHtml(a.freshness, "freshness")}</td><td>${h(a.source || "—")}</td><td>${h(a.qualification || "—")}</td></tr>`).join("")}</tbody></table></div>
+    return `<div class="table-responsive"><table class="cockpit-table wb-table"><thead><tr><th>Nhóm dữ liệu</th><th>Độ mới</th><th>Phiên/kỳ nguồn</th><th>Mức đủ điều kiện</th></tr></thead><tbody>${f.axes.map((a) => `<tr><td>${h(a.label)}</td><td>${pillHtml(a.freshness, "freshness")}</td><td>${h(fmtDate(a.source) || "—")}</td><td>${h(a.qualification || "—")}</td></tr>`).join("")}</tbody></table></div>
       <p class="cockpit-note mb-1">${f.currentAxes}/${f.axes.length} nhóm dữ liệu thuộc phiên hiện tại · ${f.metricsAvailable}/${f.metricsTotal} chỉ tiêu hiển thị có giá trị. Đây là số đếm độ đầy đủ, không phải điểm đánh giá.</p>
       ${f.deepEvidence ? `<p class="cockpit-note mb-0">Bằng chứng chuyên sâu: ${h(f.deepEvidence)}</p>` : ""}`;
   }
@@ -1726,8 +1739,8 @@
     }
     const open = entry.questions.filter((q) => q.status === "open").length;
     return `<div class="wb-notes" data-journal-entry="${h(entry.id)}">
-      <div class="wb-notes-head">${kindBadgeHtml("HUMAN_NOTE")} <span class="cockpit-note">Lưu từ phiên ${h(entry.session_saved)} · cập nhật ${h(entry.updated_at)}</span></div>
-      ${stale && stale.sessionDiffers ? `<div class="vs-alert vs-alert-warning" role="status">Ghi chú được viết ở phiên ${h(entry.session_saved)}; dữ liệu đang hiển thị thuộc phiên ${h(stale.currentSession)}. Hãy đọc lại các điều kiện trước khi dùng ghi chú.</div>` : ""}
+      <div class="wb-notes-head">${kindBadgeHtml("HUMAN_NOTE")} <span class="cockpit-note">Lưu từ phiên ${h(fmtDate(entry.session_saved))} · cập nhật ${h(fmtDate(entry.updated_at))}</span></div>
+      ${stale && stale.sessionDiffers ? `<div class="vs-alert vs-alert-warning" role="status">Ghi chú được viết ở phiên ${h(fmtDate(entry.session_saved))}; dữ liệu đang hiển thị thuộc phiên ${h(fmtDate(stale.currentSession))}. Hãy đọc lại các điều kiện trước khi dùng ghi chú.</div>` : ""}
       <label class="form-label" for="wb-hypothesis">Giả thuyết của bạn</label>
       <textarea id="wb-hypothesis" class="form-control form-control-sm wb-textarea" rows="3" maxlength="${LIMITS.hypothesis}" data-wb-field="hypothesis" placeholder="Bạn đang kiểm tra điều gì về mã này?">${h(entry.hypothesis)}</textarea>
       <div class="wb-note-status cockpit-note" aria-live="polite" data-wb-save-status></div>
@@ -2152,7 +2165,7 @@
       quickReadMinoritySentence(card),
       quickReadWarningsSentence(localRow, session),
     ].filter(Boolean).slice(0, 6).map((item) => Object.assign({}, item, {
-      text: item.text.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, "$3/$2/$1"),
+      text: fmtDatesInText(item.text),
     }));
     if (!items.length) return null;
     return { ok: true, ticker: normTicker(ticker), session: session || null, items };
@@ -3620,6 +3633,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
         localValuationRow: li && li.ok ? (localRowLookup(li.rowsByTicker, model.ticker) || null) : undefined,
       });
     }
+    fmtVisibleDatesInEl(root);
     liftDossierLead(root);
     setupDossierScrollSpy(root);
     if (focus) focusHeading("wb-dossier-heading");

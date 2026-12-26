@@ -3098,11 +3098,37 @@
               return;
             }
           }
-          if (!SIGNAL_SNAPSHOT_PROMISE) {
-            SIGNAL_SNAPSHOT_PROMISE = fetch("data/candle_signals.json", { cache: "no-store" })
-              .then((r) => r.ok ? r.json() : null).catch(() => null);
+          let snapshot = null;
+          if (typeof window !== "undefined" && window.CANDLE_SIGNALS && typeof window.CANDLE_SIGNALS === "object") {
+            snapshot = window.CANDLE_SIGNALS;
+          } else {
+            const biFiles = window.BUILD_INFO && window.BUILD_INFO.files;
+            const candleKnownState = (biFiles && typeof biFiles === "object" && !Array.isArray(biFiles) && Object.keys(biFiles).length > 0)
+              ? (Object.prototype.hasOwnProperty.call(biFiles, "candle_signals.json") ||
+                 Object.prototype.hasOwnProperty.call(biFiles, "data/candle_signals.json"))
+              : null;
+            if (candleKnownState === false) {
+              write('<p class="ws-signal-unavailable">Bản phát hành này chưa có dữ liệu tín hiệu nến.</p>');
+              return;
+            }
+            if (!SIGNAL_SNAPSHOT_PROMISE) {
+              SIGNAL_SNAPSHOT_PROMISE = fetch("data/candle_signals.json", { cache: "no-store" })
+                .then((r) => {
+                  if (r.ok) return r.json();
+                  if (r.status !== 404 && typeof console !== "undefined" && typeof console.warn === "function") {
+                    console.warn("Không thể tải data/candle_signals.json (HTTP " + r.status + ").");
+                  }
+                  return null;
+                })
+                .catch((err) => {
+                  if (typeof console !== "undefined" && typeof console.warn === "function") {
+                    console.warn("Lỗi tải data/candle_signals.json:", err);
+                  }
+                  return null;
+                });
+            }
+            snapshot = await SIGNAL_SNAPSHOT_PROMISE;
           }
-          const snapshot = await SIGNAL_SNAPSHOT_PROMISE;
           if (!snapshot) {
             write('<p class="ws-signal-unavailable">Bản phát hành này chưa có dữ liệu tín hiệu nến.</p>');
             return;
