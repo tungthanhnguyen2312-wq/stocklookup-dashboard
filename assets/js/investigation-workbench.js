@@ -456,12 +456,6 @@
     if (/(^|_)(STRENGTHEN\w*|IMPROV\w*|LEADING|ATTRACTIVE|CONSTRUCTIVE|POSITIVE|HEALTHY|UPTREND|SUPPORTIVE)(_|$)/.test(raw)) return "constructive";
     return "neutral";
   }
-  function textPolarity(text) {
-    const s = String(text || "").toLowerCase();
-    if (/(worsen|deteriorat|weak|negative|declin)/.test(s)) return "adverse";
-    if (/(strengthen|improv|positive|healthy)/.test(s)) return "constructive";
-    return "neutral";
-  }
 
   // Which business dimension a Producer reason code speaks to. Used only to group evidence so a
   // technical reason is never presented as evidence about the business.
@@ -498,7 +492,6 @@
     LIMITATION: { label: "Giới hạn sử dụng", cls: "gap" },
     HUMAN_NOTE: { label: "Ghi chú của bạn", cls: "note" },
   });
-  const GAP_KINDS = new Set(["MISSING", "STALE", "BLOCKED", "INCOMPATIBLE", "LIMITATION"]);
 
   function kindBadgeHtml(kind) {
     const k = EVIDENCE_KINDS[kind] || EVIDENCE_KINDS.PRODUCER_INFERENCE;
@@ -508,7 +501,6 @@
     const l = codeLabel(code, domain);
     return `<span data-code="${h(l.raw)}" title="${h(l.raw)}"${l.known ? "" : ' data-unlabeled="true"'}>${h(l.label)}</span>`;
   }
-  function toneFor(polarity) { return polarity === "adverse" ? "adverse" : polarity === "constructive" ? "constructive" : "neutral"; }
   function pillHtml(code, domain, toneOverride) {
     const l = codeLabel(code, domain);
     const vf = getValueFormat();
@@ -1491,7 +1483,6 @@
       <p class="wb-brief-foot">Các chỉ số là số liệu tham khảo, không phải giá trị hợp lý. Trang không đưa ra giá mục tiêu.</p>`);
     const mainDetail = (g) => (g.mainDetail ? g.mainDetail.charAt(0).toLowerCase() + g.mainDetail.slice(1) : "");
     const unknownRows = b.unknowns.filter((g) => g.items.length).map((g) => `<li data-theme="${h(g.theme)}"><b>${h(g.label)}</b>: ${g.items.length} chỉ tiêu chưa dùng được — ${h(REASON_CATEGORIES[g.mainCategory].label.toLowerCase())}${mainDetail(g) ? ` (chủ yếu: ${h(mainDetail(g))})` : ""}.</li>`);
-    const fz = m.fundamentals;
     const unknown = briefCard("wb-brief-unknown", "Những gì chưa biết",
       `${unknownRows.length ? briefListHtml(unknownRows, 4, "#wb-sec-fundamentals", "nhóm") : '<p class="wb-brief-empty">Không ghi nhận chỉ tiêu tài chính hay định giá nào bị thiếu.</p>'}
       ${b.notApplicableTotal ? `<p class="cockpit-note">${b.notApplicableTotal} chỉ tiêu không áp dụng cho loại hình doanh nghiệp này — không tính là thiếu.</p>` : ""}

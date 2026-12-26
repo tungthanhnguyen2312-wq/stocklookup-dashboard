@@ -771,9 +771,6 @@
 .vs-resize-handle:focus-visible { outline: none; }
 .vs-resize-handle:focus-visible::after { background: var(--primary); box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.25); }
 
-body.is-resizing-panel { cursor: col-resize !important; }
-body.is-resizing-panel * { user-select: none !important; }
-
 /* Single-topbar pages keep the same five destinations visible on small screens. */
 @media (max-width: 1023px) {
   body[data-page="investment-workspace"] .vs-topbar,

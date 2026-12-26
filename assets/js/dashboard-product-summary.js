@@ -126,14 +126,6 @@
     "BASE_BUILDING",
     "BREAKOUT_READY",
   ];
-  const STANCE_TONE = {
-    INITIATE_RESEARCH_CANDIDATE: "constructive",
-    ACCUMULATE_RESEARCH_CANDIDATE: "constructive",
-    WAIT_FOR_CONFIRMATION: "wait",
-    HIGH_RISK_SPECULATION_ONLY: "risk",
-    AVOID_NEW_ENTRY: "risk",
-    INSUFFICIENT_EVIDENCE: "neutral",
-  };
 
   function getValueFormat() {
     if (typeof window !== "undefined" && window.VSValueFormat) return window.VSValueFormat;
