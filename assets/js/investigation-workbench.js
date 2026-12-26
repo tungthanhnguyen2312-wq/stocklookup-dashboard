@@ -1054,6 +1054,7 @@
     const fundamentals = fundamentalsBlock(c);
     const valuation = valuationBlock(c, context.localValuation);
     const gaps = gapsBlock(c, fundamentals, valuation, qctx);
+    const localPeerComparison = buildLocalPeerComparison(ticker, c, context);
     return {
       ticker,
       session: str(c.as_of_session) || context.session || null,
@@ -1066,6 +1067,7 @@
       technical: technicalBlock(c),
       fundamentals,
       valuation,
+      localPeerComparison,
       conditions: conditionsBlock(c),
       gaps,
       questions: gaps.map((g) => g.question),
@@ -1468,6 +1470,7 @@
         ${b.trend.rs ? `<li><span class="wb-watch-role">So với thị trường</span> <b>${h(b.trend.rs)}</b></li>` : ""}
         ${b.trend.leadership ? `<li><span class="wb-watch-role">Vị thế của ngành</span> <b>${h(b.trend.leadership)}</b></li>` : ""}</ul>
       ${b.trend.differ ? '<p class="wb-brief-foot" data-two-lenses="true">Đây là hai cách nhìn khác nhau: xu hướng nói về đường đi của chính giá cổ phiếu, còn "so với thị trường" là sức mạnh tương đối so với các mã khác trong cùng thời gian. Hai kết quả có thể khác nhau và không gộp thành một kết luận.</p>' : ""}`);
+    const peerComparison = localPeerComparisonHtml(m, { publicationSurface: surface });
     return `<section class="wb-overview" aria-labelledby="wb-dossier-heading" data-dossier-ticker="${h(m.ticker)}" data-publication-surface="${h(surface)}">
       <div class="wb-overview-head">
         <div><div class="section-eyebrow">Hồ sơ cổ phiếu · phiên ${h(m.session || "—")}</div>
@@ -1485,7 +1488,7 @@
         ${positives}
         ${b.serious ? "" : cautions}
         ${watch}
-        ${valuation}
+        ${valuation}${peerComparison ? `\n        ${peerComparison}` : ""}
         ${trend}
         ${unknown}
       </div>
@@ -1977,6 +1980,254 @@
       periodByTicker,
       bankOrBrokerWithCompany,
     };
+  }
+
+  const LOCAL_PEER_MIN_PEERS = 5;
+  const LOCAL_PEER_READING_NOTE = "Thấp hơn không có nghĩa là rẻ, cao hơn không có nghĩa là tốt; cần đọc cùng chất lượng lợi nhuận.";
+  const GENERIC_PEER_SECTORS = new Set([
+    "unknown", "corporate", "non_financial", "industrial", "ordinary",
+    "bank", "securities", "broker", "brokerage", "insurance", "finance_company",
+    "chưa phân loại ngành", "doanh nghiệp",
+  ]);
+  const LOCAL_PEER_ROW_SPECS = Object.freeze([
+    { id: "pe_ttm", label: "P/E", kind: "ratio", positiveOnly: true, digits: 1, factor: 1, unit: "" },
+    { id: "pb", label: "P/B", kind: "ratio", positiveOnly: false, digits: 2, factor: 1, unit: "" },
+    { id: "roe_ttm", label: "ROE", kind: "ratio", positiveOnly: false, digits: 1, factor: 100, unit: "%" },
+    { id: "ev_sales", label: "EV/Doanh thu", kind: "ratio", positiveOnly: false, digits: 2, factor: 1, unit: "×" },
+    { id: "ytd_growth", label: "Doanh thu 9 tháng", kind: "revenue", field: "ytd_growth" },
+    { id: "ytd_gross_margin", label: "Biên lãi gộp 9 tháng", kind: "revenue", field: "ytd_gross_margin" },
+  ]);
+
+  function localRowLookup(rowsByTicker, ticker) {
+    if (!rowsByTicker || typeof rowsByTicker !== "object") return null;
+    const ws = getInvestmentWorkspace();
+    if (ws && typeof ws.localRowForTicker === "function") return ws.localRowForTicker(rowsByTicker, ticker);
+    return rowsByTicker[ticker] || rowsByTicker[String(ticker || "").trim().toUpperCase()] || null;
+  }
+  function peerIndustryOf(sectorRaw) {
+    const fromProvider = industryOf(sectorRaw);
+    if (fromProvider) return { key: fromProvider.toLowerCase(), label: fromProvider };
+    const raw = str(sectorRaw).trim();
+    if (!raw || raw.includes("|") || GENERIC_PEER_SECTORS.has(raw.toLowerCase())) return null;
+    const label = sectorDisplay(raw);
+    if (!label || GENERIC_PEER_SECTORS.has(label.toLowerCase())) return null;
+    return { key: label.toLowerCase(), label };
+  }
+  function peerEntityClassOf(row, card) {
+    const raw = str(obj(row).entity_class).trim().toLowerCase();
+    if (raw && raw !== "unknown") return raw;
+    const fromCard = entityClassOf(card);
+    return fromCard && fromCard !== "unknown" ? fromCard : "";
+  }
+  function computeMedian(values) {
+    if (!Array.isArray(values) || !values.length) return null;
+    const sorted = values.slice().sort((a, b) => a - b);
+    const mid = sorted.length >> 1;
+    return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+  function computeHigherSharePct(ownValue, peerValues) {
+    if (!isFiniteNum(ownValue) || !Array.isArray(peerValues) || !peerValues.length) return null;
+    let higher = 0;
+    let equal = 0;
+    for (let i = 0; i < peerValues.length; i++) {
+      const diff = peerValues[i] - ownValue;
+      if (Math.abs(diff) <= 1e-12) equal++;
+      else if (diff > 0) higher++;
+    }
+    const pct = Math.round(((higher * 2 + equal) * 10) / peerValues.length) * 5;
+    return Math.max(0, Math.min(100, pct));
+  }
+  function formatLocalPeerValue(spec, value, ws) {
+    if (!isFiniteNum(value)) return "—";
+    if (spec.id === "ytd_growth") {
+      if (ws && typeof ws.formatLocalRevenueGrowth === "function") return ws.formatLocalRevenueGrowth(value);
+      if (value > 2) return `gấp ${(1 + value).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} lần`;
+      const pct = value * 100;
+      const norm = Object.is(pct, -0) || Math.abs(pct) < 1e-12 ? 0 : pct;
+      return `${norm > 0 ? "+" : ""}${norm.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+    }
+    if (spec.id === "ytd_gross_margin") {
+      if (ws && typeof ws.formatLocalGrossMargin === "function") return ws.formatLocalGrossMargin(value, null).valueText;
+      const pct = value * 100;
+      const norm = Object.is(pct, -0) || Math.abs(pct) < 1e-12 ? 0 : pct;
+      return `${norm.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+    }
+    if (spec.id === "ev_sales" && ws && typeof ws.formatLocalEvSales === "function") {
+      return ws.formatLocalEvSales({ value, screen_eligible: true }).valueText;
+    }
+    if (ws && typeof ws.formatLocalMetric === "function") {
+      return ws.formatLocalMetric({ value, screen_eligible: true }, spec.digits, spec.factor, spec.unit).valueText;
+    }
+    const scaled = value * spec.factor;
+    const norm = Object.is(scaled, -0) || Math.abs(scaled) < 1e-12 ? 0 : scaled;
+    return `${norm.toLocaleString("vi-VN", { minimumFractionDigits: spec.digits, maximumFractionDigits: spec.digits })}${spec.unit}`;
+  }
+  function buildLocalPeerComparison(ticker, card, ctx) {
+    const context = obj(ctx);
+    const c = obj(card);
+    const targetTicker = String(ticker || c.ticker || context.ticker || "").trim().toUpperCase();
+    if (!targetTicker) return null;
+    const cardSession = str(c.as_of_session).trim();
+    const ctxSession = str(context.session || obj(context.indexDoc).as_of_session).trim();
+    if (cardSession && ctxSession && cardSession !== ctxSession) return null;
+    const expectedSession = ctxSession || cardSession;
+    const valid = resolveValidLocalIndex(context.localIndex, expectedSession);
+    if (!valid || !valid.rowsByTicker) return null;
+    const cards = obj(context.cards || obj(context.indexDoc).cards);
+    const ownCard = Object.keys(c).length ? c : obj(cards[targetTicker]);
+    const ownRow = localRowLookup(valid.rowsByTicker, targetTicker);
+    const targetIndustry = peerIndustryOf(ownCard.sector || obj(cards[targetTicker]).sector);
+    if (!targetIndustry) return null;
+    const targetClass = peerEntityClassOf(ownRow, ownCard);
+    if (!targetClass) return null;
+
+    // Compute the industry + entity_class peer group once per page (excluding this company).
+    const peers = [];
+    const seen = new Set([targetTicker]);
+    const rowKeys = Object.keys(valid.rowsByTicker);
+    for (let i = 0; i < rowKeys.length; i++) {
+      const rawKey = rowKeys[i];
+      const peerRow = valid.rowsByTicker[rawKey];
+      if (!peerRow || typeof peerRow !== "object") continue;
+      const peerTicker = String(peerRow.ticker || rawKey || "").trim().toUpperCase();
+      if (!peerTicker || seen.has(peerTicker)) continue;
+      seen.add(peerTicker);
+      const peerCard = cards[peerTicker] || cards[rawKey];
+      if (!peerCard || typeof peerCard !== "object") continue;
+      const peerInd = peerIndustryOf(peerCard.sector);
+      if (!peerInd || peerInd.key !== targetIndustry.key) continue;
+      const peerCls = peerEntityClassOf(peerRow, peerCard);
+      if (!peerCls || peerCls !== targetClass) continue;
+      const cap = peerRow.market_cap_vnd;
+      peers.push({
+        ticker: peerTicker,
+        metrics: obj(peerRow.metrics),
+        rev: peerRow.reviewed_revenue && typeof peerRow.reviewed_revenue === "object" ? peerRow.reviewed_revenue : null,
+        marketCap: isFiniteNum(cap) && cap > 0 ? cap : null,
+      });
+    }
+
+    const ws = getInvestmentWorkspace();
+    const ownMetrics = obj(obj(ownRow).metrics);
+    const ownRev = ownRow && ownRow.reviewed_revenue && typeof ownRow.reviewed_revenue === "object" ? ownRow.reviewed_revenue : null;
+    const ownPeriods = extractLocalPeriods(ownRow);
+    const fallbackOwnPeriod = ownPeriods.length === 1 ? ownPeriods[0] : "";
+
+    const rows = LOCAL_PEER_ROW_SPECS.map((spec) => {
+      let ownVal = null;
+      let ownEligible = null;
+      let ownPeriod = "";
+      const peerValues = [];
+      if (spec.kind === "ratio") {
+        const ownMetric = ownMetrics[spec.id];
+        const rawOwn = ownMetric && typeof ownMetric === "object" && isFiniteNum(ownMetric.value) ? ownMetric.value : null;
+        ownVal = rawOwn !== null && (!spec.positiveOnly || rawOwn > 0) ? rawOwn : null;
+        ownEligible = ownVal !== null ? ownMetric.screen_eligible === true : false;
+        ownPeriod = str(obj(ownMetric).period_end).trim() || (ownVal === null ? fallbackOwnPeriod : str(obj(ownRow).period_end).trim());
+        if (ownPeriod) {
+          for (let i = 0; i < peers.length; i++) {
+            const pm = peers[i].metrics[spec.id];
+            if (!pm || typeof pm !== "object" || pm.screen_eligible !== true) continue;
+            if (!isFiniteNum(pm.value) || (spec.positiveOnly && !(pm.value > 0))) continue;
+            if (str(pm.period_end).trim() !== ownPeriod) continue;
+            peerValues.push(pm.value);
+          }
+        }
+      } else {
+        ownVal = ownRev && isFiniteNum(ownRev[spec.field]) ? ownRev[spec.field] : null;
+        for (let i = 0; i < peers.length; i++) {
+          const prev = peers[i].rev;
+          if (!prev || !isFiniteNum(prev[spec.field])) continue;
+          peerValues.push(prev[spec.field]);
+        }
+      }
+      const peerCount = peerValues.length;
+      const enoughPeers = peerCount >= LOCAL_PEER_MIN_PEERS;
+      const median = enoughPeers ? computeMedian(peerValues) : null;
+      const medianText = enoughPeers ? formatLocalPeerValue(spec, median, ws) : "";
+      const higherPct = enoughPeers && ownVal !== null ? computeHigherSharePct(ownVal, peerValues) : null;
+      const positionText = enoughPeers
+        ? (higherPct === null ? "—" : higherPct === 0 ? "cao hơn hầu hết" : higherPct === 100 ? "thấp hơn hầu hết" : `thấp hơn ${higherPct}% số công ty`)
+        : "Chưa đủ công ty để so sánh";
+      return {
+        id: spec.id,
+        label: spec.label,
+        kind: spec.kind,
+        periodEnd: ownPeriod || null,
+        ownValue: ownVal,
+        ownMissing: ownVal === null,
+        ownText: formatLocalPeerValue(spec, ownVal, ws),
+        ownEligible: spec.kind === "ratio" ? ownEligible : null,
+        ownReferenceMark: spec.kind === "ratio" && ownVal !== null && !ownEligible,
+        peerCount,
+        enoughPeers,
+        median,
+        medianText,
+        higherPct,
+        positionText,
+      };
+    });
+
+    const filledRows = rows.filter((r) => r.enoughPeers).length;
+    if (!filledRows) return null;
+
+    const ownCap = ownRow && isFiniteNum(ownRow.market_cap_vnd) && ownRow.market_cap_vnd > 0 ? ownRow.market_cap_vnd : null;
+    let closestPeers = [];
+    if (ownCap !== null) {
+      closestPeers = peers
+        .filter((p) => p.marketCap !== null)
+        .map((p) => ({
+          ticker: p.ticker,
+          marketCap: p.marketCap,
+          ratio: p.marketCap >= ownCap ? p.marketCap / ownCap : ownCap / p.marketCap,
+        }))
+        .sort((a, b) => (Math.abs(a.ratio - b.ratio) > 1e-12 ? a.ratio - b.ratio : a.ticker.localeCompare(b.ticker)))
+        .slice(0, 4);
+    }
+    const compareTickers = closestPeers.length ? [targetTicker].concat(closestPeers.map((p) => p.ticker)) : [];
+    const compareHref = compareTickers.length >= MIN_COMPARE
+      ? `investment-workspace.html?view=compare&tickers=${compareTickers.map((t) => encodeURIComponent(t)).join(",")}&session=${encodeURIComponent(valid.session)}`
+      : "";
+
+    return {
+      ok: true,
+      ticker: targetTicker,
+      session: valid.session,
+      industry: targetIndustry.label,
+      industryKey: targetIndustry.key,
+      entityClass: targetClass,
+      groupSize: peers.length,
+      filledRows,
+      rows,
+      closestPeers,
+      compareTickers,
+      compareHref,
+      note: LOCAL_PEER_READING_NOTE,
+    };
+  }
+
+  function localPeerComparisonHtml(m, opts) {
+    if (!isLocalSurface(opts)) return "";
+    const pc = m && m.localPeerComparison;
+    if (!pc || pc.ok !== true || !pc.filledRows || !Array.isArray(pc.rows) || !pc.rows.length) return "";
+    const bodyRows = pc.rows.map((r) => {
+      const ownAttrs = ['class="text-end wb-num-cell"', 'data-peer-own="true"'];
+      if (typeof r.ownEligible === "boolean") ownAttrs.push(`data-screen-eligible="${r.ownEligible ? "true" : "false"}"`);
+      const ownHtml = `<td ${ownAttrs.join(" ")}><span${r.ownMissing ? ' class="cockpit-note"' : ""}>${h(r.ownText)}</span>${r.ownReferenceMark ? '<div class="cockpit-note">Tham khảo</div>' : ""}</td>`;
+      const peerCols = r.enoughPeers
+        ? `<td class="text-end wb-num-cell" data-peer-median="true">${h(r.medianText)}</td><td class="text-end wb-num-cell" data-peer-count="true">${h(r.peerCount.toLocaleString("vi-VN"))}</td><td class="wb-peer-pos" data-peer-position="true"${r.higherPct !== null ? ` data-peer-higher-pct="${h(r.higherPct)}"` : ""}><span${r.higherPct === null ? ' class="cockpit-note"' : ""}>${h(r.positionText)}</span></td>`
+        : '<td colspan="3" class="cockpit-note" data-peer-insufficient="true">Chưa đủ công ty để so sánh</td>';
+      return `<tr data-peer-row="${h(r.id)}" data-peer-enough="${r.enoughPeers ? "true" : "false"}"><th scope="row" class="wb-sticky-col">${h(r.label)}</th>${ownHtml}${peerCols}</tr>`;
+    }).join("");
+    const compareLinkHtml = pc.compareHref
+      ? `<p class="wb-peer-actions mb-0"><a class="wb-brief-more wb-peer-link" href="${h(pc.compareHref)}" data-wb-open-compare="${h(pc.compareTickers.join(","))}" data-wb-compare-session="${h(pc.session)}">${h(`So sánh với ${pc.closestPeers.length} công ty gần nhất về vốn hóa`)}</a></p>`
+      : "";
+    return briefCard("wb-brief-peer", "So với cùng ngành",
+      `<p class="cockpit-note wb-peer-meta">Nhóm cùng ngành: ${h(pc.industry)} (cùng loại hình, không tính ${h(pc.ticker)}).</p>
+      <div class="table-responsive wb-local-scroll"><table class="cockpit-table wb-table wb-peer-table"><thead><tr><th scope="col" class="wb-sticky-col">Chỉ tiêu</th><th scope="col" class="text-end">${h(pc.ticker)}</th><th scope="col" class="text-end">Trung vị ngành</th><th scope="col" class="text-end">Số công ty</th><th scope="col">Vị trí</th></tr></thead><tbody>${bodyRows}</tbody></table></div>
+      <p class="cockpit-note wb-peer-note" data-peer-disclaimer="true">${h(LOCAL_PEER_READING_NOTE)}</p>
+      ${compareLinkHtml}`,
+      ' data-dossier-local-peer="true"');
   }
 
   function localComparisonValuationHtml(cmp, opts) {
@@ -2639,7 +2890,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
   // ---------------------------------------------------------------------------------------
   // Browser wiring
   // ---------------------------------------------------------------------------------------
-  const UI = { ctx: null, bound: false, journal: emptyJournal(), journalStatus: "empty", compare: [], dossier: null, dossierKey: null, dossierPending: null, dossierToken: 0, compareToken: 0, comparison: null, comparisonKey: null, comparisonEntries: null, comparePending: null, localIndex: null, history: {}, hypothesisTimer: null, journalDirty: false, dirtyEntries: new Set(), importToken: 0 };
+  const UI = { ctx: null, bound: false, journal: emptyJournal(), journalStatus: "empty", compare: [], dossier: null, dossierKey: null, dossierHasLocal: false, dossierPending: null, dossierToken: 0, compareToken: 0, comparison: null, comparisonKey: null, comparisonEntries: null, comparePending: null, localIndex: null, history: {}, hypothesisTimer: null, journalDirty: false, dirtyEntries: new Set(), importToken: 0 };
 
   function wsDoc() { return UI.ctx && UI.ctx.getWorkspace ? UI.ctx.getWorkspace() : null; }
   function persist() {
@@ -2669,10 +2920,10 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
       historyHtml: UI.history[model.ticker] ? historyHtml(UI.history[model.ticker]) : null,
     })}`;
     if (typeof window !== "undefined" && window.VSValuationCoverage && typeof window.VSValuationCoverage.renderTickerPanelInto === "function") {
-      const li = UI.localIndex;
+      const li = currentLocalIndexFor(doc && doc.as_of_session);
       window.VSValuationCoverage.renderTickerPanelInto("ws-ticker-valuation-coverage", model.ticker, UI.dossierCard || null, {
         session: doc && doc.as_of_session,
-        localValuationRow: li && li.ok ? (li.rowsByTicker[model.ticker] || null) : undefined,
+        localValuationRow: li && li.ok ? (localRowLookup(li.rowsByTicker, model.ticker) || null) : undefined,
       });
     }
     if (focus) focusHeading("wb-dossier-heading");
@@ -2706,6 +2957,24 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     if (el && typeof el.focus === "function") el.focus({ preventScroll: false });
   }
 
+  function buildDossierWithLocal(card, doc, ticker, localRes) {
+    const validLocal = resolveValidLocalIndex(localRes, doc.as_of_session);
+    const localValuation = validLocal
+      ? { ok: true, row: localRowLookup(validLocal.rowsByTicker, ticker) }
+      : (localRes && typeof localRes === "object" && localRes.ok === false
+        ? { ok: false, reason: localRes.reason }
+        : undefined);
+    return buildDossier(card, {
+      ticker,
+      session: doc.as_of_session,
+      sourceArtifactIdentity: doc.source_artifact_identity,
+      decisionSource: obj(doc.decision_authority).primary_action_decision_source,
+      indexDoc: doc,
+      localValuation,
+      localIndex: validLocal || null,
+    });
+  }
+
   function renderDossierView(focus, retry) {
     const root = document.getElementById("wb-dossier");
     const doc = wsDoc();
@@ -2714,11 +2983,34 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     const requested = (UI.ctx.getSelectedTicker && UI.ctx.getSelectedTicker()) || params.get("ticker") || "";
     const ticker = normTicker(requested);
     const key = releaseKey(doc) + ticker;
-    if (!retry && UI.dossier && UI.dossierKey === key) { paintDossier(doc, false, focus); return; }
+    if (!retry && UI.dossier && UI.dossierKey === key) {
+      if (isLocalSurface() && !UI.dossierHasLocal && UI.dossierCard) {
+        const readyLocal = currentLocalIndexFor(doc.as_of_session);
+        if (readyLocal) {
+          UI.dossier = buildDossierWithLocal(UI.dossierCard, doc, ticker, readyLocal);
+          UI.dossierHasLocal = true;
+        } else {
+          const token = UI.dossierToken;
+          requestLocalIndexFor(doc.as_of_session).then((res) => {
+            if (res) UI.localIndex = res;
+            if (token !== UI.dossierToken || UI.dossierKey !== key || !currentView("dossier", doc)
+                || (UI.ctx.getSelectedTicker && normTicker(UI.ctx.getSelectedTicker()) !== ticker)
+                || !UI.dossier || UI.dossier.ticker !== ticker || !UI.dossierCard) return;
+            const valid = resolveValidLocalIndex(res, doc.as_of_session);
+            if (!valid) return;
+            UI.dossier = buildDossierWithLocal(UI.dossierCard, doc, ticker, valid);
+            UI.dossierHasLocal = true;
+            paintDossier(doc, false, false);
+          });
+        }
+      }
+      paintDossier(doc, false, focus);
+      return;
+    }
     if (UI.dossierPending && UI.dossierPending.key === key) { UI.dossierPending.focus ||= focus; return; }
     flushJournal();
     const token = ++UI.dossierToken;
-    UI.dossier = null; UI.dossierCard = null; UI.dossierKey = null; UI.dossierPending = null;
+    UI.dossier = null; UI.dossierCard = null; UI.dossierKey = null; UI.dossierHasLocal = false; UI.dossierPending = null;
     const vcHost = document.getElementById("ws-ticker-valuation-coverage");
     if (!ticker) {
       root.innerHTML = '<p class="cockpit-note">Chọn một mã ở ô "Mã" phía trên, hoặc mở "Xem luận điểm" từ danh sách, để lập hồ sơ điều tra.</p>';
@@ -2735,29 +3027,36 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     root.innerHTML = `<p class="cockpit-note" role="status">Đang tải hồ sơ ${h(ticker)}…</p>`;
     const readModel = UI.ctx.readModel;
     const detailPromise = readModel ? readModel.getTickerDetail(ticker, doc) : Promise.resolve({ status: "unavailable" });
-    const vc = getValuationCoverage();
-    // LOCAL pages only: the private valuation index is never requested on PUBLIC.
-    const localPromise = isLocalSurface() && vc && typeof vc.loadLocalIndex === "function"
-      ? vc.loadLocalIndex(doc.as_of_session).catch(() => null)
-      : Promise.resolve(null);
-    const resolve = Promise.all([detailPromise, localPromise]).then(([detail, localIndex]) => {
-      UI.localIndex = localIndex;
-      return detail;
-    });
-    resolve.then((result) => {
+    // LOCAL pages only: reuse the workspace's shared private index loader; PUBLIC never requests it.
+    const localPromise = isLocalSurface()
+      ? requestLocalIndexFor(doc.as_of_session).then((res) => { if (res) UI.localIndex = res; return res; })
+      : null;
+    detailPromise.then((result) => {
       if (token !== UI.dossierToken || !currentView("dossier", doc)
           || (UI.ctx.getSelectedTicker && normTicker(UI.ctx.getSelectedTicker()) !== ticker)) return;
       UI.dossierPending = null;
       let card = result && result.status === "ok" ? result.card : null;
       let partial = false;
       if (!card) { card = doc.cards[ticker]; partial = true; }
-      const li = UI.localIndex;
-      const localValuation = li ? (li.ok ? { ok: true, row: li.rowsByTicker[ticker] || null } : { ok: false, reason: li.reason }) : undefined;
-      const model = buildDossier(card, { ticker, session: doc.as_of_session, sourceArtifactIdentity: doc.source_artifact_identity, decisionSource: obj(doc.decision_authority).primary_action_decision_source, localValuation });
+      const readyLocal = isLocalSurface() ? currentLocalIndexFor(doc.as_of_session) : null;
+      const model = buildDossierWithLocal(card, doc, ticker, readyLocal);
       UI.dossier = model;
       UI.dossierCard = card;
       UI.dossierKey = partial ? null : key;
+      UI.dossierHasLocal = Boolean(readyLocal);
       paintDossier(doc, partial, pending.focus);
+      if (localPromise && !readyLocal) {
+        localPromise.then((res) => {
+          if (token !== UI.dossierToken || !currentView("dossier", doc)
+              || (UI.ctx.getSelectedTicker && normTicker(UI.ctx.getSelectedTicker()) !== ticker)
+              || !UI.dossier || UI.dossier.ticker !== ticker) return;
+          const valid = resolveValidLocalIndex(res, doc.as_of_session);
+          if (!valid) return;
+          UI.dossier = buildDossierWithLocal(card, doc, ticker, valid);
+          UI.dossierHasLocal = true;
+          paintDossier(doc, partial, false);
+        });
+      }
     });
   }
 
@@ -2913,7 +3212,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
 
   function renderView(view, opts) {
     flushJournal();
-    if (view !== "dossier") { UI.dossierToken++; UI.dossierPending = null; UI.dossier = null; UI.dossierKey = null; }
+    if (view !== "dossier") { UI.dossierToken++; UI.dossierPending = null; UI.dossier = null; UI.dossierKey = null; UI.dossierHasLocal = false; }
     if (view !== "compare") { UI.compareToken++; UI.comparePending = null; }
     const focus = Boolean(opts && opts.focus);
     if (view === "dossier") renderDossierView(focus);
@@ -3032,6 +3331,17 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
       }
       const openDossier = e.target.closest("[data-wb-open-dossier]");
       if (openDossier && UI.ctx) { e.preventDefault(); UI.ctx.openDossier(openDossier.dataset.wbOpenDossier); return; }
+      const openCompare = e.target.closest("[data-wb-open-compare]");
+      if (openCompare && UI.ctx && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && (e.button === undefined || e.button === 0)) {
+        const tickers = parseTickerList(openCompare.dataset.wbOpenCompare || "");
+        if (tickers.length >= MIN_COMPARE) {
+          e.preventDefault();
+          UI.compare = tickers.slice(0, MAX_COMPARE);
+          UI.ctx.setView("compare");
+          runComparison(tickers, openCompare.dataset.wbCompareSession || "", true);
+          return;
+        }
+      }
       const openEntry = e.target.closest("[data-wb-open-entry]");
       if (openEntry && UI.ctx) {
         e.preventDefault();
@@ -3109,7 +3419,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
 
   function attach(ctx) {
     flushJournal(); UI.dossierToken++; UI.compareToken++; UI.importToken++;
-    UI.dossier = null; UI.dossierKey = null; UI.dossierPending = null; UI.comparison = null; UI.comparisonKey = null; UI.comparisonEntries = null; UI.comparePending = null; UI.localIndex = null;
+    UI.dossier = null; UI.dossierKey = null; UI.dossierHasLocal = false; UI.dossierPending = null; UI.comparison = null; UI.comparisonKey = null; UI.comparisonEntries = null; UI.comparePending = null; UI.localIndex = null;
     UI.ctx = ctx;
     UI.history = {};
     const loaded = loadJournal();
@@ -3122,7 +3432,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     JOURNAL_STORAGE_KEY, JOURNAL_SCHEMA, EXPORT_SCHEMA, MIN_COMPARE, MAX_COMPARE, LIMITS, DISCLAIMER, EVIDENCE_KINDS, HISTORY_SOURCES, WB_LABELS,
     PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface,
     codeLabel, codePolarity, reasonDimension, featureLabel, axisLabel, sanitizeText, stableHash, normTicker,
-    buildDossier, dossierHtml, verificationQuestion,
+    buildDossier, dossierHtml, buildLocalPeerComparison, localPeerComparisonHtml, verificationQuestion,
     validateComparisonRequest, buildComparison, comparisonHtml, refusalHtml, permittedCrossSecurityStatistics,
     emptyJournal, normalizeEntry, normalizeJournal, loadJournal, saveJournal, clearJournal, findEntry, upsertEntry, removeEntry,
     setHypothesis, addQuestion, setQuestionStatus, removeQuestion, addCondition, removeCondition, entryStaleness, entryIdFor,
