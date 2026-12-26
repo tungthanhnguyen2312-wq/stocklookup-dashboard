@@ -444,8 +444,211 @@
       counter.length ? `<div class="cockpit-note">Phản luận: ${escHtml(counter.join(", "))}</div>` : "",
     ].join("");
   }
-  function analysisRowHtml(rec) {
-    return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button><div class="cockpit-note">${sectorDisplayHtml(rec.sector)}</div></td><td>${actionPostureHtml({ research_action_posture: rec.posture === "UNAVAILABLE" ? null : rec.posture, evidence_currency: rec.evidence_currency, position_context: rec.position_context })}<div>${evidenceCurrencyHtml(rec.evidence_currency)}</div><div>${researchScreenHtml({ research_stance: rec.stance, evidence_currency: rec.evidence_currency })}</div></td><td>${pill(rec.fundamental, "fundamental_state")}</td><td>${pill(rec.valuation, "valuation_state")}</td><td>${pill(rec.tactical, "tactical_state")}</td><td>${analysisEvidenceHtml(rec)}</td></tr>`;
+  const LOCAL_ANALYSIS_SORT_KEYS = Object.freeze(["pe_ttm", "roe_ttm", "ytd_growth", "ytd_gross_margin", "ev_sales"]);
+  const LOCAL_ANALYSIS_READING_NOTE = "Số ghi “Tham khảo” còn điểm cần xem lại, ví dụ lợi nhuận có khoản một lần; mở hồ sơ của mã để biết lý do. Bộ lọc giúp đọc số liệu, không phải lời khuyên đầu tư.";
+  const LOCAL_ANALYSIS_COLUMNS = Object.freeze([
+    { key: "pe_ttm", label: "P/E", defaultDir: "asc" },
+    { key: "roe_ttm", label: "ROE", defaultDir: "desc" },
+    { key: "ytd_growth", label: "Doanh thu 9T", defaultDir: "desc" },
+    { key: "ytd_gross_margin", label: "Biên lãi gộp", defaultDir: "desc" },
+    { key: "ev_sales", label: "EV/Doanh thu", defaultDir: "asc" },
+  ]);
+
+  function isFiniteNum(value) {
+    return typeof value === "number" && Number.isFinite(value);
+  }
+  function parseOptionalNumber(raw) {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+    const trimmed = String(raw).trim().replace(",", ".");
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  function formatLocalRevenueGrowth(ytdGrowth) {
+    if (!isFiniteNum(ytdGrowth)) return "—";
+    if (ytdGrowth > 2) {
+      const multiple = 1 + ytdGrowth;
+      return `gấp ${multiple.toLocaleString("vi-VN", { maximumFractionDigits: 1 })} lần`;
+    }
+    const pct = ytdGrowth * 100;
+    const normalized = Object.is(pct, -0) || Math.abs(pct) < 1e-12 ? 0 : pct;
+    const sign = normalized > 0 ? "+" : "";
+    return `${sign}${normalized.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  }
+  function formatLocalGrossMargin(ytdGrossMargin, priorYtdGrossMargin) {
+    if (!isFiniteNum(ytdGrossMargin)) {
+      return { valueText: "—", deltaText: "", deltaPp: null, missing: true };
+    }
+    const pct = ytdGrossMargin * 100;
+    const normalized = Object.is(pct, -0) || Math.abs(pct) < 1e-12 ? 0 : pct;
+    const valueText = `${normalized.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+    let deltaPp = null;
+    let deltaText = "";
+    if (isFiniteNum(priorYtdGrossMargin)) {
+      deltaPp = (ytdGrossMargin - priorYtdGrossMargin) * 100;
+      const rounded = Math.round(deltaPp * 10) / 10;
+      const safeDelta = Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+      const sign = safeDelta > 0 ? "+" : "";
+      deltaText = `${sign}${safeDelta.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} điểm %`;
+    }
+    return { valueText, deltaText, deltaPp, missing: false };
+  }
+  function formatLocalMetric(metric, digits, factor, unit) {
+    if (!metric || typeof metric !== "object" || !isFiniteNum(metric.value)) {
+      return { valueText: "—", eligible: false, missing: true, value: null };
+    }
+    return {
+      valueText: `${(metric.value * factor).toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`,
+      eligible: metric.screen_eligible === true,
+      missing: false,
+      value: metric.value,
+    };
+  }
+  function formatLocalEvSales(evSalesMetric) {
+    return formatLocalMetric(evSalesMetric, 2, 1, "×");
+  }
+  function localMetricCellHtml(metricKey, shown) {
+    const note = !shown.missing && !shown.eligible ? '<div class="cockpit-note">Tham khảo</div>' : "";
+    return `<td class="text-end ws-num-cell" data-local-col="${escHtml(metricKey)}" data-screen-eligible="${shown.eligible ? "true" : "false"}"><span class="${shown.missing ? "cockpit-note" : ""}">${escHtml(shown.valueText)}</span>${note}</td>`;
+  }
+  function eligibleLocalMetricValue(localRow, metricKey, includeReference) {
+    const m = localRow && localRow.metrics && localRow.metrics[metricKey];
+    if (!m || typeof m !== "object" || (m.screen_eligible !== true && !includeReference) || !isFiniteNum(m.value)) return null;
+    return m.value;
+  }
+  function matchesLocalAnalysisFilters(localRow, filters) {
+    const f = filters || {};
+    const minRevPct = parseOptionalNumber(f.minRevenueGrowthPct);
+    const improvingMargin = Boolean(f.improvingGrossMargin);
+    const withReference = Boolean(f.includeReference);
+    const maxPe = parseOptionalNumber(f.maxPe);
+    const minRoePct = parseOptionalNumber(f.minRoePct);
+    const maxEvSales = parseOptionalNumber(f.maxEvSales);
+    if (minRevPct === null && !improvingMargin && maxPe === null && minRoePct === null && maxEvSales === null) {
+      return true;
+    }
+    const rev = localRow && localRow.reviewed_revenue && typeof localRow.reviewed_revenue === "object"
+      ? localRow.reviewed_revenue : null;
+    if (minRevPct !== null) {
+      const growth = rev && isFiniteNum(rev.ytd_growth) ? rev.ytd_growth : null;
+      if (growth === null || growth * 100 < minRevPct - 1e-9) return false;
+    }
+    if (improvingMargin) {
+      const cur = rev && isFiniteNum(rev.ytd_gross_margin) ? rev.ytd_gross_margin : null;
+      const prior = rev && isFiniteNum(rev.prior_ytd_gross_margin) ? rev.prior_ytd_gross_margin : null;
+      if (cur === null || prior === null || !(cur > prior)) return false;
+    }
+    if (maxPe !== null) {
+      const pe = eligibleLocalMetricValue(localRow, "pe_ttm", withReference);
+      if (pe === null || pe > maxPe + 1e-9) return false;
+    }
+    if (minRoePct !== null) {
+      const roe = eligibleLocalMetricValue(localRow, "roe_ttm", withReference);
+      if (roe === null || roe * 100 < minRoePct - 1e-9) return false;
+    }
+    if (maxEvSales !== null) {
+      const evs = eligibleLocalMetricValue(localRow, "ev_sales", withReference);
+      if (evs === null || evs > maxEvSales + 1e-9) return false;
+    }
+    return true;
+  }
+  function localRowForTicker(rowsByTicker, ticker) {
+    if (!rowsByTicker || typeof rowsByTicker !== "object") return null;
+    return rowsByTicker[ticker] || rowsByTicker[String(ticker || "").trim().toUpperCase()] || null;
+  }
+  function localAnalysisSortValue(localRow, sortKey) {
+    if (!localRow || typeof localRow !== "object") return null;
+    if (sortKey === "ytd_growth") {
+      const v = localRow.reviewed_revenue && localRow.reviewed_revenue.ytd_growth;
+      return isFiniteNum(v) ? v : null;
+    }
+    if (sortKey === "ytd_gross_margin") {
+      const v = localRow.reviewed_revenue && localRow.reviewed_revenue.ytd_gross_margin;
+      return isFiniteNum(v) ? v : null;
+    }
+    if (sortKey === "pe_ttm" || sortKey === "roe_ttm" || sortKey === "ev_sales") {
+      const v = localRow.metrics && localRow.metrics[sortKey] && localRow.metrics[sortKey].value;
+      return isFiniteNum(v) ? v : null;
+    }
+    return null;
+  }
+  function sortAnalysisRows(rows, rowsByTicker, sortKey, sortDir) {
+    const list = Array.isArray(rows) ? rows.slice() : [];
+    if (!sortKey || !LOCAL_ANALYSIS_SORT_KEYS.includes(sortKey) || (sortDir !== "asc" && sortDir !== "desc")) {
+      return list.sort((a, b) => String(a.ticker || "").localeCompare(String(b.ticker || "")));
+    }
+    return list.sort((a, b) => {
+      const av = localAnalysisSortValue(localRowForTicker(rowsByTicker, a.ticker), sortKey);
+      const bv = localAnalysisSortValue(localRowForTicker(rowsByTicker, b.ticker), sortKey);
+      if (av === null && bv === null) return String(a.ticker || "").localeCompare(String(b.ticker || ""));
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      if (av !== bv) return sortDir === "asc" ? av - bv : bv - av;
+      return String(a.ticker || "").localeCompare(String(b.ticker || ""));
+    });
+  }
+  function filterAndSortAnalysisRows(rows, localIndexResult, state, options) {
+    const list = Array.isArray(rows) ? rows.slice() : [];
+    const active = Boolean(isLocalSurface(options) && localIndexResult && localIndexResult.ok === true && localIndexResult.rowsByTicker);
+    if (!active) return list;
+    const s = state || {};
+    const filtered = list.filter((rec) => matchesLocalAnalysisFilters(localRowForTicker(localIndexResult.rowsByTicker, rec.ticker), s.filters));
+    return sortAnalysisRows(filtered, localIndexResult.rowsByTicker, s.sortKey, s.sortDir);
+  }
+  function formatLocalMatchCount(count) {
+    const n = isFiniteNum(count) ? Math.max(0, Math.round(count)) : 0;
+    return `${n.toLocaleString("vi-VN")} công ty phù hợp`;
+  }
+  function analysisHeadHtml(localActive, sortKey, sortDir) {
+    const base = '<th class="sticky-col">Mã</th><th>Quyết định</th><th>Cơ bản</th><th>Định giá</th><th>Kỹ thuật</th><th>Bằng chứng</th>';
+    if (!localActive) return base;
+    const extra = LOCAL_ANALYSIS_COLUMNS.map((col) => {
+      const isActive = sortKey === col.key && (sortDir === "asc" || sortDir === "desc");
+      const ariaSort = isActive ? (sortDir === "asc" ? "ascending" : "descending") : "none";
+      const arrow = isActive ? (sortDir === "asc" ? "▲" : "▼") : "⇅";
+      return `<th class="text-end" scope="col" aria-sort="${escHtml(ariaSort)}" data-local-col-head="${escHtml(col.key)}"><button type="button" class="ws-sort-btn${isActive ? " is-active" : ""}" data-local-sort="${escHtml(col.key)}" aria-label="${escHtml(`Sắp xếp theo ${col.label}`)}">${escHtml(col.label)} <span class="ws-sort-arrow" aria-hidden="true">${escHtml(arrow)}</span></button></th>`;
+    }).join("");
+    return base.replace("</th>", () => "</th>" + extra);
+  }
+  function analysisLocalCellsHtml(localRow) {
+    const rev = localRow && localRow.reviewed_revenue && typeof localRow.reviewed_revenue === "object"
+      ? localRow.reviewed_revenue : null;
+    const growth = rev && isFiniteNum(rev.ytd_growth) ? rev.ytd_growth : null;
+    const growthText = formatLocalRevenueGrowth(growth);
+    const growthCls = growth === null ? "cockpit-note" : (growth > 0 ? "val-pos" : growth < 0 ? "val-neg" : "");
+    const gm = formatLocalGrossMargin(rev ? rev.ytd_gross_margin : null, rev ? rev.prior_ytd_gross_margin : null);
+    const gmDeltaCls = gm.deltaPp === null ? "" : (gm.deltaPp > 0 ? "val-pos" : gm.deltaPp < 0 ? "val-neg" : "");
+    const gmDeltaHtml = gm.deltaText ? `<div class="cockpit-note ${gmDeltaCls}">${escHtml(gm.deltaText)}</div>` : "";
+    const evs = formatLocalEvSales(localRow && localRow.metrics ? localRow.metrics.ev_sales : null);
+    const metrics = localRow && localRow.metrics ? localRow.metrics : {};
+    return localMetricCellHtml("pe_ttm", formatLocalMetric(metrics.pe_ttm, 1, 1, ""))
+      + localMetricCellHtml("roe_ttm", formatLocalMetric(metrics.roe_ttm, 1, 100, "%"))
+      + `<td class="text-end ws-num-cell" data-local-col="ytd_growth"><span class="${growthCls}">${escHtml(growthText)}</span></td>`
+      + `<td class="text-end ws-num-cell" data-local-col="ytd_gross_margin"><span class="${gm.missing ? "cockpit-note" : ""}">${escHtml(gm.valueText)}</span>${gmDeltaHtml}</td>`
+      + localMetricCellHtml("ev_sales", evs);
+  }
+  function analysisLocalControlsHtml(matchCount) {
+    return `<div class="ws-local-screen" data-local-screen="true">
+      <div class="ws-local-screen-fields">
+        <label class="ws-local-field" for="ws-local-min-growth"><span>Doanh thu tăng ít nhất (%)</span><input id="ws-local-min-growth" type="number" step="any" class="form-control form-control-sm" placeholder="VD: 15"></label>
+        <label class="ws-local-field" for="ws-local-max-pe"><span>P/E tối đa</span><input id="ws-local-max-pe" type="number" step="any" min="0" class="form-control form-control-sm" placeholder="VD: 15"></label>
+        <label class="ws-local-field" for="ws-local-min-roe"><span>ROE tối thiểu (%)</span><input id="ws-local-min-roe" type="number" step="any" class="form-control form-control-sm" placeholder="VD: 15"></label>
+        <label class="ws-local-field" for="ws-local-max-ev-sales"><span>EV/Doanh thu tối đa</span><input id="ws-local-max-ev-sales" type="number" step="any" min="0" class="form-control form-control-sm" placeholder="VD: 3"></label>
+        <label class="ws-local-check" for="ws-local-improving-margin"><input id="ws-local-improving-margin" type="checkbox"><span>Biên lãi gộp cải thiện</span></label>
+        <label class="ws-local-check" for="ws-local-include-reference"><input id="ws-local-include-reference" type="checkbox"><span>Lọc cả số ghi “Tham khảo”</span></label>
+      </div>
+      <div class="ws-local-screen-meta">
+        <span id="ws-local-screen-count" class="badge-soft bs-blue" aria-live="polite">${escHtml(formatLocalMatchCount(matchCount))}</span>
+        <button type="button" id="ws-local-screen-reset" class="btn btn-sm btn-outline-light">Đặt lại</button>
+        <span class="cockpit-note ws-local-screen-note">${escHtml(LOCAL_ANALYSIS_READING_NOTE)}</span>
+      </div>
+    </div>`;
+  }
+  function analysisRowHtml(rec, localOptions) {
+    const localActive = Boolean(localOptions && localOptions.localActive);
+    const extraCells = localActive ? analysisLocalCellsHtml(localOptions.localRow || null) : "";
+    return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button><div class="cockpit-note">${sectorDisplayHtml(rec.sector)}</div></td>${extraCells}<td>${actionPostureHtml({ research_action_posture: rec.posture === "UNAVAILABLE" ? null : rec.posture, evidence_currency: rec.evidence_currency, position_context: rec.position_context })}<div>${evidenceCurrencyHtml(rec.evidence_currency)}</div><div>${researchScreenHtml({ research_stance: rec.stance, evidence_currency: rec.evidence_currency })}</div></td><td>${pill(rec.fundamental, "fundamental_state")}</td><td>${pill(rec.valuation, "valuation_state")}</td><td>${pill(rec.tactical, "tactical_state")}</td><td>${analysisEvidenceHtml(rec)}</td></tr>`;
   }
   function analysisKpi(label, value) {
     return `<div class="cockpit-kpi"><div class="label">${escHtml(label)}</div><div class="value">${escHtml(value)}</div></div>`;
@@ -1676,10 +1879,142 @@
       // Phân tích (analysis) view: shares WORKSPACE.cards, ACTIVE_FILTERS and SEARCH_QUERY with
       // the Cơ hội view. analysisEvidenceHtml/analysisRowHtml/analysisKpi are pure and live at
       // module scope (see above) so they're directly unit-testable, same as decisionCardHtml.
+      let LOCAL_INDEX_RESULT = null;
+      let LOCAL_INDEX_REQUESTED = false;
+      let LOCAL_CONTROLS_MOUNTED = false;
+      let LOCAL_SORT_BOUND = false;
+      const LOCAL_ANALYSIS_STATE = {
+        filters: {
+          minRevenueGrowthPct: "",
+          improvingGrossMargin: false,
+          includeReference: false,
+          maxPe: "",
+          minRoePct: "",
+          maxEvSales: "",
+        },
+        sortKey: "",
+        sortDir: "",
+      };
+
+      function ensureLocalIndexLoaded() {
+        if (LOCAL_INDEX_REQUESTED || !WORKSPACE || !isLocalSurface()) return;
+        const vc = getValuationCoverage();
+        if (!vc || typeof vc.loadLocalIndex !== "function") return;
+        LOCAL_INDEX_REQUESTED = true;
+        vc.loadLocalIndex(WORKSPACE.as_of_session)
+          .then((res) => {
+            LOCAL_INDEX_RESULT = res && res.ok === true ? res : null;
+            if (WORKSPACE_VIEW === "explore") renderAnalysisView();
+          })
+          .catch(() => { LOCAL_INDEX_RESULT = null; });
+      }
+
+      function mountLocalAnalysisControls(matchCount) {
+        const host = document.getElementById("analysis-local-controls");
+        if (!host || LOCAL_CONTROLS_MOUNTED) return;
+        host.innerHTML = analysisLocalControlsHtml(matchCount);
+        LOCAL_CONTROLS_MOUNTED = true;
+        const bindNum = (id, key) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.addEventListener("input", () => {
+            LOCAL_ANALYSIS_STATE.filters[key] = el.value;
+            renderAnalysisView();
+          });
+        };
+        bindNum("ws-local-min-growth", "minRevenueGrowthPct");
+        bindNum("ws-local-max-pe", "maxPe");
+        bindNum("ws-local-min-roe", "minRoePct");
+        bindNum("ws-local-max-ev-sales", "maxEvSales");
+        const checks = [["ws-local-improving-margin", "improvingGrossMargin"], ["ws-local-include-reference", "includeReference"]];
+        checks.forEach(([id, key]) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.addEventListener("change", () => {
+            LOCAL_ANALYSIS_STATE.filters[key] = Boolean(el.checked);
+            renderAnalysisView();
+          });
+        });
+        const resetBtn = document.getElementById("ws-local-screen-reset");
+        if (resetBtn) {
+          resetBtn.addEventListener("click", () => {
+            LOCAL_ANALYSIS_STATE.filters.minRevenueGrowthPct = "";
+            checks.forEach(([, key]) => { LOCAL_ANALYSIS_STATE.filters[key] = false; });
+            LOCAL_ANALYSIS_STATE.filters.maxPe = "";
+            LOCAL_ANALYSIS_STATE.filters.minRoePct = "";
+            LOCAL_ANALYSIS_STATE.filters.maxEvSales = "";
+            LOCAL_ANALYSIS_STATE.sortKey = "";
+            LOCAL_ANALYSIS_STATE.sortDir = "";
+            ["ws-local-min-growth", "ws-local-max-pe", "ws-local-min-roe", "ws-local-max-ev-sales"].forEach((id) => {
+              const el = document.getElementById(id);
+              if (el) el.value = "";
+            });
+            checks.forEach(([id]) => {
+              const el = document.getElementById(id);
+              if (el) el.checked = false;
+            });
+            renderAnalysisView();
+          });
+        }
+      }
+
+      function bindLocalSortHeader() {
+        const headRow = document.getElementById("analysis-head-row");
+        if (!headRow || LOCAL_SORT_BOUND) return;
+        LOCAL_SORT_BOUND = true;
+        headRow.addEventListener("click", (e) => {
+          const btn = e && e.target && typeof e.target.closest === "function" ? e.target.closest("[data-local-sort]") : null;
+          if (!btn) return;
+          const key = btn.dataset.localSort;
+          const col = LOCAL_ANALYSIS_COLUMNS.find((c) => c.key === key);
+          if (!col) return;
+          if (LOCAL_ANALYSIS_STATE.sortKey !== key) {
+            LOCAL_ANALYSIS_STATE.sortKey = key;
+            LOCAL_ANALYSIS_STATE.sortDir = col.defaultDir;
+          } else if (LOCAL_ANALYSIS_STATE.sortDir === col.defaultDir) {
+            LOCAL_ANALYSIS_STATE.sortDir = col.defaultDir === "desc" ? "asc" : "desc";
+          } else {
+            LOCAL_ANALYSIS_STATE.sortKey = "";
+            LOCAL_ANALYSIS_STATE.sortDir = "";
+          }
+          renderAnalysisView();
+        });
+      }
+
       function renderAnalysisView() {
         if (!WORKSPACE) return;
-        const rows = filteredTickers().map((t) => analysisRecord(WORKSPACE.cards[t]));
-        document.getElementById("analysis-rows").innerHTML = rows.map(analysisRowHtml).join("");
+        ensureLocalIndexLoaded();
+        const localActive = Boolean(isLocalSurface() && LOCAL_INDEX_RESULT && LOCAL_INDEX_RESULT.ok === true && LOCAL_INDEX_RESULT.rowsByTicker);
+        const baseRows = filteredTickers().map((t) => analysisRecord(WORKSPACE.cards[t]));
+        const rows = localActive
+          ? filterAndSortAnalysisRows(baseRows, LOCAL_INDEX_RESULT, LOCAL_ANALYSIS_STATE)
+          : baseRows;
+        const controlsHost = document.getElementById("analysis-local-controls");
+        if (controlsHost) {
+          if (localActive) {
+            mountLocalAnalysisControls(rows.length);
+            controlsHost.hidden = false;
+            const countEl = document.getElementById("ws-local-screen-count");
+            if (countEl) countEl.textContent = formatLocalMatchCount(rows.length);
+          } else {
+            controlsHost.hidden = true;
+          }
+        }
+        const headRow = document.getElementById("analysis-head-row");
+        if (headRow) {
+          if (localActive) {
+            bindLocalSortHeader();
+            headRow.innerHTML = analysisHeadHtml(true, LOCAL_ANALYSIS_STATE.sortKey, LOCAL_ANALYSIS_STATE.sortDir);
+          } else if (headRow.dataset && headRow.dataset.localHeadRendered === "true") {
+            headRow.innerHTML = analysisHeadHtml(false);
+          }
+          if (headRow.dataset) headRow.dataset.localHeadRendered = localActive ? "true" : "false";
+        }
+        document.getElementById("analysis-rows").innerHTML = localActive
+          ? (rows.length
+              ? rows.map((rec) => analysisRowHtml(rec, { localActive: true, localRow: localRowForTicker(LOCAL_INDEX_RESULT.rowsByTicker, rec.ticker) })).join("")
+              : '<tr><td colspan="11" class="cockpit-note text-center py-3">Không có công ty nào khớp bộ lọc hiện tại.</td></tr>')
+          : rows.map((rec) => analysisRowHtml(rec)).join("");
         document.getElementById("analysis-row-count").textContent = `${rows.length} / ${Object.keys(WORKSPACE.cards).length}`;
         const cov = WORKSPACE.coverage || {};
         const total = Object.keys(WORKSPACE.cards).length;
@@ -2352,6 +2687,10 @@
     evidenceQuality, evidenceSummaryHtml,
     cssEscapeSelector,
     analysisRecord, analysisRows, analysisRowHtml, analysisEvidenceHtml,
+    LOCAL_ANALYSIS_SORT_KEYS, LOCAL_ANALYSIS_READING_NOTE,
+    formatLocalRevenueGrowth, formatLocalGrossMargin, formatLocalEvSales,
+    matchesLocalAnalysisFilters, sortAnalysisRows, filterAndSortAnalysisRows,
+    formatLocalMatchCount, analysisHeadHtml, analysisLocalCellsHtml, analysisLocalControlsHtml,
     rowSignalVelocityHtml, rowFlowPriceHtml,
     metricSlotHtml, investorMetricsGridHtml, metricValueHtml, unavailableText,
     PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface,

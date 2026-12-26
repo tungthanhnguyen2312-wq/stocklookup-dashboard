@@ -3,7 +3,7 @@
 .ws-filter-group-label { text-transform: uppercase; font-size: .68rem; letter-spacing: .04em; margin-right: .15rem; }
 .ws-filter-chip { border: 1px solid var(--border-soft); }
 .ws-filter-chip.active { background: rgba(var(--primary-rgb), .28); color: var(--accent-text-strong); border-color: var(--border-active); }
-.ws-list-scroll { max-height: 560px; overflow: auto; }
+.ws-list-scroll { max-height: 560px; overflow: auto; max-width: 100%; }
 .ws-row-selected { background: rgba(var(--primary-rgb), .12) !important; }
 #opportunity-rows tr:hover { background: rgba(148, 163, 184, .06); }
 
@@ -289,3 +289,25 @@
 .candle-focus h6{margin:0 0 .35rem}
 .candle-focus .tactical-wrap{overflow-x:auto}
 .candle-focus table{font-size:.82rem}
+
+/* LOCAL private index revenue growth, gross margin and EV/Sales screening controls (Khám phá) */
+#ws-view-explore .card, #ws-view-explore .card-body { min-width: 0; max-width: 100%; }
+.ws-local-screen { padding: .75rem 1rem; border-bottom: 1px solid var(--border-soft); display: grid; gap: .6rem; min-width: 0; max-width: 100%; }
+.ws-local-screen-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: .55rem .75rem; align-items: end; min-width: 0; }
+.ws-local-field { display: grid; gap: .2rem; font-size: .72rem; color: var(--text-muted); margin: 0; min-width: 0; }
+.ws-local-field input { width: 100%; min-width: 0; box-sizing: border-box; }
+.ws-local-check { display: inline-flex; align-items: center; gap: .45rem; font-size: .8rem; color: var(--text); margin: 0; min-height: 31px; cursor: pointer; min-width: 0; }
+.ws-local-check input { width: 16px; height: 16px; flex: 0 0 auto; accent-color: var(--primary); }
+.ws-local-screen-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; min-width: 0; }
+.ws-local-screen-note { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.ws-sort-btn { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }
+.ws-sort-btn:hover, .ws-sort-btn.is-active { color: var(--accent-text-strong); }
+.ws-sort-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 3px; }
+.ws-sort-arrow { font-size: .68rem; opacity: .75; }
+.ws-sort-btn.is-active .ws-sort-arrow { opacity: 1; }
+.ws-num-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 480px) {
+  .ws-local-screen { padding: .65rem .75rem; }
+  .ws-local-screen-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ws-local-check { grid-column: 1 / -1; }
+}
