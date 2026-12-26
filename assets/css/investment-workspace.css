@@ -300,7 +300,23 @@
 .ws-local-screen-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: .5rem .65rem; align-items: end; min-width: 0; max-width: 100%; }
 .ws-local-field { display: grid; gap: .2rem; font-size: .72rem; color: var(--text-muted); margin: 0; min-width: 0; }
 .ws-local-field span { min-width: 0; overflow-wrap: anywhere; }
-.ws-local-field input { width: 100%; min-width: 0; box-sizing: border-box; }
+.ws-local-field input, .ws-local-field select { width: 100%; min-width: 0; box-sizing: border-box; }
+.ws-local-industry-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .75rem; min-width: 0; max-width: 100%; }
+.ws-local-industry-field { width: min(320px, 100%); }
+.ws-industry-overview { border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: rgba(15, 23, 42, .2); min-width: 0; max-width: 100%; }
+.ws-industry-overview-summary { cursor: pointer; padding: .5rem .7rem; font-size: .82rem; font-weight: 600; color: var(--text); }
+.ws-industry-overview-summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: var(--radius-sm); }
+.ws-industry-overview-body { padding: 0 .7rem .65rem; min-width: 0; max-width: 100%; }
+.ws-industry-overview-note { margin: 0 0 .45rem; overflow-wrap: anywhere; }
+.ws-industry-table-scroll { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ws-industry-table { width: 100%; min-width: 560px; border-collapse: separate; border-spacing: 0; font-size: .8rem; table-layout: auto; }
+.ws-industry-table thead th { padding: .42rem .5rem; font-size: .68rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-soft); white-space: nowrap; line-height: 1.2; background: var(--mg-solid, var(--surface)); }
+.ws-industry-table td, .ws-industry-table tbody th { padding: .35rem .5rem; line-height: 1.25; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+.ws-industry-table tbody th.sticky-col { position: sticky; left: 0; z-index: 2; background: var(--mg-solid, var(--surface)); text-transform: none; letter-spacing: 0; font-size: .8rem; font-weight: 600; color: var(--text); white-space: nowrap; }
+.ws-industry-table thead th.sticky-col { position: sticky; left: 0; z-index: 4; background: var(--mg-solid, var(--surface)); }
+.ws-industry-table tbody tr:hover th.sticky-col { background: var(--mg-solid-2, var(--surface-2)); }
+.ws-industry-pick { font-size: .8rem; font-weight: 600; color: var(--text) !important; text-decoration: underline !important; text-underline-offset: 2px; }
+.ws-industry-pick:hover, .ws-industry-pick:focus-visible { color: var(--accent-text) !important; }
 .ws-local-check { display: inline-flex; align-items: flex-start; gap: .45rem; font-size: .8rem; color: var(--text); margin: 0; min-height: 28px; cursor: pointer; min-width: 0; max-width: 100%; grid-column: 1 / -1; }
 .ws-local-check span { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
 .ws-local-check input { margin-top: .15rem; width: 16px; height: 16px; flex: 0 0 auto; accent-color: var(--primary); }
@@ -351,7 +367,9 @@
 @media (max-width:768px) {
   .ws-local-view-btn { min-height: 40px; padding: .45rem .85rem; }
   #ws-local-screen-reset { min-height: 40px; }
-  .ws-local-field input { min-height: 40px; }
+  .ws-local-field input, .ws-local-field select { min-height: 40px; }
+  .ws-industry-overview-summary { min-height: 40px; display: flex; align-items: center; }
+  .ws-industry-table .ws-sort-btn, .ws-industry-pick { min-height: 36px; display: inline-flex; align-items: center; }
   .ws-local-check { min-height: 40px; align-items: center; }
   #analysis-table .ws-sort-btn { min-height: 40px; padding: .25rem 0; }
   #analysis-table .ws-ticker-link { min-height: 40px; display: inline-flex; align-items: center; }
@@ -361,3 +379,15 @@
   #analysis-table.is-compact .ws-ticker-sector { max-width: 88px; }
   #analysis-table.is-compact .ws-ticker-link { min-height: 40px; }
 }
+/* Phone: the ratios must be visible without sliding, so names wrap and the company count gives way. */
+@media (max-width: 480px) {
+  .ws-industry-table { min-width: 0; font-size: .74rem; }
+  .ws-industry-table [data-industry-col="count"], .ws-industry-table [data-industry-col-head="count"] { display: none; }
+  .ws-industry-table td, .ws-industry-table tbody th, .ws-industry-table thead th { padding: .3rem .2rem; }
+  .ws-industry-table thead th { font-size: .6rem; white-space: normal; vertical-align: bottom; }
+  .ws-industry-table thead .ws-sort-btn { white-space: normal; padding-inline: 0; font-size: .6rem; text-align: inherit; justify-content: flex-end; }
+  .ws-industry-table thead .sticky-col .ws-sort-btn { justify-content: flex-start; }
+  .ws-industry-table tbody th.sticky-col { white-space: normal; font-size: .74rem; }
+  .ws-industry-pick { font-size: .74rem; }
+}
+#analysis-table { scroll-margin-top: 90px; }

@@ -34,6 +34,9 @@
 
   function getInvestigationWorkbench() {
     if (typeof window !== "undefined" && window.VSInvestigationWorkbench) return window.VSInvestigationWorkbench;
+    if (typeof require === "function") {
+      try { return require("./investigation-workbench.js"); } catch (err) { return null; }
+    }
     return null;
   }
 
@@ -563,8 +566,196 @@
     if (!m || typeof m !== "object" || (m.screen_eligible !== true && !includeReference) || !isFiniteNum(m.value)) return null;
     return m.value;
   }
-  function matchesLocalAnalysisFilters(localRow, filters) {
+  function compareVietnamese(a, b) {
+    const sa = String(a ?? "");
+    const sb = String(b ?? "");
+    return sa.localeCompare(sb, "vi", { sensitivity: "base" }) || sa.localeCompare(sb, "vi");
+  }
+  function indexHasIndustry(rowsByTicker) {
+    if (!rowsByTicker || typeof rowsByTicker !== "object") return false;
+    const keys = Object.keys(rowsByTicker);
+    for (let i = 0; i < keys.length; i++) {
+      const row = rowsByTicker[keys[i]];
+      if (row && typeof row.industry === "string" && row.industry.trim()) return true;
+    }
+    return false;
+  }
+  function localIndexIndustryLabel(localRow) {
+    if (!localRow || typeof localRow !== "object") return "";
+    const wb = getInvestigationWorkbench();
+    if (wb && typeof wb.peerIndustryFor === "function") {
+      const ind = wb.peerIndustryFor(localRow, {});
+      return ind ? ind.label : "";
+    }
+    return typeof localRow.industry === "string" ? localRow.industry.trim() : "";
+  }
+  function localCompanyIndustry(localRow, card) {
+    const wb = getInvestigationWorkbench();
+    if (wb && typeof wb.peerIndustryFor === "function") {
+      return wb.peerIndustryFor(localRow, card || {});
+    }
+    const own = typeof (localRow && localRow.industry) === "string" ? localRow.industry.trim() : "";
+    return own ? { key: own.toLowerCase(), label: own } : null;
+  }
+  function collectLocalIndustries(recordsOrCards, rowsByTicker) {
+    if (!indexHasIndustry(rowsByTicker)) return [];
+    const list = Array.isArray(recordsOrCards)
+      ? recordsOrCards
+      : (recordsOrCards && typeof recordsOrCards === "object" ? Object.values(recordsOrCards) : []);
+    const seen = new Set();
+    const groups = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (!item || typeof item !== "object") continue;
+      const ticker = String(item.ticker || "").trim().toUpperCase();
+      if (!ticker || seen.has(ticker)) continue;
+      seen.add(ticker);
+      const localRow = localRowForTicker(rowsByTicker, ticker);
+      const ind = localCompanyIndustry(localRow, item);
+      if (!ind) continue;
+      const existing = groups.get(ind.key);
+      if (existing) existing.count++;
+      else groups.set(ind.key, { key: ind.key, label: ind.label, count: 1 });
+    }
+    return Array.from(groups.values()).sort((a, b) => compareVietnamese(a.label, b.label));
+  }
+  function resolveIndustryFromQuery(rawValue, industries) {
+    const trimmed = typeof rawValue === "string" ? rawValue.trim() : "";
+    if (!trimmed || !Array.isArray(industries) || !industries.length) return "";
+    const key = trimmed.toLowerCase();
+    const match = industries.find((ind) => ind && (ind.key === key || String(ind.label || "").trim().toLowerCase() === key));
+    return match ? match.label : "";
+  }
+  const LOCAL_INDUSTRY_OVERVIEW_COLUMNS = Object.freeze([
+    { key: "industry", label: "Ngành", defaultDir: "asc", align: "start" },
+    { key: "count", label: "Số công ty", defaultDir: "desc", align: "end" },
+    { key: "pe_ttm", label: "P/E", defaultDir: "asc", align: "end" },
+    { key: "pb", label: "P/B", defaultDir: "asc", align: "end" },
+    { key: "roe_ttm", label: "ROE", defaultDir: "desc", align: "end" },
+    { key: "ytd_growth", label: "Doanh thu 9T", defaultDir: "desc", align: "end" },
+    { key: "net_debt_to_equity", label: "Nợ ròng/Vốn", defaultDir: "asc", align: "end" },
+  ]);
+  function buildLocalIndustryOverview(rowsByTicker, cards) {
+    const wb = getInvestigationWorkbench();
+    if (!wb || !rowsByTicker || typeof rowsByTicker !== "object" || !indexHasIndustry(rowsByTicker)) return [];
+    const minCount = isFiniteNum(wb.LOCAL_PEER_MIN_PEERS) ? wb.LOCAL_PEER_MIN_PEERS : 5;
+    const hasCards = Boolean(cards && typeof cards === "object" && Object.keys(cards).length);
+    const seen = new Set();
+    const groups = new Map();
+    const rowKeys = Object.keys(rowsByTicker);
+    for (let i = 0; i < rowKeys.length; i++) {
+      const rawKey = rowKeys[i];
+      const row = rowsByTicker[rawKey];
+      if (!row || typeof row !== "object") continue;
+      const ticker = String(row.ticker || rawKey || "").trim().toUpperCase();
+      if (!ticker || seen.has(ticker)) continue;
+      seen.add(ticker);
+      const card = hasCards ? (cards[ticker] || cards[rawKey]) : null;
+      if (hasCards && (!card || typeof card !== "object")) continue;
+      const cls = typeof wb.peerEntityClassOf === "function" ? wb.peerEntityClassOf(row, card || {}) : "";
+      if (typeof wb.isOrdinaryEntityClass !== "function" || !wb.isOrdinaryEntityClass(cls)) continue;
+      const ind = typeof wb.peerIndustryFor === "function" ? wb.peerIndustryFor(row, card || {}) : null;
+      if (!ind) continue;
+      let g = groups.get(ind.key);
+      if (!g) {
+        g = {
+          key: ind.key,
+          industry: ind.label,
+          count: 0,
+          pe_ttm: [],
+          pb: [],
+          roe_ttm: [],
+          ytd_growth: [],
+          net_debt_to_equity: [],
+        };
+        groups.set(ind.key, g);
+      }
+      g.count++;
+      const metrics = row.metrics && typeof row.metrics === "object" ? row.metrics : null;
+      if (metrics && typeof wb.usableForPeers === "function") {
+        const pe = metrics.pe_ttm;
+        if (pe && typeof pe === "object" && wb.usableForPeers(pe) && isFiniteNum(pe.value) && pe.value > 0) g.pe_ttm.push(pe.value);
+        const pb = metrics.pb;
+        if (pb && typeof pb === "object" && wb.usableForPeers(pb) && isFiniteNum(pb.value)) g.pb.push(pb.value);
+        const roe = metrics.roe_ttm;
+        if (roe && typeof roe === "object" && wb.usableForPeers(roe) && isFiniteNum(roe.value)) g.roe_ttm.push(roe.value);
+      }
+      const rev = row.reviewed_revenue && typeof row.reviewed_revenue === "object" ? row.reviewed_revenue : null;
+      if (rev && isFiniteNum(rev.ytd_growth)) g.ytd_growth.push(rev.ytd_growth);
+      const debt = reviewedDebtOf(row);
+      if (debt && isFiniteNum(debt.net_debt_to_equity)) g.net_debt_to_equity.push(debt.net_debt_to_equity);
+    }
+    const medianOf = (vals) => (vals.length >= minCount && typeof wb.computeMedian === "function" ? wb.computeMedian(vals) : null);
+    const out = [];
+    groups.forEach((g) => {
+      if (g.count < minCount) return;
+      out.push({
+        key: g.key,
+        industry: g.industry,
+        count: g.count,
+        pe_ttm: medianOf(g.pe_ttm),
+        pb: medianOf(g.pb),
+        roe_ttm: medianOf(g.roe_ttm),
+        ytd_growth: medianOf(g.ytd_growth),
+        net_debt_to_equity: medianOf(g.net_debt_to_equity),
+      });
+    });
+    return out.sort((a, b) => compareVietnamese(a.industry, b.industry));
+  }
+  function sortLocalIndustryOverview(rows, sortKey, sortDir) {
+    const list = Array.isArray(rows) ? rows.slice() : [];
+    const col = LOCAL_INDUSTRY_OVERVIEW_COLUMNS.find((c) => c.key === sortKey);
+    if (!col || (sortDir !== "asc" && sortDir !== "desc")) {
+      return list.sort((a, b) => compareVietnamese(a.industry, b.industry));
+    }
+    if (sortKey === "industry") {
+      return list.sort((a, b) => (sortDir === "asc" ? compareVietnamese(a.industry, b.industry) : compareVietnamese(b.industry, a.industry)));
+    }
+    return list.sort((a, b) => {
+      const av = isFiniteNum(a[sortKey]) ? a[sortKey] : null;
+      const bv = isFiniteNum(b[sortKey]) ? b[sortKey] : null;
+      if (av === null && bv === null) return compareVietnamese(a.industry, b.industry);
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      if (av !== bv) return sortDir === "asc" ? av - bv : bv - av;
+      return compareVietnamese(a.industry, b.industry);
+    });
+  }
+  function localIndustryOverviewHtml(rows, sortKey, sortDir) {
+    const list = sortLocalIndustryOverview(rows, sortKey, sortDir);
+    if (!list.length) {
+      return '<p class="cockpit-note mb-0" data-industry-overview-empty="true">Chưa có ngành nào có ít nhất 5 doanh nghiệp thường để tổng hợp.</p>';
+    }
+    const headCells = LOCAL_INDUSTRY_OVERVIEW_COLUMNS.map((col) => {
+      const isActive = sortKey === col.key && (sortDir === "asc" || sortDir === "desc");
+      const ariaSort = isActive ? (sortDir === "asc" ? "ascending" : "descending") : "none";
+      const arrow = isActive ? (sortDir === "asc" ? "▲" : "▼") : "⇅";
+      const cls = col.key === "industry" ? "sticky-col" : "text-end";
+      return `<th class="${cls}" scope="col" aria-sort="${escHtml(ariaSort)}" data-industry-col-head="${escHtml(col.key)}"><button type="button" class="ws-sort-btn${isActive ? " is-active" : ""}" data-industry-sort="${escHtml(col.key)}" aria-label="${escHtml(`Sắp xếp theo ${col.label}`)}">${escHtml(col.label)} <span class="ws-sort-arrow" aria-hidden="true">${escHtml(arrow)}</span></button></th>`;
+    }).join("");
+    const bodyRows = list.map((r) => {
+      const pe = r.pe_ttm !== null ? formatLocalMetric({ value: r.pe_ttm, screen_eligible: true }, 1, 1, "").valueText : "—";
+      const pb = r.pb !== null ? formatLocalMetric({ value: r.pb, screen_eligible: true }, 2, 1, "").valueText : "—";
+      const roe = r.roe_ttm !== null ? formatLocalMetric({ value: r.roe_ttm, screen_eligible: true }, 1, 100, "%").valueText : "—";
+      const growth = r.ytd_growth !== null ? formatLocalRevenueGrowth(r.ytd_growth) : "—";
+      const nde = formatLocalNetDebtToEquity(r.net_debt_to_equity);
+      const ndeNote = nde.note ? `<div class="cockpit-note">${escHtml(nde.note)}</div>` : "";
+      return `<tr data-industry-row="${escHtml(r.industry)}">`
+        + `<th scope="row" class="sticky-col"><button type="button" class="btn btn-link p-0 ws-industry-pick text-start" data-pick-industry="${escHtml(r.industry)}">${escHtml(r.industry)}</button></th>`
+        + `<td class="text-end ws-num-cell" data-industry-col="count">${escHtml(r.count.toLocaleString("vi-VN"))}</td>`
+        + `<td class="text-end ws-num-cell" data-industry-col="pe_ttm"><span class="${r.pe_ttm === null ? "cockpit-note" : ""}">${escHtml(pe)}</span></td>`
+        + `<td class="text-end ws-num-cell" data-industry-col="pb"><span class="${r.pb === null ? "cockpit-note" : ""}">${escHtml(pb)}</span></td>`
+        + `<td class="text-end ws-num-cell" data-industry-col="roe_ttm"><span class="${r.roe_ttm === null ? "cockpit-note" : ""}">${escHtml(roe)}</span></td>`
+        + `<td class="text-end ws-num-cell" data-industry-col="ytd_growth"><span class="${r.ytd_growth === null ? "cockpit-note" : ""}">${escHtml(growth)}</span></td>`
+        + `<td class="text-end ws-num-cell" data-industry-col="net_debt_to_equity"${nde.cashRich ? ' data-cash-rich="true"' : ""}><span class="${nde.missing ? "cockpit-note" : ""}">${escHtml(nde.valueText)}</span>${ndeNote}</td>`
+        + `</tr>`;
+    }).join("");
+    return `<p class="cockpit-note ws-industry-overview-note">Trung vị của doanh nghiệp thường ở các ngành có từ 5 công ty trở lên; mỗi trung vị chỉ hiện khi có ít nhất 5 số liệu phù hợp. Bấm tên ngành để lọc bảng bên dưới.</p>`
+      + `<div class="ws-industry-table-scroll"><table class="ws-industry-table" data-industry-overview-table="true"><thead><tr>${headCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`;
+  }
+  function matchesLocalAnalysisFilters(localRow, filters, card) {
     const f = filters || {};
+    const industryFilter = typeof f.industry === "string" ? f.industry.trim() : "";
     const minRevPct = parseOptionalNumber(f.minRevenueGrowthPct);
     const improvingMargin = Boolean(f.improvingGrossMargin);
     const withReference = Boolean(f.includeReference);
@@ -575,10 +766,15 @@
     const positiveOcf = Boolean(f.positiveOperatingCashFlow);
     const ocfHalfPbt = Boolean(f.ocfAtLeastHalfPbt);
     if (
+      !industryFilter &&
       minRevPct === null && !improvingMargin && maxPe === null && minRoePct === null && maxEvSales === null &&
       maxNetDebtPct === null && !positiveOcf && !ocfHalfPbt
     ) {
       return true;
+    }
+    if (industryFilter) {
+      const ind = localCompanyIndustry(localRow, card);
+      if (!ind || ind.key !== industryFilter.toLowerCase()) return false;
     }
     const rev = localRow && localRow.reviewed_revenue && typeof localRow.reviewed_revenue === "object"
       ? localRow.reviewed_revenue : null;
@@ -667,7 +863,7 @@
     const active = Boolean(isLocalSurface(options) && localIndexResult && localIndexResult.ok === true && localIndexResult.rowsByTicker);
     if (!active) return list;
     const s = state || {};
-    const filtered = list.filter((rec) => matchesLocalAnalysisFilters(localRowForTicker(localIndexResult.rowsByTicker, rec.ticker), s.filters));
+    const filtered = list.filter((rec) => matchesLocalAnalysisFilters(localRowForTicker(localIndexResult.rowsByTicker, rec.ticker), s.filters, rec));
     return sortAnalysisRows(filtered, localIndexResult.rowsByTicker, s.sortKey, s.sortDir);
   }
   const LOCAL_ANALYSIS_VIEW_STORAGE_KEY = "stocklookup.analysis-table-view.v1";
@@ -780,10 +976,25 @@
       + `<td class="text-end ws-num-cell" data-local-col="net_debt_to_equity"${nde.cashRich ? ' data-cash-rich="true"' : ""}><span class="${nde.missing ? "cockpit-note" : ""}">${escHtml(nde.valueText)}</span>${ndeNoteHtml}</td>`
       + `<td class="text-end ws-num-cell" data-local-col="operating_cash_flow_vnd"${ocf.flowMonths ? ` data-flow-months="${escHtml(String(ocf.flowMonths))}"` : ""}><span class="${ocf.missing ? "cockpit-note" : ""}">${escHtml(ocf.valueText)}</span>${ocfNoteHtml}</td>`;
   }
-  function analysisLocalControlsHtml(matchCount, viewMode) {
+  function analysisLocalControlsHtml(matchCount, viewMode, options) {
     const currentView = normalizeLocalAnalysisView(viewMode);
     const isCompact = currentView === "compact";
+    const opts = options && typeof options === "object" ? options : {};
+    const industries = Array.isArray(opts.industries) ? opts.industries : [];
+    const selectedIndustry = typeof opts.selectedIndustry === "string" ? opts.selectedIndustry.trim() : "";
+    const selectedKey = selectedIndustry.toLowerCase();
+    const overviewHtml = industries.length
+      ? `<details class="ws-industry-overview" id="ws-local-industry-overview" data-industry-overview="true"><summary class="ws-industry-overview-summary">Các ngành đang ở mức nào</summary><div class="ws-industry-overview-body" id="ws-local-industry-overview-body"></div></details>`
+      : "";
+    const industryBarHtml = industries.length
+      ? `<div class="ws-local-industry-bar" data-local-filter-group="industry"><label class="ws-local-field ws-local-industry-field" for="ws-local-industry"><span>Ngành</span><select id="ws-local-industry" class="form-select form-select-sm"><option value="">Tất cả ngành</option>${industries.map((ind) => {
+          const isSel = selectedKey && ind.key === selectedKey;
+          return `<option value="${escHtml(ind.label)}"${isSel ? " selected" : ""}>${escHtml(`${ind.label} (${ind.count.toLocaleString("vi-VN")})`)}</option>`;
+        }).join("")}</select></label></div>`
+      : "";
     return `<div class="ws-local-screen" data-local-screen="true">
+      ${overviewHtml}
+      ${industryBarHtml}
       <div class="ws-local-screen-groups">
         <fieldset class="ws-local-group" data-local-filter-group="valuation">
           <legend class="ws-local-group-title">Định giá</legend>
@@ -827,12 +1038,17 @@
   }
   function analysisRowHtml(rec, localOptions) {
     const localActive = Boolean(localOptions && localOptions.localActive);
-    const extraCells = localActive ? analysisLocalCellsHtml(localOptions.localRow || null) : "";
+    const localRow = localActive ? (localOptions.localRow || null) : null;
+    const extraCells = localActive ? analysisLocalCellsHtml(localRow) : "";
+    const indexIndustry = localActive ? localIndexIndustryLabel(localRow) : "";
+    const sectorHtml = indexIndustry
+      ? `<span data-local-industry="${escHtml(indexIndustry)}">${escHtml(indexIndustry)}</span>`
+      : sectorDisplayHtml(rec.sector);
     if (localActive && normalizeLocalAnalysisView(localOptions.viewMode) === "compact") {
-      const sectorTitle = sectorDisplayLabel(rec.sector);
-      return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button><div class="cockpit-note ws-ticker-sector" title="${escHtml(sectorTitle)}">${sectorDisplayHtml(rec.sector)}</div></td>${extraCells}${compactDecisionCellHtml(rec)}</tr>`;
+      const sectorTitle = indexIndustry || sectorDisplayLabel(rec.sector);
+      return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button><div class="cockpit-note ws-ticker-sector" title="${escHtml(sectorTitle)}">${sectorHtml}</div></td>${extraCells}${compactDecisionCellHtml(rec)}</tr>`;
     }
-    return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button><div class="cockpit-note">${sectorDisplayHtml(rec.sector)}</div></td>${extraCells}<td>${actionPostureHtml({ research_action_posture: rec.posture === "UNAVAILABLE" ? null : rec.posture, evidence_currency: rec.evidence_currency, position_context: rec.position_context })}<div>${evidenceCurrencyHtml(rec.evidence_currency)}</div><div>${researchScreenHtml({ research_stance: rec.stance, evidence_currency: rec.evidence_currency })}</div></td><td>${pill(rec.fundamental, "fundamental_state")}</td><td>${pill(rec.valuation, "valuation_state")}</td><td>${pill(rec.tactical, "tactical_state")}</td><td>${analysisEvidenceHtml(rec)}</td></tr>`;
+    return `<tr data-ticker="${escHtml(rec.ticker)}" style="cursor: pointer;"><td class="sticky-col"><button type="button" class="btn btn-link p-0 ws-ticker-link fw-bold font-monospace text-start" data-select-ticker="${escHtml(rec.ticker)}">${escHtml(rec.ticker)}</button><div class="cockpit-note">${sectorHtml}</div></td>${extraCells}<td>${actionPostureHtml({ research_action_posture: rec.posture === "UNAVAILABLE" ? null : rec.posture, evidence_currency: rec.evidence_currency, position_context: rec.position_context })}<div>${evidenceCurrencyHtml(rec.evidence_currency)}</div><div>${researchScreenHtml({ research_stance: rec.stance, evidence_currency: rec.evidence_currency })}</div></td><td>${pill(rec.fundamental, "fundamental_state")}</td><td>${pill(rec.valuation, "valuation_state")}</td><td>${pill(rec.tactical, "tactical_state")}</td><td>${analysisEvidenceHtml(rec)}</td></tr>`;
   }
   function analysisKpi(label, value) {
     return `<div class="cockpit-kpi"><div class="label">${escHtml(label)}</div><div class="value">${escHtml(value)}</div></div>`;
@@ -2067,8 +2283,14 @@
       let LOCAL_INDEX_PROMISE = null;
       let LOCAL_CONTROLS_MOUNTED = false;
       let LOCAL_SORT_BOUND = false;
+      let LOCAL_INDUSTRY_OPTIONS = [];
+      let LOCAL_INDUSTRY_URL_APPLIED = false;
+      let INDUSTRY_OVERVIEW_INDEX = null;
+      let INDUSTRY_OVERVIEW_ROWS = null;
+      const INDUSTRY_OVERVIEW_SORT = { key: "", dir: "" };
       const LOCAL_ANALYSIS_STATE = {
         filters: {
+          industry: "",
           minRevenueGrowthPct: "",
           improvingGrossMargin: false,
           includeReference: false,
@@ -2083,6 +2305,38 @@
         sortDir: "",
         viewMode: readLocalAnalysisView(),
       };
+
+      function syncIndustryParam(industryValue) {
+        try {
+          if (!window.history || typeof window.history.replaceState !== "function") return;
+          const url = new URL(window.location.href);
+          const clean = typeof industryValue === "string" ? industryValue.trim() : "";
+          if (clean) url.searchParams.set("industry", clean);
+          else url.searchParams.delete("industry");
+          window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+        } catch (_) {}
+      }
+
+      function renderLocalIndustryOverviewBody() {
+        const body = document.getElementById("ws-local-industry-overview-body");
+        if (!body || INDUSTRY_OVERVIEW_ROWS === null) return;
+        body.innerHTML = localIndustryOverviewHtml(INDUSTRY_OVERVIEW_ROWS, INDUSTRY_OVERVIEW_SORT.key, INDUSTRY_OVERVIEW_SORT.dir);
+      }
+
+      function applyLocalIndustryChoice(industryValue, opts) {
+        const next = resolveIndustryFromQuery(industryValue, LOCAL_INDUSTRY_OPTIONS);
+        LOCAL_ANALYSIS_STATE.filters.industry = next;
+        const indSelect = document.getElementById("ws-local-industry");
+        if (indSelect) indSelect.value = next;
+        syncIndustryParam(next);
+        renderAnalysisView();
+        if (opts && opts.scrollToTable) {
+          const table = document.getElementById("analysis-table");
+          if (table && typeof table.scrollIntoView === "function") {
+            table.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }
+      }
 
       function ensureLocalIndexLoaded() {
         if (!WORKSPACE || !isLocalSurface()) return Promise.resolve(null);
@@ -2136,8 +2390,59 @@
       function mountLocalAnalysisControls(matchCount) {
         const host = document.getElementById("analysis-local-controls");
         if (!host || LOCAL_CONTROLS_MOUNTED) return;
-        host.innerHTML = analysisLocalControlsHtml(matchCount, LOCAL_ANALYSIS_STATE.viewMode);
+        host.innerHTML = analysisLocalControlsHtml(matchCount, LOCAL_ANALYSIS_STATE.viewMode, {
+          industries: LOCAL_INDUSTRY_OPTIONS,
+          selectedIndustry: LOCAL_ANALYSIS_STATE.filters.industry,
+        });
         LOCAL_CONTROLS_MOUNTED = true;
+        if (LOCAL_INDUSTRY_OPTIONS.length) {
+          const indSelect = document.getElementById("ws-local-industry");
+          if (indSelect) {
+            indSelect.value = LOCAL_ANALYSIS_STATE.filters.industry || "";
+            indSelect.addEventListener("change", () => {
+              applyLocalIndustryChoice(indSelect.value);
+            });
+          }
+          const overviewDetails = document.getElementById("ws-local-industry-overview");
+          if (overviewDetails) {
+            overviewDetails.addEventListener("toggle", () => {
+              if (!overviewDetails.open || !LOCAL_INDEX_RESULT || !LOCAL_INDEX_RESULT.rowsByTicker) return;
+              if (INDUSTRY_OVERVIEW_INDEX !== LOCAL_INDEX_RESULT) {
+                INDUSTRY_OVERVIEW_ROWS = buildLocalIndustryOverview(LOCAL_INDEX_RESULT.rowsByTicker, WORKSPACE ? WORKSPACE.cards : null);
+                INDUSTRY_OVERVIEW_INDEX = LOCAL_INDEX_RESULT;
+              }
+              renderLocalIndustryOverviewBody();
+            });
+          }
+          const overviewBody = document.getElementById("ws-local-industry-overview-body");
+          if (overviewBody) {
+            overviewBody.addEventListener("click", (e) => {
+              const target = e && e.target;
+              if (!target || typeof target.closest !== "function") return;
+              const sortBtn = target.closest("[data-industry-sort]");
+              if (sortBtn) {
+                const key = sortBtn.dataset.industrySort;
+                const col = LOCAL_INDUSTRY_OVERVIEW_COLUMNS.find((c) => c.key === key);
+                if (!col) return;
+                if (INDUSTRY_OVERVIEW_SORT.key !== key) {
+                  INDUSTRY_OVERVIEW_SORT.key = key;
+                  INDUSTRY_OVERVIEW_SORT.dir = col.defaultDir;
+                } else if (INDUSTRY_OVERVIEW_SORT.dir === col.defaultDir) {
+                  INDUSTRY_OVERVIEW_SORT.dir = col.defaultDir === "desc" ? "asc" : "desc";
+                } else {
+                  INDUSTRY_OVERVIEW_SORT.key = "";
+                  INDUSTRY_OVERVIEW_SORT.dir = "";
+                }
+                renderLocalIndustryOverviewBody();
+                return;
+              }
+              const pickBtn = target.closest("[data-pick-industry]");
+              if (pickBtn) {
+                applyLocalIndustryChoice(pickBtn.dataset.pickIndustry, { scrollToTable: true });
+              }
+            });
+          }
+        }
         const nums = [
           ["ws-local-min-growth", "minRevenueGrowthPct"],
           ["ws-local-max-pe", "maxPe"],
@@ -2186,6 +2491,14 @@
         const resetBtn = document.getElementById("ws-local-screen-reset");
         if (resetBtn) {
           resetBtn.addEventListener("click", () => {
+            if (LOCAL_INDUSTRY_OPTIONS.length) {
+              LOCAL_ANALYSIS_STATE.filters.industry = "";
+              const indSelect = document.getElementById("ws-local-industry");
+              if (indSelect) indSelect.value = "";
+              syncIndustryParam("");
+            } else if (LOCAL_ANALYSIS_STATE.filters.industry) {
+              LOCAL_ANALYSIS_STATE.filters.industry = "";
+            }
             nums.forEach(([id, key]) => {
               LOCAL_ANALYSIS_STATE.filters[key] = "";
               const el = document.getElementById(id);
@@ -2231,6 +2544,18 @@
         ensureLocalIndexLoaded();
         const localActive = Boolean(isLocalSurface() && LOCAL_INDEX_RESULT && LOCAL_INDEX_RESULT.ok === true && LOCAL_INDEX_RESULT.rowsByTicker);
         const viewMode = localActive ? normalizeLocalAnalysisView(LOCAL_ANALYSIS_STATE.viewMode) : "full";
+        if (localActive && !LOCAL_CONTROLS_MOUNTED) {
+          LOCAL_INDUSTRY_OPTIONS = collectLocalIndustries(Object.values(WORKSPACE.cards), LOCAL_INDEX_RESULT.rowsByTicker);
+          if (!LOCAL_INDUSTRY_URL_APPLIED) {
+            LOCAL_INDUSTRY_URL_APPLIED = true;
+            try {
+              const rawInd = new URLSearchParams(window.location.search).get("industry");
+              LOCAL_ANALYSIS_STATE.filters.industry = resolveIndustryFromQuery(rawInd, LOCAL_INDUSTRY_OPTIONS);
+            } catch (_) {
+              LOCAL_ANALYSIS_STATE.filters.industry = "";
+            }
+          }
+        }
         const baseRows = filteredTickers().map((t) => analysisRecord(WORKSPACE.cards[t]));
         const rows = localActive
           ? filterAndSortAnalysisRows(baseRows, LOCAL_INDEX_RESULT, LOCAL_ANALYSIS_STATE)
@@ -2241,6 +2566,10 @@
             mountLocalAnalysisControls(rows.length);
             controlsHost.hidden = false;
             syncLocalAnalysisViewSwitch(viewMode);
+            if (LOCAL_INDUSTRY_OPTIONS.length) {
+              const indSelect = document.getElementById("ws-local-industry");
+              if (indSelect) indSelect.value = LOCAL_ANALYSIS_STATE.filters.industry || "";
+            }
             const countEl = document.getElementById("ws-local-screen-count");
             if (countEl) countEl.textContent = formatLocalMatchCount(rows.length);
           } else {
@@ -2958,6 +3287,8 @@
     formatLocalRevenueGrowth, formatLocalGrossMargin, formatLocalMetric, formatLocalEvSales,
     formatLocalBillionsVnd, formatLocalNetDebtToEquity, formatLocalOperatingCashFlow, localRowForTicker,
     matchesLocalAnalysisFilters, sortAnalysisRows, filterAndSortAnalysisRows,
+    LOCAL_INDUSTRY_OVERVIEW_COLUMNS, indexHasIndustry, collectLocalIndustries, resolveIndustryFromQuery,
+    buildLocalIndustryOverview, sortLocalIndustryOverview, localIndustryOverviewHtml,
     formatLocalMatchCount, analysisHeadHtml, analysisLocalCellsHtml, analysisLocalControlsHtml,
     rowSignalVelocityHtml, rowFlowPriceHtml,
     metricSlotHtml, investorMetricsGridHtml, metricValueHtml, unavailableText,
