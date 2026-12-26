@@ -444,7 +444,10 @@
       counter.length ? `<div class="cockpit-note">Phản luận: ${escHtml(counter.join(", "))}</div>` : "",
     ].join("");
   }
-  const LOCAL_ANALYSIS_SORT_KEYS = Object.freeze(["pe_ttm", "roe_ttm", "ytd_growth", "ytd_gross_margin", "ev_sales"]);
+  const LOCAL_ANALYSIS_SORT_KEYS = Object.freeze([
+    "pe_ttm", "roe_ttm", "ytd_growth", "ytd_gross_margin", "ev_sales",
+    "net_debt_to_equity", "operating_cash_flow_vnd",
+  ]);
   const LOCAL_ANALYSIS_READING_NOTE = "Số ghi “Tham khảo” còn điểm cần xem lại, ví dụ lợi nhuận có khoản một lần; mở hồ sơ của mã để biết lý do. Bộ lọc giúp đọc số liệu, không phải lời khuyên đầu tư.";
   const LOCAL_ANALYSIS_COLUMNS = Object.freeze([
     { key: "pe_ttm", label: "P/E", defaultDir: "asc" },
@@ -452,6 +455,8 @@
     { key: "ytd_growth", label: "Doanh thu 9T", defaultDir: "desc" },
     { key: "ytd_gross_margin", label: "Biên lãi gộp", defaultDir: "desc" },
     { key: "ev_sales", label: "EV/Doanh thu", defaultDir: "asc" },
+    { key: "net_debt_to_equity", label: "Nợ ròng/Vốn", defaultDir: "asc" },
+    { key: "operating_cash_flow_vnd", label: "Dòng tiền KD", defaultDir: "desc" },
   ]);
 
   function isFiniteNum(value) {
@@ -464,6 +469,47 @@
     if (!trimmed) return null;
     const n = Number(trimmed);
     return Number.isFinite(n) ? n : null;
+  }
+  function reviewedDebtOf(localRow) {
+    const d = localRow && localRow.reviewed_debt;
+    return d && typeof d === "object" && !Array.isArray(d) ? d : null;
+  }
+  function formatLocalBillionsVnd(vnd) {
+    if (!isFiniteNum(vnd)) return "—";
+    const bn = vnd / 1e9;
+    const rounded = Math.round(bn * 10) / 10;
+    const normalized = Object.is(rounded, -0) || rounded === 0 ? 0 : bn;
+    return normalized.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
+  }
+  function formatLocalNetDebtToEquity(ratio) {
+    if (!isFiniteNum(ratio)) {
+      return { valueText: "—", note: "", missing: true, cashRich: false, value: null };
+    }
+    const pct = ratio * 100;
+    const normalized = Object.is(pct, -0) || Math.abs(pct) < 1e-12 ? 0 : pct;
+    const rounded = Math.round(normalized * 10) / 10;
+    const displayPct = Object.is(rounded, -0) || rounded === 0 ? 0 : normalized;
+    const pctText = `${displayPct.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+    if (ratio < 0) {
+      return { valueText: "Dư tiền", note: pctText, missing: false, cashRich: true, value: ratio };
+    }
+    return { valueText: pctText, note: "", missing: false, cashRich: false, value: ratio };
+  }
+  function formatLocalOperatingCashFlow(ocfVnd, flowMonths) {
+    if (!isFiniteNum(ocfVnd)) {
+      return { valueText: "—", billionsText: "—", note: "", flowMonths: null, missing: true, value: null };
+    }
+    const billionsText = formatLocalBillionsVnd(ocfVnd);
+    const months = isFiniteNum(flowMonths) && flowMonths > 0 ? Math.round(flowMonths) : null;
+    const note = months && months !== 9 ? `${months} tháng` : "";
+    return {
+      valueText: `${billionsText} tỷ`,
+      billionsText,
+      note,
+      flowMonths: months,
+      missing: false,
+      value: ocfVnd,
+    };
   }
   function formatLocalRevenueGrowth(ytdGrowth) {
     if (!isFiniteNum(ytdGrowth)) return "—";
@@ -525,7 +571,13 @@
     const maxPe = parseOptionalNumber(f.maxPe);
     const minRoePct = parseOptionalNumber(f.minRoePct);
     const maxEvSales = parseOptionalNumber(f.maxEvSales);
-    if (minRevPct === null && !improvingMargin && maxPe === null && minRoePct === null && maxEvSales === null) {
+    const maxNetDebtPct = parseOptionalNumber(f.maxNetDebtToEquityPct);
+    const positiveOcf = Boolean(f.positiveOperatingCashFlow);
+    const ocfHalfPbt = Boolean(f.ocfAtLeastHalfPbt);
+    if (
+      minRevPct === null && !improvingMargin && maxPe === null && minRoePct === null && maxEvSales === null &&
+      maxNetDebtPct === null && !positiveOcf && !ocfHalfPbt
+    ) {
       return true;
     }
     const rev = localRow && localRow.reviewed_revenue && typeof localRow.reviewed_revenue === "object"
@@ -551,6 +603,20 @@
       const evs = eligibleLocalMetricValue(localRow, "ev_sales", withReference);
       if (evs === null || evs > maxEvSales + 1e-9) return false;
     }
+    const debt = reviewedDebtOf(localRow);
+    if (maxNetDebtPct !== null) {
+      const nde = debt && isFiniteNum(debt.net_debt_to_equity) ? debt.net_debt_to_equity : null;
+      if (nde === null || nde * 100 > maxNetDebtPct + 1e-9) return false;
+    }
+    if (positiveOcf) {
+      const ocf = debt && isFiniteNum(debt.operating_cash_flow_vnd) ? debt.operating_cash_flow_vnd : null;
+      if (ocf === null || !(ocf > 0)) return false;
+    }
+    if (ocfHalfPbt) {
+      const ocf = debt && isFiniteNum(debt.operating_cash_flow_vnd) ? debt.operating_cash_flow_vnd : null;
+      const pbt = debt && isFiniteNum(debt.pbt_vnd) ? debt.pbt_vnd : null;
+      if (ocf === null || pbt === null || !(pbt > 0) || ocf / pbt < 0.5 - 1e-9) return false;
+    }
     return true;
   }
   function localRowForTicker(rowsByTicker, ticker) {
@@ -570,6 +636,14 @@
     if (sortKey === "pe_ttm" || sortKey === "roe_ttm" || sortKey === "ev_sales") {
       const v = localRow.metrics && localRow.metrics[sortKey] && localRow.metrics[sortKey].value;
       return isFiniteNum(v) ? v : null;
+    }
+    if (sortKey === "net_debt_to_equity") {
+      const debt = reviewedDebtOf(localRow);
+      return debt && isFiniteNum(debt.net_debt_to_equity) ? debt.net_debt_to_equity : null;
+    }
+    if (sortKey === "operating_cash_flow_vnd") {
+      const debt = reviewedDebtOf(localRow);
+      return debt && isFiniteNum(debt.operating_cash_flow_vnd) ? debt.operating_cash_flow_vnd : null;
     }
     return null;
   }
@@ -622,21 +696,47 @@
     const gmDeltaHtml = gm.deltaText ? `<div class="cockpit-note ${gmDeltaCls}">${escHtml(gm.deltaText)}</div>` : "";
     const evs = formatLocalEvSales(localRow && localRow.metrics ? localRow.metrics.ev_sales : null);
     const metrics = localRow && localRow.metrics ? localRow.metrics : {};
+    const debt = reviewedDebtOf(localRow);
+    const nde = formatLocalNetDebtToEquity(debt ? debt.net_debt_to_equity : null);
+    const ndeNoteHtml = nde.note ? `<div class="cockpit-note">${escHtml(nde.note)}</div>` : "";
+    const ocf = formatLocalOperatingCashFlow(debt ? debt.operating_cash_flow_vnd : null, debt ? debt.flow_months : null);
+    const ocfNoteHtml = ocf.note ? `<div class="cockpit-note">${escHtml(ocf.note)}</div>` : "";
     return localMetricCellHtml("pe_ttm", formatLocalMetric(metrics.pe_ttm, 1, 1, ""))
       + localMetricCellHtml("roe_ttm", formatLocalMetric(metrics.roe_ttm, 1, 100, "%"))
       + `<td class="text-end ws-num-cell" data-local-col="ytd_growth"><span class="${growthCls}">${escHtml(growthText)}</span></td>`
       + `<td class="text-end ws-num-cell" data-local-col="ytd_gross_margin"><span class="${gm.missing ? "cockpit-note" : ""}">${escHtml(gm.valueText)}</span>${gmDeltaHtml}</td>`
-      + localMetricCellHtml("ev_sales", evs);
+      + localMetricCellHtml("ev_sales", evs)
+      + `<td class="text-end ws-num-cell" data-local-col="net_debt_to_equity"${nde.cashRich ? ' data-cash-rich="true"' : ""}><span class="${nde.missing ? "cockpit-note" : ""}">${escHtml(nde.valueText)}</span>${ndeNoteHtml}</td>`
+      + `<td class="text-end ws-num-cell" data-local-col="operating_cash_flow_vnd"${ocf.flowMonths ? ` data-flow-months="${escHtml(String(ocf.flowMonths))}"` : ""}><span class="${ocf.missing ? "cockpit-note" : ""}">${escHtml(ocf.valueText)}</span>${ocfNoteHtml}</td>`;
   }
   function analysisLocalControlsHtml(matchCount) {
     return `<div class="ws-local-screen" data-local-screen="true">
-      <div class="ws-local-screen-fields">
-        <label class="ws-local-field" for="ws-local-min-growth"><span>Doanh thu tăng ít nhất (%)</span><input id="ws-local-min-growth" type="number" step="any" class="form-control form-control-sm" placeholder="VD: 15"></label>
-        <label class="ws-local-field" for="ws-local-max-pe"><span>P/E tối đa</span><input id="ws-local-max-pe" type="number" step="any" min="0" class="form-control form-control-sm" placeholder="VD: 15"></label>
-        <label class="ws-local-field" for="ws-local-min-roe"><span>ROE tối thiểu (%)</span><input id="ws-local-min-roe" type="number" step="any" class="form-control form-control-sm" placeholder="VD: 15"></label>
-        <label class="ws-local-field" for="ws-local-max-ev-sales"><span>EV/Doanh thu tối đa</span><input id="ws-local-max-ev-sales" type="number" step="any" min="0" class="form-control form-control-sm" placeholder="VD: 3"></label>
-        <label class="ws-local-check" for="ws-local-improving-margin"><input id="ws-local-improving-margin" type="checkbox"><span>Biên lãi gộp cải thiện</span></label>
-        <label class="ws-local-check" for="ws-local-include-reference"><input id="ws-local-include-reference" type="checkbox"><span>Lọc cả số ghi “Tham khảo”</span></label>
+      <div class="ws-local-screen-groups">
+        <fieldset class="ws-local-group" data-local-filter-group="valuation">
+          <legend class="ws-local-group-title">Định giá</legend>
+          <div class="ws-local-screen-fields">
+            <label class="ws-local-field" for="ws-local-max-pe"><span>P/E tối đa</span><input id="ws-local-max-pe" type="number" step="any" min="0" class="form-control form-control-sm" placeholder="VD: 15"></label>
+            <label class="ws-local-field" for="ws-local-min-roe"><span>ROE tối thiểu (%)</span><input id="ws-local-min-roe" type="number" step="any" class="form-control form-control-sm" placeholder="VD: 15"></label>
+            <label class="ws-local-field" for="ws-local-max-ev-sales"><span>EV/Doanh thu tối đa</span><input id="ws-local-max-ev-sales" type="number" step="any" min="0" class="form-control form-control-sm" placeholder="VD: 3"></label>
+            <label class="ws-local-check" for="ws-local-include-reference"><input id="ws-local-include-reference" type="checkbox"><span>Lọc cả số ghi “Tham khảo”</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="ws-local-group" data-local-filter-group="growth">
+          <legend class="ws-local-group-title">Tăng trưởng</legend>
+          <div class="ws-local-screen-fields">
+            <label class="ws-local-field" for="ws-local-min-growth"><span>Doanh thu tăng ít nhất (%)</span><input id="ws-local-min-growth" type="number" step="any" class="form-control form-control-sm" placeholder="VD: 15"></label>
+            <label class="ws-local-check" for="ws-local-improving-margin"><input id="ws-local-improving-margin" type="checkbox"><span>Biên lãi gộp cải thiện</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="ws-local-group" data-local-filter-group="debt">
+          <legend class="ws-local-group-title">Nợ và dòng tiền</legend>
+          <div class="ws-local-screen-fields">
+            <label class="ws-local-field" for="ws-local-max-net-debt-equity"><span>Nợ ròng/Vốn tối đa (%)</span><input id="ws-local-max-net-debt-equity" type="number" step="any" class="form-control form-control-sm" placeholder="VD: 50"></label>
+            <label class="ws-local-check" for="ws-local-positive-ocf"><input id="ws-local-positive-ocf" type="checkbox"><span>Dòng tiền kinh doanh dương</span></label>
+            <label class="ws-local-check" for="ws-local-ocf-half-pbt"><input id="ws-local-ocf-half-pbt" type="checkbox"><span>Dòng tiền kinh doanh ≥ 50% lợi nhuận trước thuế</span></label>
+          </div>
+          <p class="cockpit-note mb-0 mt-1">Tiền gồm cả tiền gửi ngắn hạn, và có thể có tiền khách hàng trả trước.</p>
+        </fieldset>
       </div>
       <div class="ws-local-screen-meta">
         <span id="ws-local-screen-count" class="badge-soft bs-blue" aria-live="polite">${escHtml(formatLocalMatchCount(matchCount))}</span>
@@ -1891,6 +1991,9 @@
           maxPe: "",
           minRoePct: "",
           maxEvSales: "",
+          maxNetDebtToEquityPct: "",
+          positiveOperatingCashFlow: false,
+          ocfAtLeastHalfPbt: false,
         },
         sortKey: "",
         sortDir: "",
@@ -1919,19 +2022,27 @@
         if (!host || LOCAL_CONTROLS_MOUNTED) return;
         host.innerHTML = analysisLocalControlsHtml(matchCount);
         LOCAL_CONTROLS_MOUNTED = true;
-        const bindNum = (id, key) => {
+        const nums = [
+          ["ws-local-min-growth", "minRevenueGrowthPct"],
+          ["ws-local-max-pe", "maxPe"],
+          ["ws-local-min-roe", "minRoePct"],
+          ["ws-local-max-ev-sales", "maxEvSales"],
+          ["ws-local-max-net-debt-equity", "maxNetDebtToEquityPct"],
+        ];
+        nums.forEach(([id, key]) => {
           const el = document.getElementById(id);
           if (!el) return;
           el.addEventListener("input", () => {
             LOCAL_ANALYSIS_STATE.filters[key] = el.value;
             renderAnalysisView();
           });
-        };
-        bindNum("ws-local-min-growth", "minRevenueGrowthPct");
-        bindNum("ws-local-max-pe", "maxPe");
-        bindNum("ws-local-min-roe", "minRoePct");
-        bindNum("ws-local-max-ev-sales", "maxEvSales");
-        const checks = [["ws-local-improving-margin", "improvingGrossMargin"], ["ws-local-include-reference", "includeReference"]];
+        });
+        const checks = [
+          ["ws-local-improving-margin", "improvingGrossMargin"],
+          ["ws-local-include-reference", "includeReference"],
+          ["ws-local-positive-ocf", "positiveOperatingCashFlow"],
+          ["ws-local-ocf-half-pbt", "ocfAtLeastHalfPbt"],
+        ];
         checks.forEach(([id, key]) => {
           const el = document.getElementById(id);
           if (!el) return;
@@ -1943,21 +2054,18 @@
         const resetBtn = document.getElementById("ws-local-screen-reset");
         if (resetBtn) {
           resetBtn.addEventListener("click", () => {
-            LOCAL_ANALYSIS_STATE.filters.minRevenueGrowthPct = "";
-            checks.forEach(([, key]) => { LOCAL_ANALYSIS_STATE.filters[key] = false; });
-            LOCAL_ANALYSIS_STATE.filters.maxPe = "";
-            LOCAL_ANALYSIS_STATE.filters.minRoePct = "";
-            LOCAL_ANALYSIS_STATE.filters.maxEvSales = "";
-            LOCAL_ANALYSIS_STATE.sortKey = "";
-            LOCAL_ANALYSIS_STATE.sortDir = "";
-            ["ws-local-min-growth", "ws-local-max-pe", "ws-local-min-roe", "ws-local-max-ev-sales"].forEach((id) => {
+            nums.forEach(([id, key]) => {
+              LOCAL_ANALYSIS_STATE.filters[key] = "";
               const el = document.getElementById(id);
               if (el) el.value = "";
             });
-            checks.forEach(([id]) => {
+            checks.forEach(([id, key]) => {
+              LOCAL_ANALYSIS_STATE.filters[key] = false;
               const el = document.getElementById(id);
               if (el) el.checked = false;
             });
+            LOCAL_ANALYSIS_STATE.sortKey = "";
+            LOCAL_ANALYSIS_STATE.sortDir = "";
             renderAnalysisView();
           });
         }
@@ -2018,7 +2126,7 @@
         document.getElementById("analysis-rows").innerHTML = localActive
           ? (rows.length
               ? rows.map((rec) => analysisRowHtml(rec, { localActive: true, localRow: localRowForTicker(LOCAL_INDEX_RESULT.rowsByTicker, rec.ticker) })).join("")
-              : '<tr><td colspan="11" class="cockpit-note text-center py-3">Không có công ty nào khớp bộ lọc hiện tại.</td></tr>')
+              : `<tr><td colspan="${6 + LOCAL_ANALYSIS_COLUMNS.length}" class="cockpit-note text-center py-3">Không có công ty nào khớp bộ lọc hiện tại.</td></tr>`)
           : rows.map((rec) => analysisRowHtml(rec)).join("");
         document.getElementById("analysis-row-count").textContent = `${rows.length} / ${Object.keys(WORKSPACE.cards).length}`;
         const cov = WORKSPACE.coverage || {};
@@ -2695,7 +2803,8 @@
     cssEscapeSelector,
     analysisRecord, analysisRows, analysisRowHtml, analysisEvidenceHtml,
     LOCAL_ANALYSIS_SORT_KEYS, LOCAL_ANALYSIS_READING_NOTE,
-    formatLocalRevenueGrowth, formatLocalGrossMargin, formatLocalMetric, formatLocalEvSales, localRowForTicker,
+    formatLocalRevenueGrowth, formatLocalGrossMargin, formatLocalMetric, formatLocalEvSales,
+    formatLocalBillionsVnd, formatLocalNetDebtToEquity, formatLocalOperatingCashFlow, localRowForTicker,
     matchesLocalAnalysisFilters, sortAnalysisRows, filterAndSortAnalysisRows,
     formatLocalMatchCount, analysisHeadHtml, analysisLocalCellsHtml, analysisLocalControlsHtml,
     rowSignalVelocityHtml, rowFlowPriceHtml,

@@ -1842,7 +1842,8 @@
   function formatBillionsVnd(vnd) {
     if (!isFiniteNum(vnd)) return "—";
     const bn = vnd / 1e9;
-    const normalized = Object.is(bn, -0) || Math.abs(bn) < 1e-12 ? 0 : bn;
+    const rounded = Math.round(bn * 10) / 10;
+    const normalized = Object.is(rounded, -0) || rounded === 0 ? 0 : bn;
     return normalized.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
   }
   function resolveValidLocalIndex(localIndex, session) {
@@ -1895,20 +1896,33 @@
     const ws = getInvestmentWorkspace();
     if (!ws) return null;
     const lookupRow = (ticker) => ws.localRowForTicker(valid.rowsByTicker, ticker);
-    const { formatLocalMetric: fmtMetric, formatLocalEvSales: fmtEvSales, formatLocalRevenueGrowth: fmtGrowth, formatLocalGrossMargin: fmtGrossMargin } = ws;
+    const {
+      formatLocalMetric: fmtMetric,
+      formatLocalEvSales: fmtEvSales,
+      formatLocalRevenueGrowth: fmtGrowth,
+      formatLocalGrossMargin: fmtGrossMargin,
+      formatLocalNetDebtToEquity: fmtNetDebt,
+      formatLocalBillionsVnd: fmtBillions,
+    } = ws;
+    const fmtBn = typeof fmtBillions === "function" ? fmtBillions : formatBillionsVnd;
 
     const companies = models.map((m) => {
       const row = lookupRow(m.ticker);
       const localClass = str(obj(row).entity_class).trim().toLowerCase();
+      const rawDebt = row && row.reviewed_debt && typeof row.reviewed_debt === "object" && !Array.isArray(row.reviewed_debt)
+        ? row.reviewed_debt : null;
+      const debt = rawDebt && Object.keys(rawDebt).length ? rawDebt : null;
       return {
         ticker: m.ticker,
         row,
         metrics: obj(obj(row).metrics),
         rev: row && row.reviewed_revenue && typeof row.reviewed_revenue === "object" ? row.reviewed_revenue : null,
+        debt,
         entityClass: localClass || m.entityClass || "unknown",
         periods: extractLocalPeriods(row),
       };
     });
+    const hasDebt = companies.some((c) => Boolean(c.debt));
 
     const allPeriods = new Set();
     companies.forEach((c) => c.periods.forEach((p) => allPeriods.add(p)));
@@ -1944,15 +1958,29 @@
       const gm = fmtGrossMargin(rev ? rev.ytd_gross_margin : null, rev ? rev.prior_ytd_gross_margin : null);
       return { valueText: gm.valueText, missing: gm.missing, note: gm.deltaText };
     };
+    const billionsCell = (vnd, note) => (
+      isFiniteNum(vnd)
+        ? { valueText: fmtBn(vnd), missing: false, note: note || "" }
+        : { valueText: "—", missing: true, note: "" }
+    );
+    const debtFlowCell = (debt, field) => {
+      const v = debt ? debt[field] : null;
+      const months = debt && isFiniteNum(debt.flow_months) && debt.flow_months > 0 ? Math.round(debt.flow_months) : null;
+      const note = months && months !== 9 ? `${months} tháng` : "";
+      const cell = billionsCell(v, note);
+      if (!cell.missing && months) cell.flowMonths = months;
+      return cell;
+    };
+    const netDebtCell = (debt) => {
+      const nd = fmtNetDebt(debt ? debt.net_debt_to_equity : null);
+      return { valueText: nd.valueText, missing: nd.missing, note: nd.note, cashRich: nd.cashRich };
+    };
 
     const rows = [
       {
         id: "market_cap_vnd",
         label: "Vốn hóa (tỷ đồng)",
-        cells: companies.map((c) => {
-          const v = c.row ? c.row.market_cap_vnd : null;
-          return isFiniteNum(v) ? { valueText: formatBillionsVnd(v), missing: false, note: "" } : { valueText: "—", missing: true, note: "" };
-        }),
+        cells: companies.map((c) => billionsCell(c.row ? c.row.market_cap_vnd : null, "")),
       },
       { id: "pe_ttm", label: "P/E", cells: companies.map((c) => metricCell(fmtMetric(c.metrics.pe_ttm, 1, 1, ""))) },
       { id: "pb", label: "P/B", cells: companies.map((c) => metricCell(fmtMetric(c.metrics.pb, 2, 1, ""))) },
@@ -1962,20 +1990,27 @@
       {
         id: "ttm_revenue_vnd",
         label: "Doanh thu 4 quý (tỷ đồng)",
-        cells: companies.map((c) => {
-          const v = c.rev ? c.rev.ttm_vnd : null;
-          return isFiniteNum(v) ? { valueText: formatBillionsVnd(v), missing: false, note: "" } : { valueText: "—", missing: true, note: "" };
-        }),
+        cells: companies.map((c) => billionsCell(c.rev ? c.rev.ttm_vnd : null, "")),
       },
       { id: "ytd_growth", label: "Doanh thu 9 tháng so với cùng kỳ", cells: companies.map((c) => growthCell(c.rev)) },
       { id: "ytd_gross_margin", label: "Biên lãi gộp 9 tháng", cells: companies.map((c) => marginCell(c.rev)) },
     ];
+    if (hasDebt) {
+      rows.push(
+        { id: "total_debt_vnd", label: "Nợ vay (tỷ đồng)", cells: companies.map((c) => billionsCell(c.debt ? c.debt.total_debt_vnd : null, "")) },
+        { id: "cash_vnd", label: "Tiền và tiền gửi (tỷ đồng)", cells: companies.map((c) => billionsCell(c.debt ? c.debt.cash_vnd : null, "")) },
+        { id: "net_debt_to_equity", label: "Nợ ròng/Vốn", cells: companies.map((c) => netDebtCell(c.debt)) },
+        { id: "operating_cash_flow_vnd", label: "Dòng tiền kinh doanh (tỷ đồng)", cells: companies.map((c) => debtFlowCell(c.debt, "operating_cash_flow_vnd")) },
+        { id: "pbt_vnd", label: "Lợi nhuận trước thuế (tỷ đồng)", cells: companies.map((c) => debtFlowCell(c.debt, "pbt_vnd")) }
+      );
+    }
 
     return {
       ok: true,
       session: valid.session,
       tickers: companies.map((c) => c.ticker),
       rows,
+      hasDebt,
       mixedPeriods,
       periodByTicker,
       bankOrBrokerWithCompany,
@@ -2240,19 +2275,24 @@
       if (typeof cl.eligible === "boolean") attrs.push(`data-screen-eligible="${cl.eligible ? "true" : "false"}"`);
       if (cl.basis) attrs.push(`data-growth-basis="${h(cl.basis)}"`);
       if (cl.fiscalMonths) attrs.push(`data-fiscal-months="${h(cl.fiscalMonths)}"`);
+      if (cl.cashRich) attrs.push('data-cash-rich="true"');
+      if (cl.flowMonths) attrs.push(`data-flow-months="${h(String(cl.flowMonths))}"`);
       const valHtml = `<span${cl.missing ? ' class="cockpit-note"' : ""}>${h(cl.valueText)}</span>`;
       const noteHtml = cl.note ? `<div class="cockpit-note">${h(cl.note)}</div>` : "";
       return `<td ${attrs.join(" ")}>${valHtml}${noteHtml}</td>`;
     };
     const bodyHtml = lv.rows.map((r) => `<tr data-local-compare-row="${h(r.id)}"><th scope="row" class="wb-sticky-col">${h(r.label)}</th>${r.cells.map((cl) => cellHtml(cl, r.id)).join("")}</tr>`).join("");
+    const heading = lv.hasDebt ? "Định giá, tăng trưởng, nợ và dòng tiền" : "Định giá và tăng trưởng";
     const mixedNote = lv.mixedPeriods
       ? `<p class="cockpit-note wb-local-note" data-compare-mixed-periods="true">Kỳ báo cáo của các công ty không giống nhau (${h(lv.periodByTicker.map((x) => `${x.ticker}: ${x.period}`).join("; "))}).</p>`
       : "";
     const finMixNote = lv.bankOrBrokerWithCompany
-      ? '<p class="cockpit-note wb-local-note" data-compare-financial-mix="true">Khi đặt ngân hàng hoặc công ty chứng khoán cạnh doanh nghiệp thường: P/E, P/B có thể so sánh, còn các dòng doanh thu thì không.</p>'
+      ? (lv.hasDebt
+        ? '<p class="cockpit-note wb-local-note" data-compare-financial-mix="true">Khi đặt ngân hàng hoặc công ty chứng khoán cạnh doanh nghiệp thường: P/E, P/B có thể so sánh, còn các dòng doanh thu, nợ và dòng tiền thì không.</p>'
+        : '<p class="cockpit-note wb-local-note" data-compare-financial-mix="true">Khi đặt ngân hàng hoặc công ty chứng khoán cạnh doanh nghiệp thường: P/E, P/B có thể so sánh, còn các dòng doanh thu thì không.</p>')
       : "";
     return `<section class="wb-local-valuation" data-compare-local-valuation="true" aria-labelledby="wb-compare-local-heading">
-      <h3 id="wb-compare-local-heading" class="h6 mt-3">Định giá và tăng trưởng</h3>
+      <h3 id="wb-compare-local-heading" class="h6 mt-3">${h(heading)}</h3>
       <div class="table-responsive wb-local-scroll"><table class="cockpit-table wb-table wb-compare-table wb-local-table"><thead><tr><th scope="col" class="wb-sticky-col">Chỉ tiêu</th>${tickers.map((t) => `<th scope="col" class="text-end">${h(t)}</th>`).join("")}</tr></thead><tbody>${bodyHtml}</tbody></table></div>
       ${mixedNote}${finMixNote}
     </section>`;

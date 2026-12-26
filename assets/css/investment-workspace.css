@@ -290,14 +290,20 @@
 .candle-focus .tactical-wrap{overflow-x:auto}
 .candle-focus table{font-size:.82rem}
 
-/* LOCAL private index revenue growth, gross margin and EV/Sales screening controls (Khám phá) */
+/* LOCAL private index valuation, growth, debt and cash flow screening controls (Khám phá) */
+#ws-view-explore { min-width: 0; max-width: 100%; }
 #ws-view-explore .card, #ws-view-explore .card-body { min-width: 0; max-width: 100%; }
-.ws-local-screen { padding: .75rem 1rem; border-bottom: 1px solid var(--border-soft); display: grid; gap: .6rem; min-width: 0; max-width: 100%; }
-.ws-local-screen-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: .55rem .75rem; align-items: end; min-width: 0; }
+.ws-local-screen { padding: .75rem 1rem; border-bottom: 1px solid var(--border-soft); display: grid; gap: .65rem; min-width: 0; max-width: 100%; }
+.ws-local-screen-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: .65rem; min-width: 0; max-width: 100%; }
+.ws-local-group { margin: 0; padding: .55rem .7rem .65rem; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: rgba(15, 23, 42, .18); min-width: 0; min-inline-size: 0; max-width: 100%; }
+.ws-local-group-title { float: none; width: auto; font-size: .72rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--text-muted); margin: 0 0 .45rem; padding: 0; max-width: 100%; overflow-wrap: anywhere; }
+.ws-local-screen-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: .5rem .65rem; align-items: end; min-width: 0; max-width: 100%; }
 .ws-local-field { display: grid; gap: .2rem; font-size: .72rem; color: var(--text-muted); margin: 0; min-width: 0; }
+.ws-local-field span { min-width: 0; overflow-wrap: anywhere; }
 .ws-local-field input { width: 100%; min-width: 0; box-sizing: border-box; }
-.ws-local-check { display: inline-flex; align-items: center; gap: .45rem; font-size: .8rem; color: var(--text); margin: 0; min-height: 31px; cursor: pointer; min-width: 0; }
-.ws-local-check input { width: 16px; height: 16px; flex: 0 0 auto; accent-color: var(--primary); }
+.ws-local-check { display: inline-flex; align-items: flex-start; gap: .45rem; font-size: .8rem; color: var(--text); margin: 0; min-height: 28px; cursor: pointer; min-width: 0; max-width: 100%; grid-column: 1 / -1; }
+.ws-local-check span { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.ws-local-check input { margin-top: .15rem; width: 16px; height: 16px; flex: 0 0 auto; accent-color: var(--primary); }
 .ws-local-screen-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; min-width: 0; }
 .ws-local-screen-note { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .ws-sort-btn { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }
@@ -308,6 +314,8 @@
 .ws-num-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 480px) {
   .ws-local-screen { padding: .65rem .75rem; }
+  .ws-local-screen-groups { grid-template-columns: minmax(0, 1fr); }
+  .ws-local-group { padding: .5rem .6rem .6rem; }
   .ws-local-screen-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ws-local-check { grid-column: 1 / -1; }
 }
