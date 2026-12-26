@@ -590,6 +590,78 @@
     })}%`;
   }
 
+  const COMPLETE_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+  const COMPLETE_QUARTER_RE = /^(\d{4})-Q([1-4])$/i;
+  const TEXT_ISO_DATE_RE = /(?<![A-Za-z0-9_/:.-])(\d{4})-(\d{2})-(\d{2})(?![A-Za-z0-9_/T-]|\.[A-Za-z0-9]|:[A-Za-z0-9])/g;
+  const TEXT_QUARTER_RE = /(?<![A-Za-z0-9_/:.-])(\d{4})-Q([1-4])(?![A-Za-z0-9_/-]|\.[A-Za-z0-9]|:[A-Za-z0-9])/gi;
+
+  function isValidCalendarDate(y, m, d) {
+    if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  }
+
+  /** Format a complete calendar ISO date ("2026-09-30") as "30/09/2026". Leaves anything else unchanged. */
+  function formatDisplayDate(value) {
+    if (typeof value !== "string") return value == null ? "" : String(value);
+    const trimmed = value.trim();
+    const m = trimmed.match(COMPLETE_ISO_DATE_RE);
+    if (!m) return value;
+    if (!isValidCalendarDate(Number(m[1]), Number(m[2]), Number(m[3]))) return value;
+    return value.replace(trimmed, `${m[3]}/${m[2]}/${m[1]}`);
+  }
+
+  /** Format a complete quarter ("2026-Q3") as "quý 3/2026" or a complete ISO date as "30/09/2026". */
+  function formatDisplayPeriod(value) {
+    if (typeof value !== "string") return value == null ? "" : String(value);
+    const trimmed = value.trim();
+    const q = trimmed.match(COMPLETE_QUARTER_RE);
+    if (q) return value.replace(trimmed, `quý ${q[2]}/${q[1]}`);
+    return formatDisplayDate(value);
+  }
+
+  /** Replace complete calendar ISO dates and quarters inside visible plain text (never URLs, timestamps, or keys). */
+  function formatDisplayText(text) {
+    if (typeof text !== "string" || !text) return text == null ? "" : String(text);
+    const withDates = text.replace(TEXT_ISO_DATE_RE, (match, ys, ms, ds) => (
+      isValidCalendarDate(Number(ys), Number(ms), Number(ds)) ? `${ds}/${ms}/${ys}` : match
+    ));
+    return withDates.replace(TEXT_QUARTER_RE, "quý $2/$1");
+  }
+
+  /** Replace only ISO dates inside plain text (preserves quarters when a caller handles them separately). */
+  function formatDisplayDatesInText(text) {
+    if (typeof text !== "string" || !text) return text == null ? "" : String(text);
+    return text.replace(TEXT_ISO_DATE_RE, (match, ys, ms, ds) => (
+      isValidCalendarDate(Number(ys), Number(ms), Number(ds)) ? `${ds}/${ms}/${ys}` : match
+    ));
+  }
+
+  /** Rewrite only visible TEXT_NODEs under rootEl, skipping code/mono/inputs/raw technical details/URLs. */
+  function formatVisibleDatesInElement(rootEl) {
+    if (!rootEl || typeof rootEl.childNodes === "undefined") return;
+    const skipTags = new Set(["SCRIPT", "STYLE", "CODE", "PRE", "TEXTAREA", "INPUT", "SELECT"]);
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        const cur = node.nodeValue;
+        if (typeof cur === "string" && cur.indexOf("-") !== -1) {
+          const next = formatDisplayText(cur);
+          if (next !== cur) node.nodeValue = next;
+        }
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = String(node.tagName || "").toUpperCase();
+      if (skipTags.has(tag)) return;
+      if (node.classList && (node.classList.contains("wb-mono") || node.classList.contains("wb-tech"))) return;
+      if (tag === "A" && /^https?:\/\//i.test(String(node.textContent || "").trim())) return;
+      const children = node.childNodes;
+      for (let i = 0; i < children.length; i += 1) walk(children[i]);
+    };
+    walk(rootEl);
+  }
+
   function isIsoOrPeriodLiteral(raw) {
     return /^\d{4}(?:-(?:Q[1-4]|H[12]|9M|TTM|\d{2}-\d{2}))?$/i.test(raw);
   }
@@ -1408,44 +1480,44 @@
             .join(" ")}</div>`
         : "";
 
-      const html = `<tr class="vc-method-row vc-row-${cls.authorityClass.toLowerCase()}" data-vc-method="${esc(methodId)}" data-vc-authority="${esc(cls.authorityClass)}" data-vc-usable="${cls.hasUsableValue ? "true" : "false"}">` +
-        `<td class="vc-col-method">` +
+      const html = `<tr class="vc-method-row vc-row-${cls.authorityClass.toLowerCase()}" role="row" data-vc-method="${esc(methodId)}" data-vc-authority="${esc(cls.authorityClass)}" data-vc-usable="${cls.hasUsableValue ? "true" : "false"}">` +
+        `<td class="vc-col-method" role="cell" data-label="Phương pháp &amp; bậc thẩm quyền">` +
           `<div class="vc-method-name">${esc(methodLabel)}</div>` +
           `<div class="vc-badges-inline">` +
             `<span class="vc-badge ${meta.badgeClass}" data-vc-tier-badge="${esc(cls.authorityClass)}">${esc(meta.label)}</span>` +
             `${researchBadgeHtml}` +
           `</div>` +
         `</td>` +
-        `<td class="vc-col-value" data-vc-value-state="${esc(valueStateAttr)}">` +
+        `<td class="vc-col-value" role="cell" data-label="${isPublic ? "Trạng thái dữ liệu" : "Giá trị / Trạng thái"}" data-vc-value-state="${esc(valueStateAttr)}">` +
           `<strong class="vc-value-text">${esc(valueText)}</strong>` +
           `${localLine}` +
         `</td>` +
-        `<td class="vc-col-status">` +
+        `<td class="vc-col-status" role="cell" data-label="Tình trạng &amp; mức sử dụng">` +
           `<div class="vc-status-line" data-vc-status-code="${esc(cls.statusRaw)}">${esc(statusLabel)}</div>` +
           `<div class="vc-meta-sub"><span class="vc-meta-label">Mức sử dụng:</span> ${esc(usabilityText)}</div>` +
         `</td>` +
-        `<td class="vc-col-basis">` +
+        `<td class="vc-col-basis" role="cell" data-label="Ngày, kỳ báo cáo &amp; nguồn">` +
           `<div><span class="vc-meta-label">Phiên/ngày:</span> ${esc(methodDate)}</div>` +
           `<div><span class="vc-meta-label">Kỳ &amp; cơ sở:</span> ${esc(periodText)}</div>` +
           `<div><span class="vc-meta-label">Nguồn &amp; bậc:</span> ${esc(sourceText)}</div>` +
         `</td>` +
-        `<td class="vc-col-reasons">${reasonsHtml}${limitationsHtml}</td>` +
+        `<td class="vc-col-reasons" role="cell" data-label="Lý do &amp; giới hạn từ nguồn phát hành">${reasonsHtml}${limitationsHtml}</td>` +
       `</tr>`;
       return { html, hasValue: cls.hasUsableValue || Boolean(localLine) };
     });
     // Methods without any value are folded under their count, so the ones with a value read first.
     const valueRowsHtml = rows.filter((row) => row.hasValue).map((row) => row.html).join("");
     const emptyRows = rows.filter((row) => !row.hasValue);
-    const tableHtml = (body) => `<div class="table-responsive">` +
-      `<table class="cockpit-table vc-table">` +
-        `<thead><tr>` +
-          `<th>Phương pháp &amp; bậc thẩm quyền</th>` +
-          `<th>${isPublic ? "Trạng thái dữ liệu" : "Giá trị / Trạng thái"}</th>` +
-          `<th>Tình trạng &amp; mức sử dụng</th>` +
-          `<th>Ngày, kỳ báo cáo &amp; nguồn</th>` +
-          `<th>Lý do &amp; giới hạn từ nguồn phát hành</th>` +
+    const tableHtml = (body) => `<div class="table-responsive vc-table-wrap">` +
+      `<table class="cockpit-table vc-table" role="table">` +
+        `<thead role="rowgroup"><tr role="row">` +
+          `<th role="columnheader" scope="col">Phương pháp &amp; bậc thẩm quyền</th>` +
+          `<th role="columnheader" scope="col">${isPublic ? "Trạng thái dữ liệu" : "Giá trị / Trạng thái"}</th>` +
+          `<th role="columnheader" scope="col">Tình trạng &amp; mức sử dụng</th>` +
+          `<th role="columnheader" scope="col">Ngày, kỳ báo cáo &amp; nguồn</th>` +
+          `<th role="columnheader" scope="col">Lý do &amp; giới hạn từ nguồn phát hành</th>` +
         `</tr></thead>` +
-        `<tbody>${body}</tbody>` +
+        `<tbody role="rowgroup">${body}</tbody>` +
       `</table>` +
     `</div>`;
     const emptyRowsHtml = emptyRows.length
@@ -1982,6 +2054,7 @@
       }
     }
     host.innerHTML = renderTickerValuationMethodsHtml(ticker, cardOrMethods, opts);
+    formatVisibleDatesInElement(host);
   }
 
   function loadAndRenderMarketCoverage() {
@@ -2045,6 +2118,11 @@
     extractValuationMethods,
     classifyMethodRecord,
     formatMethodValue,
+    formatDisplayDate,
+    formatDisplayPeriod,
+    formatDisplayText,
+    formatDisplayDatesInText,
+    formatVisibleDatesInElement,
     computeValuationCoverage,
     renderTickerValuationMethodsHtml,
     renderMarketCoverageHtml,
