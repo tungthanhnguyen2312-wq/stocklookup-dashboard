@@ -363,9 +363,15 @@
     };
     if (!isFileProtocol()) {
       try {
-        const response = await fetch("data/candlestick_patterns.json", { cache: "no-store" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return bound(await response.json());
+        const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+        const vf = scope && scope.VSValueFormat;
+        const data = (vf && typeof vf.loadSharedJson === "function")
+          ? await vf.loadSharedJson("data/candlestick_patterns.json")
+          : await fetch("data/candlestick_patterns.json", { cache: "no-cache" }).then((response) => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.json();
+          });
+        return bound(data);
       } catch (error) { /* rơi xuống fallback bên dưới */ }
     }
     await loadFallbackScript("data/candlestick_patterns.js", "CANDLESTICK_PATTERNS");

@@ -72,8 +72,8 @@ test("Workspace declares five core views plus the four investigation-workbench v
 });
 
 test("exactly one primary Workspace data fetch feeds all three views and one selected-ticker state", () => {
-  const fetchCalls = wsJs.match(/fetch\(DATA_URL/g) || [];
-  assert.equal(fetchCalls.length, 1, "expected exactly one fetch(DATA_URL) call in investment-workspace.js");
+  const fetchCalls = wsJs.match(/(?:fetch|sharedLoadJson)\(DATA_URL/g) || [];
+  assert.equal(fetchCalls.length, 1, "expected exactly one primary DATA_URL load call in investment-workspace.js");
   // The opportunities/analysis views are both derived from the same WORKSPACE.cards + filter state.
   assert.match(wsJs, /function filteredTickers\(\)/);
   assert.match(wsJs, /function renderAnalysisView\(\)/);

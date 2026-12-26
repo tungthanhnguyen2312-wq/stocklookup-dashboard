@@ -630,7 +630,7 @@
   function loadBuildInfo() {
     const embedded = embeddedBuildInfo();
     if (buildInfoRequestPlan(embedded).length === 0) return Promise.resolve(embedded);
-    return fetch(BUILD_INFO_URL, { cache: "no-store" }).then((response) => (response.ok ? response.json() : null)).catch(() => null);
+    return fetch(BUILD_INFO_URL, { cache: "no-cache" }).then((response) => (response.ok ? response.json() : null)).catch(() => null);
   }
 
   function currentWorkspaceArtifactIdentity(buildInfo) {
@@ -679,7 +679,7 @@
     const summaryHost = typeof document !== "undefined" ? document.getElementById("current-product-summary") : null;
     if (!summaryHost) return;
     Promise.all([
-      fetch(HOME_SUMMARY_URL, { cache: "no-store" }).then((response) => {
+      fetch(HOME_SUMMARY_URL, { cache: "no-cache" }).then((response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.json();
       }),
@@ -916,7 +916,7 @@
       return;
     }
     if (!currentResearchPromise) {
-      currentResearchPromise = fetch(CURRENT_RESEARCH_URL, { cache: "no-store" })
+      currentResearchPromise = fetch(CURRENT_RESEARCH_URL, { cache: "no-cache" })
         .then((response) => response.ok ? response.json() : null).catch(() => null);
     }
     const html = currentResearchHtml(await currentResearchPromise, buildInfo);
@@ -1057,7 +1057,7 @@
       }
       return;
     }
-    fetch(WORKSPACE_INDEX_URL, { cache: "no-store" }).then((response) => {
+    fetch(WORKSPACE_INDEX_URL, { cache: "no-cache" }).then((response) => {
       if (!response.ok) throw new Error("workspace index unavailable");
       return response.json();
     }).then((index) => {

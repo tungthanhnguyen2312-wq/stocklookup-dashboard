@@ -130,7 +130,7 @@
     // nạp fallback data/macro_snapshot.js CHỈ lúc đó, không tải song song.
     if (!isFileProtocol()) {
       try {
-        var response = await doFetch(JSON_PATH, { cache: "no-store" });
+        var response = await doFetch(JSON_PATH, { cache: "no-cache" });
         if (!response.ok) throw new Error("HTTP response not ok");
         return { snapshot: await response.json(), source: "json" };
       } catch (_) { /* rơi xuống fallback bên dưới */ }

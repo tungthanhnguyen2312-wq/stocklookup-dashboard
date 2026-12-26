@@ -559,23 +559,67 @@
     return out;
   }
 
+  function sharedLoadJson(url) {
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    const vf = scope && scope.VSValueFormat;
+    if (vf && typeof vf.loadSharedJson === "function") {
+      return vf.loadSharedJson(url);
+    }
+    return fetch(url, { cache: "no-cache" }).then((r) => {
+      if (!r.ok) {
+        const err = new Error(`HTTP_${r.status}`);
+        err.status = r.status;
+        throw err;
+      }
+      return r.json();
+    });
+  }
+
+  function currentReleaseKey() {
+    try {
+      const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+      const bi = scope && (scope.BUILD_INFO || scope.STOCK_LOOKUP_BUILD_INFO);
+      return (bi && typeof bi.market_session === "string") ? bi.market_session : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
   let _summaryPromise = null;
+  let _summaryRelease = null;
   let _indexPromise = null;
+  let _indexRelease = null;
 
   function loadSummary() {
-    if (!_summaryPromise) {
-      _summaryPromise = fetch(SUMMARY_URL, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null);
+    const release = currentReleaseKey();
+    if (!_summaryPromise || _summaryRelease !== release) {
+      const pending = sharedLoadJson(SUMMARY_URL)
+        .catch(() => {
+          if (_summaryPromise === pending) {
+            _summaryPromise = null;
+            _summaryRelease = null;
+          }
+          return null;
+        });
+      _summaryPromise = pending;
+      _summaryRelease = release;
     }
     return _summaryPromise;
   }
 
   function loadIndex() {
-    if (!_indexPromise) {
-      _indexPromise = fetch(INDEX_URL, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null);
+    const release = currentReleaseKey();
+    if (!_indexPromise || _indexRelease !== release) {
+      const pending = sharedLoadJson(INDEX_URL)
+        .catch(() => {
+          if (_indexPromise === pending) {
+            _indexPromise = null;
+            _indexRelease = null;
+          }
+          return null;
+        });
+      _indexPromise = pending;
+      _indexRelease = release;
     }
     return _indexPromise;
   }
@@ -1403,11 +1447,151 @@
     renderTable();
   }
 
+  function mountDeferredGlobalSearch(summary, ensureIndexReady, mismatchNotice) {
+    if (typeof document === "undefined") return;
+    const topbar = document.querySelector(".vs-topbar");
+    const spacer = topbar && topbar.querySelector(".vs-topbar-spacer");
+    if (!topbar || !spacer || document.getElementById("cs-global-search-btn")) return;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "cs-global-search-btn";
+    btn.className = "cs-search-trigger";
+    btn.setAttribute("aria-label", "Tìm nhanh mã cổ phiếu");
+    btn.innerHTML = '<span>Tìm mã…</span><span class="cs-search-kbd">Ctrl+K</span>';
+    spacer.insertAdjacentElement("afterend", btn);
+
+    let upgraded = false;
+    let loading = false;
+    let fallbackBackdrop = null;
+
+    function showNotice() {
+      if (!fallbackBackdrop) {
+        fallbackBackdrop = document.createElement("div");
+        fallbackBackdrop.id = "cs-search-modal";
+        fallbackBackdrop.className = "cs-modal-backdrop";
+        fallbackBackdrop.innerHTML = `<div class="cs-modal" role="dialog" aria-modal="true" aria-label="Tìm nhanh mã cổ phiếu"><div class="cs-modal-head"><span class="cockpit-note">Tìm nhanh</span><button type="button" id="cs-search-close-fallback" class="btn btn-sm btn-outline-light">Đóng</button></div><div class="cs-modal-results p-3">${mismatchNotice}</div></div>`;
+        document.body.appendChild(fallbackBackdrop);
+        const closeBtn = document.getElementById("cs-search-close-fallback");
+        if (closeBtn) closeBtn.addEventListener("click", () => { fallbackBackdrop.hidden = true; });
+        fallbackBackdrop.addEventListener("click", (ev) => { if (ev.target === fallbackBackdrop) fallbackBackdrop.hidden = true; });
+      }
+      fallbackBackdrop.hidden = false;
+    }
+
+    function activateAndOpen() {
+      if (upgraded || loading) return;
+      loading = true;
+      ensureIndexReady().then((indexPayload) => {
+        loading = false;
+        const buildInfo = typeof window !== "undefined" ? window.BUILD_INFO : null;
+        if (!canMountGlobalSearch(summary, indexPayload, buildInfo)) {
+          showNotice();
+          return;
+        }
+        upgraded = true;
+        if (fallbackBackdrop && typeof fallbackBackdrop.remove === "function") {
+          fallbackBackdrop.remove();
+          fallbackBackdrop = null;
+        }
+        // Replace placeholder button so mountGlobalSearch binds cleanly without duplicate listeners.
+        if (typeof btn.remove === "function") btn.remove();
+        document.removeEventListener("keydown", onShortcut);
+        mountGlobalSearch(indexPayload, summary);
+        const realBtn = document.getElementById("cs-global-search-btn");
+        if (realBtn && typeof realBtn.click === "function") realBtn.click();
+      });
+    }
+
+    function onShortcut(ev) {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key && ev.key.toLowerCase() === "k") {
+        ev.preventDefault();
+        activateAndOpen();
+      } else if (ev.key === "Escape" && fallbackBackdrop && !fallbackBackdrop.hidden) {
+        fallbackBackdrop.hidden = true;
+      }
+    }
+
+    btn.addEventListener("click", activateAndOpen);
+    document.addEventListener("keydown", onShortcut);
+  }
+
   function boot() {
     if (typeof document === "undefined" || typeof fetch !== "function") return;
     const page = document.body ? document.body.getAttribute("data-page") : "";
     const buildInfo = typeof window !== "undefined" ? window.BUILD_INFO : null;
     const notice = '<p class="cockpit-note">Dữ liệu đồng bộ năng lực chưa khớp phiên hiện hành hoặc thiếu thông tin phiên phát hành; tạm ẩn để đảm bảo tính trung thực phiên.</p>';
+
+    if (page === "investment-workspace") {
+      const rawView = (() => {
+        try { return new URLSearchParams(window.location.search).get("view") || ""; }
+        catch (_) { return ""; }
+      })();
+      const effectiveView = rawView === "analysis" ? "explore" : (rawView || "opportunities");
+      const local = resolvePublicationSurface(buildInfo) === "LOCAL";
+      const needsIndexNow = effectiveView === "technical" || (effectiveView === "opportunities" && local);
+      if (!needsIndexNow) {
+        let workspaceIndexBooted = false;
+        const bootWithIndex = (summary, indexPayload) => {
+          if (workspaceIndexBooted) return;
+          const indexOk = Boolean(indexPayload && isSessionCoherent(indexPayload, buildInfo));
+          if (!indexOk || indexPayload.as_of_session !== summary.as_of_session) {
+            ["cs-technical-workbench", "cs-selected-technical-dossier"].forEach((id) => {
+              const el = document.getElementById(id);
+              if (el) el.innerHTML = notice;
+            });
+            return;
+          }
+          workspaceIndexBooted = true;
+          if (local) {
+            document.dispatchEvent(new CustomEvent("vs:technical-index", { detail: indexPayload }));
+          }
+          bootWorkspacePage(summary, indexPayload);
+        };
+
+        loadSummary().then((summary) => {
+          const summaryOk = Boolean(summary && isSessionCoherent(summary, buildInfo));
+          if (!summaryOk) {
+            MISMATCH_CONTAINER_IDS.forEach((id) => {
+              const el = document.getElementById(id);
+              if (el) el.innerHTML = notice;
+            });
+            return;
+          }
+          const ensureIndex = () => loadIndex();
+          mountDeferredGlobalSearch(summary, ensureIndex, notice);
+          const triggerIfVisible = () => {
+            if (workspaceIndexBooted) return;
+            const techPanel = document.getElementById("ws-view-technical");
+            const oppPanel = local ? document.getElementById("ws-view-opportunities") : null;
+            if ((techPanel && !techPanel.hidden) || (oppPanel && !oppPanel.hidden)) {
+              ensureIndex().then((indexPayload) => bootWithIndex(summary, indexPayload));
+            }
+          };
+          const watchedIds = local ? ["ws-view-technical", "ws-view-opportunities"] : ["ws-view-technical"];
+          watchedIds.forEach((panelId) => {
+            const panel = document.getElementById(panelId);
+            if (!panel) return;
+            if (typeof MutationObserver === "function") {
+              const obs = new MutationObserver(() => {
+                triggerIfVisible();
+                if (workspaceIndexBooted) obs.disconnect();
+              });
+              obs.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+            }
+          });
+          const tabIds = local ? ["ws-tab-technical", "ws-tab-opportunities"] : ["ws-tab-technical"];
+          tabIds.forEach((tabId) => {
+            const tab = document.getElementById(tabId);
+            if (tab && typeof tab.addEventListener === "function") {
+              tab.addEventListener("click", () => setTimeout(triggerIfVisible, 0));
+            }
+          });
+          triggerIfVisible();
+        });
+        return;
+      }
+    }
 
     Promise.all([loadSummary(), loadIndex()]).then(([summary, indexPayload]) => {
       const summaryOk = Boolean(summary && isSessionCoherent(summary, buildInfo));

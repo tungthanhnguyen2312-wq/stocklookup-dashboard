@@ -736,7 +736,7 @@
   // redirect with no #cockpit element either, so in practice this never executes today -- kept as
   // a guard rather than deleted so a future real standalone Cockpit page can still opt in.
   if (typeof document !== "undefined" && document.getElementById("cockpit") && typeof fetch === "function") {
-    fetch(URL, { cache: 'no-store' })
+    fetch(URL, { cache: 'no-cache' })
       .then(r => {
         if (!r.ok) throw Error(`HTTP ${r.status}`);
         return r.json();

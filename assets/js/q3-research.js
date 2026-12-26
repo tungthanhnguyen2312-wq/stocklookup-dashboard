@@ -500,31 +500,51 @@
     </div>`;
   }
 
+  function sharedLoadJson(url) {
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    const vf = scope && scope.VSValueFormat;
+    if (vf && typeof vf.loadSharedJson === "function") {
+      return vf.loadSharedJson(url);
+    }
+    return fetch(url, { cache: "no-cache" }).then((response) => {
+      if (!response.ok) {
+        const err = new Error("HTTP " + response.status);
+        err.status = response.status;
+        throw err;
+      }
+      return response.json();
+    });
+  }
+
   let artifactPromise;
+  let artifactRelease;
   function load() {
     const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
     if (scope && scope.Q3_SUCCESSOR_RESEARCH && typeof scope.Q3_SUCCESSOR_RESEARCH === "object") {
       return Promise.resolve(scope.Q3_SUCCESSOR_RESEARCH);
     }
-    const published = filePublishedState(getBuildInfo(), "q3_successor_research.json", "data/q3_successor_research.json");
+    const bi = getBuildInfo();
+    const published = filePublishedState(bi, "q3_successor_research.json", "data/q3_successor_research.json");
     if (published === false) {
       return Promise.resolve(null);
     }
-    if (!artifactPromise) {
-      artifactPromise = fetch("data/q3_successor_research.json", { cache: "no-store" })
-        .then((response) => {
-          if (response.ok) return response.json();
-          if (response.status !== 404 && typeof console !== "undefined" && typeof console.warn === "function") {
-            console.warn("Không thể tải data/q3_successor_research.json (HTTP " + response.status + ").");
-          }
-          return null;
-        })
+    const release = (bi && typeof bi.market_session === "string") ? bi.market_session : "";
+    if (!artifactPromise || artifactRelease !== release) {
+      const pending = sharedLoadJson("data/q3_successor_research.json")
         .catch((err) => {
-          if (typeof console !== "undefined" && typeof console.warn === "function") {
+          // Optional artifact: keep the settled null promise for this session so
+          // 404/offline failures do not trigger repeat retries (dashboard-usability contract).
+          if (err && typeof err.status === "number") {
+            if (err.status !== 404 && typeof console !== "undefined" && typeof console.warn === "function") {
+              console.warn("Không thể tải data/q3_successor_research.json (HTTP " + err.status + ").");
+            }
+          } else if (typeof console !== "undefined" && typeof console.warn === "function") {
             console.warn("Lỗi tải data/q3_successor_research.json:", err);
           }
           return null;
         });
+      artifactPromise = pending;
+      artifactRelease = release;
     }
     return artifactPromise;
   }
