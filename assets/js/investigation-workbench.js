@@ -81,6 +81,14 @@
     return null;
   }
 
+  function getInvestmentWorkspace() {
+    if (typeof window !== "undefined" && window.VSInvestmentWorkspace) return window.VSInvestmentWorkspace;
+    if (typeof require === "function") {
+      try { return require("./investment-workspace.js"); } catch (err) { return null; }
+    }
+    return null;
+  }
+
   function isLocalSurface(opts) {
     return resolvePublicationSurface(opts) === "LOCAL";
   }
@@ -1821,6 +1829,184 @@
     return { kind, id, label, cells, comparable: reasons.size === 0, reasons: Array.from(reasons).map((r) => ({ code: r, label: NC_REASONS[r] })) };
   }
 
+  const LOCAL_COMPARE_METRIC_KEYS = Object.freeze(["pe_ttm", "pb", "roe_ttm", "roa_ttm", "ev_sales"]);
+  const LOCAL_COMPARE_BANK_OR_BROKER = new Set(["bank", "securities", "broker", "brokerage"]);
+  const LOCAL_COMPARE_ORDINARY = new Set(["corporate", "non_financial", "industrial", "ordinary"]);
+
+  function isFiniteNum(value) {
+    return typeof value === "number" && Number.isFinite(value);
+  }
+  function formatBillionsVnd(vnd) {
+    if (!isFiniteNum(vnd)) return "—";
+    const bn = vnd / 1e9;
+    const normalized = Object.is(bn, -0) || Math.abs(bn) < 1e-12 ? 0 : bn;
+    return normalized.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
+  }
+  function resolveValidLocalIndex(localIndex, session) {
+    const expected = str(session).trim();
+    if (!expected || !localIndex || typeof localIndex !== "object") return null;
+    const vc = getValuationCoverage();
+    if (localIndex.doc && typeof localIndex.doc === "object") {
+      if (!vc || typeof vc.validateLocalIndex !== "function") return null;
+      const checked = vc.validateLocalIndex(localIndex.doc, expected);
+      return checked && checked.ok === true ? checked : null;
+    }
+    if (Object.prototype.hasOwnProperty.call(localIndex, "contract_version") || Array.isArray(localIndex.rows)) {
+      if (!vc || typeof vc.validateLocalIndex !== "function") return null;
+      const checked = vc.validateLocalIndex(localIndex, expected);
+      return checked && checked.ok === true ? checked : null;
+    }
+    if (localIndex.ok === true && str(localIndex.session).trim() === expected && localIndex.rowsByTicker && typeof localIndex.rowsByTicker === "object") {
+      return localIndex;
+    }
+    return null;
+  }
+  function extractLocalPeriods(row) {
+    const r = obj(row);
+    const metrics = obj(r.metrics);
+    const populated = new Set();
+    const fallback = new Set();
+    LOCAL_COMPARE_METRIC_KEYS.forEach((key) => {
+      const m = obj(metrics[key]);
+      const p = str(m.period_end).trim();
+      if (!p) return;
+      if (isFiniteNum(m.value)) populated.add(p);
+      else fallback.add(p);
+    });
+    if (populated.size) return Array.from(populated);
+    Object.keys(metrics).forEach((key) => {
+      const m = obj(metrics[key]);
+      const p = str(m.period_end).trim();
+      if (!p) return;
+      if (isFiniteNum(m.value)) populated.add(p);
+      else fallback.add(p);
+    });
+    if (populated.size) return Array.from(populated);
+    if (fallback.size) return Array.from(fallback);
+    const rowPeriod = str(r.period_end).trim();
+    return rowPeriod ? [rowPeriod] : [];
+  }
+  function buildLocalComparisonValuation(models, session, localIndex) {
+    const valid = resolveValidLocalIndex(localIndex, session);
+    if (!valid || !valid.rowsByTicker) return null;
+    const ws = getInvestmentWorkspace();
+    if (!ws) return null;
+    const lookupRow = (ticker) => ws.localRowForTicker(valid.rowsByTicker, ticker);
+    const { formatLocalMetric: fmtMetric, formatLocalEvSales: fmtEvSales, formatLocalRevenueGrowth: fmtGrowth, formatLocalGrossMargin: fmtGrossMargin } = ws;
+
+    const companies = models.map((m) => {
+      const row = lookupRow(m.ticker);
+      const localClass = str(obj(row).entity_class).trim().toLowerCase();
+      return {
+        ticker: m.ticker,
+        row,
+        metrics: obj(obj(row).metrics),
+        rev: row && row.reviewed_revenue && typeof row.reviewed_revenue === "object" ? row.reviewed_revenue : null,
+        entityClass: localClass || m.entityClass || "unknown",
+        periods: extractLocalPeriods(row),
+      };
+    });
+
+    const allPeriods = new Set();
+    companies.forEach((c) => c.periods.forEach((p) => allPeriods.add(p)));
+    const mixedPeriods = allPeriods.size > 1;
+    const periodByTicker = companies.filter((c) => c.periods.length).map((c) => ({ ticker: c.ticker, period: c.periods.join(", ") }));
+    const hasBankOrBroker = companies.some((c) => LOCAL_COMPARE_BANK_OR_BROKER.has(c.entityClass));
+    const hasOrdinary = companies.some((c) => LOCAL_COMPARE_ORDINARY.has(c.entityClass));
+    const bankOrBrokerWithCompany = hasBankOrBroker && hasOrdinary;
+
+    const metricCell = (shown) => ({
+      valueText: shown.valueText,
+      missing: shown.missing,
+      eligible: shown.eligible,
+      note: !shown.missing && !shown.eligible ? "Tham khảo" : "",
+    });
+    const growthCell = (rev) => {
+      if (rev && isFiniteNum(rev.ytd_growth)) {
+        return { valueText: fmtGrowth(rev.ytd_growth), missing: false, basis: "ytd", note: "" };
+      }
+      if (rev && isFiniteNum(rev.fiscal_growth)) {
+        const months = isFiniteNum(rev.fiscal_months) && rev.fiscal_months > 0 ? Math.round(rev.fiscal_months) : null;
+        return {
+          valueText: fmtGrowth(rev.fiscal_growth),
+          missing: false,
+          basis: "fiscal",
+          fiscalMonths: months,
+          note: months ? `${months} tháng đầu năm tài chính` : "Đầu năm tài chính",
+        };
+      }
+      return { valueText: "—", missing: true, basis: "missing", note: "" };
+    };
+    const marginCell = (rev) => {
+      const gm = fmtGrossMargin(rev ? rev.ytd_gross_margin : null, rev ? rev.prior_ytd_gross_margin : null);
+      return { valueText: gm.valueText, missing: gm.missing, note: gm.deltaText };
+    };
+
+    const rows = [
+      {
+        id: "market_cap_vnd",
+        label: "Vốn hóa (tỷ đồng)",
+        cells: companies.map((c) => {
+          const v = c.row ? c.row.market_cap_vnd : null;
+          return isFiniteNum(v) ? { valueText: formatBillionsVnd(v), missing: false, note: "" } : { valueText: "—", missing: true, note: "" };
+        }),
+      },
+      { id: "pe_ttm", label: "P/E", cells: companies.map((c) => metricCell(fmtMetric(c.metrics.pe_ttm, 1, 1, ""))) },
+      { id: "pb", label: "P/B", cells: companies.map((c) => metricCell(fmtMetric(c.metrics.pb, 2, 1, ""))) },
+      { id: "roe_ttm", label: "ROE", cells: companies.map((c) => metricCell(fmtMetric(c.metrics.roe_ttm, 1, 100, "%"))) },
+      { id: "roa_ttm", label: "ROA", cells: companies.map((c) => metricCell(fmtMetric(c.metrics.roa_ttm, 1, 100, "%"))) },
+      { id: "ev_sales", label: "EV/Doanh thu", cells: companies.map((c) => metricCell(fmtEvSales(c.metrics.ev_sales))) },
+      {
+        id: "ttm_revenue_vnd",
+        label: "Doanh thu 4 quý (tỷ đồng)",
+        cells: companies.map((c) => {
+          const v = c.rev ? c.rev.ttm_vnd : null;
+          return isFiniteNum(v) ? { valueText: formatBillionsVnd(v), missing: false, note: "" } : { valueText: "—", missing: true, note: "" };
+        }),
+      },
+      { id: "ytd_growth", label: "Doanh thu 9 tháng so với cùng kỳ", cells: companies.map((c) => growthCell(c.rev)) },
+      { id: "ytd_gross_margin", label: "Biên lãi gộp 9 tháng", cells: companies.map((c) => marginCell(c.rev)) },
+    ];
+
+    return {
+      ok: true,
+      session: valid.session,
+      tickers: companies.map((c) => c.ticker),
+      rows,
+      mixedPeriods,
+      periodByTicker,
+      bankOrBrokerWithCompany,
+    };
+  }
+
+  function localComparisonValuationHtml(cmp, opts) {
+    if (!isLocalSurface(opts)) return "";
+    const lv = cmp && cmp.localValuation;
+    if (!lv || lv.ok !== true || !Array.isArray(lv.rows) || !lv.rows.length) return "";
+    const tickers = arr(cmp.tickers);
+    const cellHtml = (cl, rowId) => {
+      const attrs = ['class="text-end wb-num-cell"', `data-local-metric="${h(rowId)}"`];
+      if (typeof cl.eligible === "boolean") attrs.push(`data-screen-eligible="${cl.eligible ? "true" : "false"}"`);
+      if (cl.basis) attrs.push(`data-growth-basis="${h(cl.basis)}"`);
+      if (cl.fiscalMonths) attrs.push(`data-fiscal-months="${h(cl.fiscalMonths)}"`);
+      const valHtml = `<span${cl.missing ? ' class="cockpit-note"' : ""}>${h(cl.valueText)}</span>`;
+      const noteHtml = cl.note ? `<div class="cockpit-note">${h(cl.note)}</div>` : "";
+      return `<td ${attrs.join(" ")}>${valHtml}${noteHtml}</td>`;
+    };
+    const bodyHtml = lv.rows.map((r) => `<tr data-local-compare-row="${h(r.id)}"><th scope="row" class="wb-sticky-col">${h(r.label)}</th>${r.cells.map((cl) => cellHtml(cl, r.id)).join("")}</tr>`).join("");
+    const mixedNote = lv.mixedPeriods
+      ? `<p class="cockpit-note wb-local-note" data-compare-mixed-periods="true">Kỳ báo cáo của các công ty không giống nhau (${h(lv.periodByTicker.map((x) => `${x.ticker}: ${x.period}`).join("; "))}).</p>`
+      : "";
+    const finMixNote = lv.bankOrBrokerWithCompany
+      ? '<p class="cockpit-note wb-local-note" data-compare-financial-mix="true">Khi đặt ngân hàng hoặc công ty chứng khoán cạnh doanh nghiệp thường: P/E, P/B có thể so sánh, còn các dòng doanh thu thì không.</p>'
+      : "";
+    return `<section class="wb-local-valuation" data-compare-local-valuation="true" aria-labelledby="wb-compare-local-heading">
+      <h3 id="wb-compare-local-heading" class="h6 mt-3">Định giá và tăng trưởng</h3>
+      <div class="table-responsive wb-local-scroll"><table class="cockpit-table wb-table wb-compare-table wb-local-table"><thead><tr><th scope="col" class="wb-sticky-col">Chỉ tiêu</th>${tickers.map((t) => `<th scope="col" class="text-end">${h(t)}</th>`).join("")}</tr></thead><tbody>${bodyHtml}</tbody></table></div>
+      ${mixedNote}${finMixNote}
+    </section>`;
+  }
+
   function buildComparison(entries, ctx) {
     const context = obj(ctx);
     const list = arr(entries);
@@ -1885,10 +2071,12 @@
       };
     });
     const rows = valuationRows.concat(featureRows);
+    const localValuation = buildLocalComparisonValuation(models, context.session || null, context.localIndex);
     return {
       tickers, session: context.session || null, bankMix, entityClasses: Array.from(classes),
       producerState, comparable: rows.filter((r) => r.comparable), notComparable: rows.filter((r) => !r.comparable),
       sameSectorGroups, sectorContext, descriptive,
+      localValuation,
       permittedStatistics: permittedCrossSecurityStatistics(context.indexDoc),
       blockedOutputs: Object.entries(obj(obj(context.indexDoc).blocked_outputs)).map(([k, v]) => ({ key: k, label: codeLabel(k).label, state: codeLabel(v).label })),
       detailMissing: models.filter((m) => !m.detail).map((m) => m.ticker),
@@ -1931,6 +2119,7 @@
         <button type="button" class="btn btn-sm btn-outline-light" data-wb-action="compare-export-html">Tải bản in (HTML)</button>
       </div>
       ${cmp.detailMissing.length ? `<div class="vs-alert vs-alert-warning" role="status">Chưa tải được dữ liệu chi tiết cho ${h(cmp.detailMissing.join(", "))}; các ô liên quan được đánh dấu chưa có dữ liệu.</div>` : ""}
+      ${localComparisonValuationHtml(cmp, surfOpts)}
       <h3 class="h6 mt-3">Tư thế của Producer (đặt cạnh nhau)</h3>
       <div class="table-responsive"><table class="cockpit-table wb-table"><thead><tr><th>Mã</th><th>Quyết định hành động</th><th>Phân loại điều kiện</th><th>Kỹ thuật</th><th>Loại hình</th></tr></thead><tbody>${cmp.producerState.map((p) => `<tr><th scope="row"><a href="investment-workspace.html?view=dossier&amp;ticker=${encodeURIComponent(p.ticker)}" data-wb-open-dossier="${h(p.ticker)}">${h(p.ticker)}</a></th><td>${p.postureHtml} ${p.evidenceCurrencyHtml}</td><td>${h(p.conditionClass || "—")}</td><td>${pillHtml(p.entryState, "tactical_state")}</td><td>${h(codeLabel(p.entityClass === "unknown" ? "" : p.entityClass, "entity_type").label)}</td></tr>`).join("")}</tbody></table></div>
       ${cmp.bankMix ? '<div class="wb-bank-note" role="note"><b>Ngân hàng và doanh nghiệp phi ngân hàng</b>: mô hình kinh tế khác nhau (thu nhập lãi, nợ xấu, đòn bẩy theo quy định). Các chỉ số như P/E, P/S, EV/Doanh thu hay biên lợi nhuận được đánh dấu không so sánh được giữa hai nhóm.</div>' : ""}
@@ -2450,7 +2639,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
   // ---------------------------------------------------------------------------------------
   // Browser wiring
   // ---------------------------------------------------------------------------------------
-  const UI = { ctx: null, bound: false, journal: emptyJournal(), journalStatus: "empty", compare: [], dossier: null, dossierKey: null, dossierPending: null, dossierToken: 0, compareToken: 0, comparison: null, comparisonKey: null, comparePending: null, history: {}, hypothesisTimer: null, journalDirty: false, dirtyEntries: new Set(), importToken: 0 };
+  const UI = { ctx: null, bound: false, journal: emptyJournal(), journalStatus: "empty", compare: [], dossier: null, dossierKey: null, dossierPending: null, dossierToken: 0, compareToken: 0, comparison: null, comparisonKey: null, comparisonEntries: null, comparePending: null, localIndex: null, history: {}, hypothesisTimer: null, journalDirty: false, dirtyEntries: new Set(), importToken: 0 };
 
   function wsDoc() { return UI.ctx && UI.ctx.getWorkspace ? UI.ctx.getWorkspace() : null; }
   function persist() {
@@ -2466,7 +2655,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
   function releaseKey(doc) { return JSON.stringify([doc.as_of_session, doc.source_artifact_identity]); }
   function currentView(view, doc) { return wsDoc() === doc && (!UI.ctx.getView || UI.ctx.getView() === view); }
   function invalidateComparison() {
-    UI.compareToken++; UI.comparePending = null; UI.comparison = null; UI.comparisonKey = null;
+    UI.compareToken++; UI.comparePending = null; UI.comparison = null; UI.comparisonKey = null; UI.comparisonEntries = null;
     const out = document.getElementById("wb-compare-result");
     if (out) out.innerHTML = '<p class="cockpit-note">Danh sách đã đổi. Chọn So sánh để tải đúng các mã hiện tại.</p>';
   }
@@ -2604,6 +2793,29 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     });
   }
 
+  function currentLocalIndexFor(session) {
+    const fromCtx = UI.ctx && typeof UI.ctx.getLocalIndex === "function" ? UI.ctx.getLocalIndex() : null;
+    return resolveValidLocalIndex(fromCtx || UI.localIndex, session);
+  }
+  function requestLocalIndexFor(session) {
+    if (!isLocalSurface()) return Promise.resolve(null);
+    if (UI.ctx && typeof UI.ctx.loadLocalIndex === "function") {
+      return Promise.resolve().then(() => UI.ctx.loadLocalIndex()).catch(() => null);
+    }
+    const vc = getValuationCoverage();
+    if (vc && typeof vc.loadLocalIndex === "function") {
+      return vc.loadLocalIndex(session).catch(() => null);
+    }
+    return Promise.resolve(null);
+  }
+  function paintComparison(out, key, doc, tickers, focus) {
+    const saved = Boolean(findEntry(UI.journal, entryIdFor("comparison", tickers)));
+    out.innerHTML = comparisonHtml(UI.comparison, { saved }) + (UI.comparison.detailMissing.length
+      ? '<button type="button" class="btn btn-sm btn-outline-light" data-wb-action="compare-run">Thử lại chi tiết còn thiếu</button>' : "");
+    appendComparisonResearch(out, key, doc, tickers);
+    if (focus) focusHeading("wb-compare-heading");
+  }
+
   function runComparison(tickers, requestedSession, focus) {
     const out = document.getElementById("wb-compare-result");
     const doc = wsDoc();
@@ -2611,7 +2823,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     const validation = validateComparisonRequest(tickers, doc, requestedSession);
     if (!validation.ok) {
       UI.compareToken++; UI.comparePending = null;
-      UI.comparison = null;
+      UI.comparison = null; UI.comparisonKey = null; UI.comparisonEntries = null;
       out.innerHTML = refusalHtml(validation);
       const alertEl = out.querySelector("[role=alert]");
       if (focus && alertEl) { alertEl.setAttribute("tabindex", "-1"); alertEl.focus(); }
@@ -2622,33 +2834,57 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     setUrl({ view: "compare", tickers: validation.tickers.join(","), session: validation.session, ticker: null });
     const key = releaseKey(doc) + validation.tickers.join(",");
     if (UI.comparison && UI.comparisonKey === key && !UI.comparison.detailMissing.length) {
-      out.innerHTML = comparisonHtml(UI.comparison, { saved: Boolean(findEntry(UI.journal, entryIdFor("comparison", validation.tickers))) });
-      appendComparisonResearch(out, key, doc, validation.tickers);
-      if (focus) focusHeading("wb-compare-heading");
+      const token = UI.compareToken;
+      if (isLocalSurface() && !(UI.comparison.localValuation && UI.comparison.localValuation.ok)) {
+        const readyLocal = currentLocalIndexFor(validation.session);
+        if (readyLocal && UI.comparisonEntries) {
+          UI.comparison = buildComparison(UI.comparisonEntries, { session: validation.session, indexDoc: doc, localIndex: readyLocal });
+        } else {
+          requestLocalIndexFor(validation.session).then((res) => {
+            if (res) UI.localIndex = res;
+            if (token !== UI.compareToken || UI.comparisonKey !== key || !currentView("compare", doc) || !UI.comparison || !UI.comparisonEntries) return;
+            const valid = resolveValidLocalIndex(res, validation.session);
+            if (!valid) return;
+            UI.comparison = buildComparison(UI.comparisonEntries, { session: validation.session, indexDoc: doc, localIndex: valid });
+            paintComparison(out, key, doc, validation.tickers, false);
+          });
+        }
+      }
+      paintComparison(out, key, doc, validation.tickers, focus);
       return;
     }
     if (UI.comparePending === key) return;
     const token = ++UI.compareToken;
-    UI.comparePending = key; UI.comparison = null; UI.comparisonKey = null;
+    UI.comparePending = key; UI.comparison = null; UI.comparisonKey = null; UI.comparisonEntries = null;
     out.innerHTML = `<p class="cockpit-note" role="status">Đang tải dữ liệu chi tiết cho ${h(validation.tickers.join(", "))}…</p>`;
     const readModel = UI.ctx.readModel;
+    const localPromise = isLocalSurface()
+      ? requestLocalIndexFor(validation.session).then((res) => { if (res) UI.localIndex = res; return res; })
+      : null;
     Promise.all(validation.tickers.map((t) => (readModel ? readModel.getTickerDetail(t, doc) : Promise.resolve({ status: "unavailable" })).then((r) => ({ ticker: t, thin: doc.cards[t], detail: r && r.status === "ok" ? r.card : null }))))
       .then((entries) => {
         if (token !== UI.compareToken || !currentView("compare", doc)) return;
         UI.comparePending = null;
         const detailSessions = new Set(entries.filter((e) => e.detail).map((e) => str(e.detail.as_of_session)));
         if (detailSessions.size > 1 || (detailSessions.size === 1 && !detailSessions.has(validation.session))) {
-          UI.comparison = null;
+          UI.comparison = null; UI.comparisonEntries = null;
           out.innerHTML = refusalHtml({ errors: [{ code: "MIXED_SESSION_DETAIL", label: COMPARE_REFUSALS.MIXED_SESSION_DETAIL }] });
           return;
         }
-        UI.comparison = buildComparison(entries, { session: validation.session, indexDoc: doc });
+        const readyLocal = currentLocalIndexFor(validation.session);
+        UI.comparisonEntries = entries;
+        UI.comparison = buildComparison(entries, { session: validation.session, indexDoc: doc, localIndex: readyLocal });
         UI.comparisonKey = key;
-        const saved = Boolean(findEntry(UI.journal, entryIdFor("comparison", validation.tickers)));
-        out.innerHTML = comparisonHtml(UI.comparison, { saved }) + (UI.comparison.detailMissing.length
-          ? '<button type="button" class="btn btn-sm btn-outline-light" data-wb-action="compare-run">Thử lại chi tiết còn thiếu</button>' : "");
-        appendComparisonResearch(out, key, doc, validation.tickers);
-        if (focus) focusHeading("wb-compare-heading");
+        paintComparison(out, key, doc, validation.tickers, focus);
+        if (localPromise && !(UI.comparison.localValuation && UI.comparison.localValuation.ok)) {
+          localPromise.then((res) => {
+            if (token !== UI.compareToken || UI.comparisonKey !== key || !currentView("compare", doc) || !UI.comparison) return;
+            const valid = resolveValidLocalIndex(res, validation.session);
+            if (!valid) return;
+            UI.comparison = buildComparison(entries, { session: validation.session, indexDoc: doc, localIndex: valid });
+            paintComparison(out, key, doc, validation.tickers, false);
+          });
+        }
       });
   }
 
@@ -2752,7 +2988,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
       }
       case "tray-remove": { UI.compare = UI.compare.filter((x) => x !== el.dataset.ticker); invalidateComparison(); renderCompareTray(); return; }
       case "compare-run": { runComparison(UI.compare, "", true); return; }
-      case "compare-clear": { UI.compareToken++; UI.comparePending = null; UI.compare = []; UI.comparison = null; UI.comparisonKey = null; renderCompareTray(); setUrl({ tickers: null, session: null }); const out = document.getElementById("wb-compare-result"); if (out) out.innerHTML = ""; return; }
+      case "compare-clear": { UI.compareToken++; UI.comparePending = null; UI.compare = []; UI.comparison = null; UI.comparisonKey = null; UI.comparisonEntries = null; renderCompareTray(); setUrl({ tickers: null, session: null }); const out = document.getElementById("wb-compare-result"); if (out) out.innerHTML = ""; return; }
       case "compare-save": { if (!UI.comparison) return; upsertEntry(UI.journal, "comparison", UI.comparison.tickers, UI.comparison.session); persist(); document.getElementById("wb-compare-result").innerHTML = comparisonHtml(UI.comparison, { saved: true }); return; }
       case "compare-unsave": { if (!UI.comparison) return; removeEntry(UI.journal, entryIdFor("comparison", UI.comparison.tickers)); persist(); document.getElementById("wb-compare-result").innerHTML = comparisonHtml(UI.comparison, { saved: false }); return; }
       case "journal-export": { download(`so-nghien-cuu-${(doc && doc.as_of_session) || "phien"}.json`, JSON.stringify(exportJournal(UI.journal), null, 2), "application/json"); return; }
@@ -2873,7 +3109,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
 
   function attach(ctx) {
     flushJournal(); UI.dossierToken++; UI.compareToken++; UI.importToken++;
-    UI.dossier = null; UI.dossierKey = null; UI.dossierPending = null; UI.comparison = null; UI.comparisonKey = null; UI.comparePending = null;
+    UI.dossier = null; UI.dossierKey = null; UI.dossierPending = null; UI.comparison = null; UI.comparisonKey = null; UI.comparisonEntries = null; UI.comparePending = null; UI.localIndex = null;
     UI.ctx = ctx;
     UI.history = {};
     const loaded = loadJournal();
