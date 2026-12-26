@@ -29,10 +29,38 @@
   }
 
   function fetchJson(url) {
-    return fetch(url, { cache: "no-store" }).then((res) => {
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    const vf = scope && scope.VSValueFormat;
+    if (vf && typeof vf.loadSharedJson === "function") {
+      return vf.loadSharedJson(url);
+    }
+    return fetch(url, { cache: "no-cache" }).then((res) => {
       if (!res.ok) throw new Error(`HTTP_${res.status}`);
       return res.json();
     });
+  }
+
+  function freezeCard(value) {
+    if (!value || typeof value !== "object") return value;
+    const stack = [value];
+    while (stack.length) {
+      const cur = stack.pop();
+      if (!cur || typeof cur !== "object" || Object.isFrozen(cur)) continue;
+      Object.freeze(cur);
+      if (Array.isArray(cur)) {
+        for (let i = 0; i < cur.length; i++) {
+          const item = cur[i];
+          if (item && typeof item === "object" && !Object.isFrozen(item)) stack.push(item);
+        }
+      } else {
+        const keys = Object.keys(cur);
+        for (let i = 0; i < keys.length; i++) {
+          const item = cur[keys[i]];
+          if (item && typeof item === "object" && !Object.isFrozen(item)) stack.push(item);
+        }
+      }
+    }
+    return value;
   }
 
   // Keep lossless source bytes, not the parsed universe, for the life of this release.
@@ -67,7 +95,7 @@
     if (!shardCache.has(shardKey)) {
       const entry = { bytes: null, compressed: false, wanted: new Set(), parsing: null, loading: null };
       shardCache.set(shardKey, entry);
-      entry.loading = fetch(`${DETAIL_DIR}/${shardKey}.json`, { cache: "no-store" }).then((res) => {
+      entry.loading = fetch(`${DETAIL_DIR}/${shardKey}.json`, { cache: "no-cache" }).then((res) => {
         if (!res.ok) throw new Error(`HTTP_${res.status}`);
         return res.blob();
       }).then((blob) => {
@@ -86,7 +114,8 @@
           source_artifact_identity: shard.source_artifact_identity };
         const requested = new Map();
         entry.wanted.forEach((t) => {
-          const card = shard && shard.tickers && shard.tickers[t];
+          const rawCard = shard && shard.tickers && shard.tickers[t];
+          const card = rawCard ? freezeCard(rawCard) : rawCard;
           requested.set(t, card);
           if (card && shardCache.get(shardKey) === entry) {
             cardCache.delete(t);

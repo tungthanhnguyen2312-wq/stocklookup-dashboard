@@ -2710,6 +2710,26 @@
       let WORKSPACE_VIEW = "opportunities";
       let SIGNAL_SNAPSHOT_PROMISE = null;
       let CURRENT_CANDLE_PROMISE = null;
+      let COCKPIT_PROMISE = null;
+      let COCKPIT_SESSION = null;
+      let COCKPIT_WATCHLIST_BOUND = false;
+      let ensureCockpitLoaded = () => Promise.resolve(null);
+
+      function sharedLoadJson(url) {
+        const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+        const vf = scope && scope.VSValueFormat;
+        if (vf && typeof vf.loadSharedJson === "function") {
+          return vf.loadSharedJson(url);
+        }
+        return fetch(url, { cache: "no-cache" }).then((r) => {
+          if (!r.ok) {
+            const err = new Error(`HTTP_${r.status}`);
+            err.status = r.status;
+            throw err;
+          }
+          return r.json();
+        });
+      }
       const VALID_VIEWS = ["opportunities", "portfolio", "watchlist", "explore", "technical"];
       // INVESTOR_EVIDENCE_INVESTIGATION_WORKBENCH_V1: dossier / compare / journal share the same
       // index fetch and selected-ticker state; investigation-workbench.js renders their panels.
@@ -2830,6 +2850,7 @@
       // module scope (see above) so they're directly unit-testable, same as decisionCardHtml.
       let LOCAL_INDEX_RESULT = null;
       let LOCAL_INDEX_PROMISE = null;
+      let LOCAL_INDEX_SESSION = null;
       let LOCAL_CONTROLS_MOUNTED = false;
       let LOCAL_SORT_BOUND = false;
       let LOCAL_INDUSTRY_OPTIONS = [];
@@ -2940,20 +2961,32 @@
 
       function ensureLocalIndexLoaded() {
         if (!WORKSPACE || !isLocalSurface()) return Promise.resolve(null);
-        if (LOCAL_INDEX_PROMISE) return LOCAL_INDEX_PROMISE;
+        const wsSession = WORKSPACE.as_of_session || "";
+        if (LOCAL_INDEX_PROMISE && LOCAL_INDEX_SESSION === wsSession) return LOCAL_INDEX_PROMISE;
         const vc = getValuationCoverage();
         if (!vc || typeof vc.loadLocalIndex !== "function") return Promise.resolve(null);
-        LOCAL_INDEX_PROMISE = vc.loadLocalIndex(WORKSPACE.as_of_session)
+        const pending = vc.loadLocalIndex(wsSession)
           .then((res) => {
+            if (LOCAL_INDEX_PROMISE !== pending) return LOCAL_INDEX_RESULT;
             LOCAL_INDEX_RESULT = res && res.ok === true ? res : null;
-            if (WORKSPACE_VIEW === "explore") renderAnalysisView();
+            if (!LOCAL_INDEX_RESULT && (!res || res.reason !== "LOCAL_VALUATION_INDEX_SESSION_MISMATCH")) {
+              LOCAL_INDEX_PROMISE = null;
+              LOCAL_INDEX_SESSION = null;
+            }
+            if (LOCAL_INDEX_RESULT && WORKSPACE_VIEW === "explore") renderAnalysisView();
             return LOCAL_INDEX_RESULT;
           })
           .catch(() => {
+            if (LOCAL_INDEX_PROMISE === pending) {
+              LOCAL_INDEX_PROMISE = null;
+              LOCAL_INDEX_SESSION = null;
+            }
             LOCAL_INDEX_RESULT = null;
             return null;
           });
-        return LOCAL_INDEX_PROMISE;
+        LOCAL_INDEX_PROMISE = pending;
+        LOCAL_INDEX_SESSION = wsSession;
+        return pending;
       }
 
       function setLocalAnalysisView(nextView) {
@@ -3291,6 +3324,7 @@
         if (next === "explore") renderAnalysisView();
         if (next === "portfolio") renderPortfolioView();
         if (next === "technical") renderTechnicalView();
+        if (next === "opportunities" || next === "watchlist") ensureCockpitLoaded();
         const workbench = getInvestigationWorkbench();
         if (workbench) workbench.renderView(next, { focus: Boolean(opts && opts.focus) });
         const caseDesk = getCaseDeskReview();
@@ -3348,7 +3382,7 @@
               return;
             }
             if (!SIGNAL_SNAPSHOT_PROMISE) {
-              SIGNAL_SNAPSHOT_PROMISE = fetch("data/candle_signals.json", { cache: "no-store" })
+              SIGNAL_SNAPSHOT_PROMISE = fetch("data/candle_signals.json", { cache: "no-cache" })
                 .then((r) => {
                   if (r.ok) return r.json();
                   if (r.status !== 404 && typeof console !== "undefined" && typeof console.warn === "function") {
@@ -3828,101 +3862,129 @@
           reader.readAsText(file);
         });
 
-        // Enrich with current_decision_cockpit.json data (strictly guarded by session coherence)
-        fetch("data/current_decision_cockpit.json", { cache: "no-store" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((cockpit) => {
-            if (!cockpit) return;
-            const dc = (typeof window !== "undefined" && window.VSDecisionCockpit)
-              ? window.VSDecisionCockpit
-              : (typeof require === "function" ? require("./decision-cockpit.js") : null);
+        // Enrich with current_decision_cockpit.json data (strictly guarded by session coherence).
+        // Only opportunities (#section-brief-market-context), watchlist (#cockpit-watchlist), and
+        // the collapsed #section-data-methodology disclosure display fields from this artifact;
+        // other views defer fetching it until one of those surfaces is opened.
+        ensureCockpitLoaded = () => {
+          const wsSession = (WORKSPACE && WORKSPACE.as_of_session) || null;
+          if (COCKPIT_PROMISE && COCKPIT_SESSION === wsSession) return COCKPIT_PROMISE;
+          const pending = sharedLoadJson("data/current_decision_cockpit.json")
+            .then((cockpit) => {
+              if (!cockpit) return null;
+              const dc = (typeof window !== "undefined" && window.VSDecisionCockpit)
+                ? window.VSDecisionCockpit
+                : (typeof require === "function" ? require("./decision-cockpit.js") : null);
 
-            const wsSession = (WORKSPACE && WORKSPACE.as_of_session) || null;
-            const cpSession = (cockpit && cockpit.session) || null;
+              const currentWsSession = (WORKSPACE && WORKSPACE.as_of_session) || null;
+              const cpSession = (cockpit && cockpit.session) || null;
 
-            // Session Coherence Gate: require exact session match before merging Cockpit values
-            if (!wsSession || !cpSession || wsSession !== cpSession) {
-              const mismatchHtml = (dc && dc.renderSessionMismatchHtml)
-                ? dc.renderSessionMismatchHtml(wsSession, cpSession, "SESSION_MISMATCH")
-                : `<p class="cockpit-note mb-0">Thông tin bổ sung chưa đồng bộ với phiên hiện tại.</p>`;
-              // Every element populated only from the Cockpit artifact must clear on mismatch --
-              // an incomplete list here lets a stale Cockpit-sourced value survive next to an
-              // explicit "not synced" warning, which is worse than showing nothing.
-              const containerIds = [
-                "cockpit-market-overview",
-                "cockpit-market-warnings",
-                "cockpit-watchlist",
-                "cockpit-portfolio-risk",
-                "cockpit-gaps",
-                "cockpit-verify-next",
-                "cockpit-lineage-content",
-              ];
-              containerIds.forEach((id) => {
-                const el = document.getElementById(id);
-                if (el) el.innerHTML = id === "cockpit-watchlist" ? `<tr><td colspan="6">${mismatchHtml}</td></tr>` : mismatchHtml;
-              });
-              const watchCountEl = document.getElementById("cockpit-watch-count");
-              if (watchCountEl) watchCountEl.textContent = "—";
-              const bmcSection = document.getElementById("section-brief-market-context");
-              if (bmcSection) bmcSection.hidden = true;
-              return;
-            }
+              // Session Coherence Gate: require exact session match before merging Cockpit values
+              if (!currentWsSession || !cpSession || currentWsSession !== cpSession) {
+                const mismatchHtml = (dc && dc.renderSessionMismatchHtml)
+                  ? dc.renderSessionMismatchHtml(currentWsSession, cpSession, "SESSION_MISMATCH")
+                  : `<p class="cockpit-note mb-0">Thông tin bổ sung chưa đồng bộ với phiên hiện tại.</p>`;
+                // Every element populated only from the Cockpit artifact must clear on mismatch --
+                // an incomplete list here lets a stale Cockpit-sourced value survive next to an
+                // explicit "not synced" warning, which is worse than showing nothing.
+                const containerIds = [
+                  "cockpit-market-overview",
+                  "cockpit-market-warnings",
+                  "cockpit-watchlist",
+                  "cockpit-portfolio-risk",
+                  "cockpit-gaps",
+                  "cockpit-verify-next",
+                  "cockpit-lineage-content",
+                ];
+                containerIds.forEach((id) => {
+                  const el = document.getElementById(id);
+                  if (el) el.innerHTML = id === "cockpit-watchlist" ? `<tr><td colspan="6">${mismatchHtml}</td></tr>` : mismatchHtml;
+                });
+                const watchCountEl = document.getElementById("cockpit-watch-count");
+                if (watchCountEl) watchCountEl.textContent = "—";
+                const bmcSection = document.getElementById("section-brief-market-context");
+                if (bmcSection) bmcSection.hidden = true;
+                return null;
+              }
 
-            const bmcEl = document.getElementById("cockpit-brief-market-context");
-            const bmcSectionEl = document.getElementById("section-brief-market-context");
-            if (bmcEl && dc && dc.renderBriefMarketContextHtml) {
-              const bmcHtml = dc.renderBriefMarketContextHtml(cockpit);
-              bmcEl.innerHTML = bmcHtml;
-              if (bmcSectionEl) bmcSectionEl.hidden = !bmcHtml;
-            }
+              const bmcEl = document.getElementById("cockpit-brief-market-context");
+              const bmcSectionEl = document.getElementById("section-brief-market-context");
+              if (bmcEl && dc && dc.renderBriefMarketContextHtml) {
+                const bmcHtml = dc.renderBriefMarketContextHtml(cockpit);
+                bmcEl.innerHTML = bmcHtml;
+                if (bmcSectionEl) bmcSectionEl.hidden = !bmcHtml;
+              }
 
-            // Real contract rendering via pure helpers
-            const moEl = document.getElementById("cockpit-market-overview");
-            if (moEl && dc && dc.renderMarketOverviewHtml) {
-              moEl.innerHTML = dc.renderMarketOverviewHtml(cockpit);
-            }
-            const mwEl = document.getElementById("cockpit-market-warnings");
-            if (mwEl && dc && dc.renderMarketWarningsHtml) {
-              mwEl.innerHTML = dc.renderMarketWarningsHtml(cockpit);
-            }
+              // Real contract rendering via pure helpers
+              const moEl = document.getElementById("cockpit-market-overview");
+              if (moEl && dc && dc.renderMarketOverviewHtml) {
+                moEl.innerHTML = dc.renderMarketOverviewHtml(cockpit);
+              }
+              const mwEl = document.getElementById("cockpit-market-warnings");
+              if (mwEl && dc && dc.renderMarketWarningsHtml) {
+                mwEl.innerHTML = dc.renderMarketWarningsHtml(cockpit);
+              }
 
-            const wlEl = document.getElementById("cockpit-watchlist");
-            const wlCountEl = document.getElementById("cockpit-watch-count");
-            if (wlEl && dc && dc.renderOwnerFocusHtml) {
-              const tickers = (cockpit.owner_focus && Array.isArray(cockpit.owner_focus.tickers) && cockpit.owner_focus.tickers.length ? cockpit.owner_focus.tickers : (cockpit.watchlist?.tickers || [])).slice().sort();
-              if (wlCountEl) wlCountEl.textContent = `${tickers.length} mã`;
-              wlEl.innerHTML = dc.renderOwnerFocusHtml(cockpit, WORKSPACE ? WORKSPACE.cards : null, tickers);
-              wlEl.addEventListener("click", (e) => {
-                const btn = e.target.closest("[data-ticker]");
-                if (btn) selectTicker(btn.dataset.ticker, { openDrawer: true });
-              });
-            }
+              const wlEl = document.getElementById("cockpit-watchlist");
+              const wlCountEl = document.getElementById("cockpit-watch-count");
+              if (wlEl && dc && dc.renderOwnerFocusHtml) {
+                const tickers = (cockpit.owner_focus && Array.isArray(cockpit.owner_focus.tickers) && cockpit.owner_focus.tickers.length ? cockpit.owner_focus.tickers : (cockpit.watchlist?.tickers || [])).slice().sort();
+                if (wlCountEl) wlCountEl.textContent = `${tickers.length} mã`;
+                wlEl.innerHTML = dc.renderOwnerFocusHtml(cockpit, WORKSPACE ? WORKSPACE.cards : null, tickers);
+                if (!COCKPIT_WATCHLIST_BOUND) {
+                  COCKPIT_WATCHLIST_BOUND = true;
+                  wlEl.addEventListener("click", (e) => {
+                    const btn = e.target.closest("[data-ticker]");
+                    if (btn) selectTicker(btn.dataset.ticker, { openDrawer: true });
+                  });
+                }
+              }
 
-            const prEl = document.getElementById("cockpit-portfolio-risk");
-            if (prEl && dc && dc.renderPortfolioRiskHtml) {
-              prEl.innerHTML = dc.renderPortfolioRiskHtml(cockpit);
-            }
+              const prEl = document.getElementById("cockpit-portfolio-risk");
+              if (prEl && dc && dc.renderPortfolioRiskHtml) {
+                prEl.innerHTML = dc.renderPortfolioRiskHtml(cockpit);
+              }
 
-            const gapsEl = document.getElementById("cockpit-gaps");
-            if (gapsEl && dc && dc.renderDataGapsHtml) {
-              gapsEl.innerHTML = dc.renderDataGapsHtml(cockpit);
-            }
+              const gapsEl = document.getElementById("cockpit-gaps");
+              if (gapsEl && dc && dc.renderDataGapsHtml) {
+                gapsEl.innerHTML = dc.renderDataGapsHtml(cockpit);
+              }
 
-            const vnEl = document.getElementById("cockpit-verify-next");
-            if (vnEl && dc && dc.renderVerifyNextHtml) {
-              vnEl.innerHTML = dc.renderVerifyNextHtml(cockpit);
-            }
+              const vnEl = document.getElementById("cockpit-verify-next");
+              if (vnEl && dc && dc.renderVerifyNextHtml) {
+                vnEl.innerHTML = dc.renderVerifyNextHtml(cockpit);
+              }
 
-            const linEl = document.getElementById("cockpit-lineage-content");
-            if (linEl && dc && dc.renderLineageHtml) {
-              linEl.innerHTML = dc.renderLineageHtml(cockpit);
-            }
-          })
-          .catch(() => {});
+              const linEl = document.getElementById("cockpit-lineage-content");
+              if (linEl && dc && dc.renderLineageHtml) {
+                linEl.innerHTML = dc.renderLineageHtml(cockpit);
+              }
+              return cockpit;
+            })
+            .catch(() => {
+              if (COCKPIT_PROMISE === pending) {
+                COCKPIT_PROMISE = null;
+                COCKPIT_SESSION = null;
+              }
+              return null;
+            });
+          COCKPIT_PROMISE = pending;
+          COCKPIT_SESSION = wsSession;
+          return pending;
+        };
+
+        const methodologyEl = document.getElementById("section-data-methodology");
+        if (methodologyEl && typeof methodologyEl.addEventListener === "function") {
+          methodologyEl.addEventListener("toggle", () => {
+            if (methodologyEl.open) ensureCockpitLoaded();
+          });
+        }
+        if (WORKSPACE_VIEW === "opportunities" || WORKSPACE_VIEW === "watchlist" || isCompatHash || (methodologyEl && methodologyEl.open)) {
+          ensureCockpitLoaded();
+        }
       }
 
-      fetch(DATA_URL, { cache: "no-store" })
-        .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      sharedLoadJson(DATA_URL)
         .then((data) => {
           if (!validateWorkspaceContract(data)) throw new Error("unsupported workspace contract");
           render(data);

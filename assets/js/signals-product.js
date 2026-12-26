@@ -202,7 +202,7 @@
 
   async function probeSidecar(path) {
     try {
-      const response = await fetch(path, { cache: "no-store" });
+      const response = await fetch(path, { cache: "no-cache" });
       if (!response.ok) return { ok: false, payload: null };
       return { ok: true, payload: await response.json() };
     } catch (err) {
@@ -301,7 +301,7 @@
   }
 
   if (typeof document !== "undefined") {
-    fetch(DATA_URL, { cache: "no-store" }).then((response) => {
+    fetch(DATA_URL, { cache: "no-cache" }).then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
     }).then((workspace) => {

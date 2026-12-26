@@ -160,6 +160,101 @@
     return _loadedFallbackScripts[src].then(() => (typeof window !== "undefined" ? window[globalName] : null));
   }
 
+  function _deepFreeze(value) {
+    if (!value || typeof value !== "object") return value;
+    const stack = [value];
+    while (stack.length) {
+      const cur = stack.pop();
+      if (!cur || typeof cur !== "object" || Object.isFrozen(cur)) continue;
+      Object.freeze(cur);
+      if (Array.isArray(cur)) {
+        for (let i = 0; i < cur.length; i++) {
+          const item = cur[i];
+          if (item && typeof item === "object" && !Object.isFrozen(item)) stack.push(item);
+        }
+      } else {
+        const keys = Object.keys(cur);
+        for (let i = 0; i < keys.length; i++) {
+          const item = cur[keys[i]];
+          if (item && typeof item === "object" && !Object.isFrozen(item)) stack.push(item);
+        }
+      }
+    }
+    return value;
+  }
+
+  function _sharedJsonReleaseKey() {
+    try {
+      const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+      const info = scope && (scope.BUILD_INFO || scope.STOCK_LOOKUP_BUILD_INFO);
+      if (!info || typeof info !== "object") return "";
+      const session = typeof info.market_session === "string" ? info.market_session : "";
+      const surface = typeof info.publication_surface === "string"
+        ? info.publication_surface
+        : (typeof info.publicationSurface === "string" ? info.publicationSurface : "");
+      return `${session}|${surface}`;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  // Shared URL-keyed JSON loader: concurrent and repeat callers on the same page
+  // and release share one fetch and one parsed, deep-frozen result. Failed requests
+  // (HTTP errors, network errors, invalid JSON) are evicted so callers can retry.
+  const _sharedJsonCache = new Map();
+  function clearSharedJsonCache(url) {
+    if (typeof url === "string") _sharedJsonCache.delete(url);
+    else _sharedJsonCache.clear();
+  }
+  function loadSharedJson(url, options) {
+    const opts = options && typeof options === "object" ? options : {};
+    const key = String(url || "");
+    const cacheMode = opts.cache || "no-cache";
+    const globalFetch = typeof fetch === "function" ? fetch : null;
+    const activeFetch = typeof opts.fetchImpl === "function" ? opts.fetchImpl : globalFetch;
+    const useCache = !opts.fetchImpl || opts.fetchImpl === globalFetch;
+    const release = opts.releaseKey !== undefined ? String(opts.releaseKey || "") : _sharedJsonReleaseKey();
+
+    if (!activeFetch) {
+      return Promise.reject(new Error("FETCH_UNAVAILABLE"));
+    }
+
+    const execute = () => {
+      let responsePromise;
+      try {
+        responsePromise = Promise.resolve(activeFetch(key, { cache: cacheMode }));
+      } catch (err) {
+        responsePromise = Promise.reject(err);
+      }
+      return responsePromise
+        .then((res) => {
+          if (!res || !res.ok) {
+            const status = res && typeof res.status === "number" ? res.status : 0;
+            const err = new Error(status ? `HTTP_${status}` : "HTTP_ERROR");
+            err.status = status;
+            throw err;
+          }
+          return res.json();
+        })
+        .then((data) => (opts.freeze === false ? data : _deepFreeze(data)));
+    };
+
+    if (!useCache) return execute();
+
+    const existing = _sharedJsonCache.get(key);
+    if (existing && existing.release === release && existing.fetchFn === activeFetch) {
+      return existing.promise;
+    }
+
+    const entry = { release, fetchFn: activeFetch, promise: null };
+    entry.promise = execute().catch((err) => {
+      if (_sharedJsonCache.get(key) === entry) _sharedJsonCache.delete(key);
+      throw err;
+    });
+    _sharedJsonCache.set(key, entry);
+    return entry.promise;
+  }
+
   /* ============================================================
    * CENTRALIZED VIETNAMESE LOCALIZATION LAYER (PRESENTATION ONLY)
    * Internal code/enum semantics remain untouched.
@@ -1584,6 +1679,8 @@
     applyColumnHints,
     isFileProtocol,
     loadFallbackScript,
+    loadSharedJson,
+    clearSharedJsonCache,
     formatStructure,
     formatStructureBadge,
     formatDirection,

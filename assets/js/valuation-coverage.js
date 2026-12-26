@@ -1994,19 +1994,51 @@
     `</div>`;
   }
 
-  // One fetch per page; LOCAL pages only. PUBLIC never requests the private index.
+  function sharedLoadJson(url) {
+    const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    const vf = scope && scope.VSValueFormat;
+    if (vf && typeof vf.loadSharedJson === "function") {
+      return vf.loadSharedJson(url);
+    }
+    return fetch(url, { cache: "no-cache" }).then((r) => {
+      if (!r.ok) {
+        const err = new Error(`HTTP_${r.status}`);
+        err.status = r.status;
+        throw err;
+      }
+      return r.json();
+    });
+  }
+
+  // One fetch per page and release; LOCAL pages only. PUBLIC never requests the private index.
   let localIndexPromise = null;
+  let localIndexSession = null;
   let localIndexResult = null;
   function loadLocalIndex(expectedSession, fetchJson) {
     if (resolvePublicationSurface() !== "LOCAL") {
       return Promise.resolve({ ok: false, reason: "PUBLIC_SURFACE" });
     }
+    const buildSession = (() => {
+      try {
+        const scope = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+        return (scope && scope.BUILD_INFO && scope.BUILD_INFO.market_session) || "";
+      } catch (_) {
+        return "";
+      }
+    })();
+    const releaseSession = normStr(buildSession || expectedSession);
+    if (localIndexPromise && localIndexSession !== releaseSession && !fetchJson) {
+      localIndexPromise = null;
+      localIndexResult = null;
+    }
     if (!localIndexPromise) {
-      const fetcher = fetchJson || ((url) => (typeof fetch === "function"
-        ? fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
-        : Promise.resolve(null)));
-      localIndexPromise = Promise.resolve()
-        .then(() => fetcher(LOCAL_INDEX_URL))
+      const hasCustomFetch = typeof fetchJson === "function";
+      const loadDoc = () => {
+        if (hasCustomFetch) return fetchJson(LOCAL_INDEX_URL);
+        return typeof fetch === "function" ? sharedLoadJson(LOCAL_INDEX_URL) : Promise.resolve(null);
+      };
+      const pending = Promise.resolve()
+        .then(loadDoc)
         .catch(() => null)
         .then((doc) => {
           if (doc) return doc;
@@ -2019,8 +2051,15 @@
           ) {
             return valueFormatApi.loadFallbackScript("data/local_valuation_index.js", "LOCAL_VALUATION_INDEX").catch(() => null);
           }
+          // Do not remember a failed/empty load so a later call can retry.
+          if (localIndexPromise === pending) {
+            localIndexPromise = null;
+            localIndexSession = null;
+          }
           return null;
         });
+      localIndexPromise = pending;
+      localIndexSession = releaseSession;
     }
     return localIndexPromise.then((doc) => {
       localIndexResult = Object.assign(validateLocalIndex(doc, expectedSession), { expectedSession: normStr(expectedSession) });
@@ -2057,28 +2096,62 @@
     formatVisibleDatesInElement(host);
   }
 
-  function loadAndRenderMarketCoverage() {
+  let marketCoverageLoaded = false;
+  let marketCoverageDeferredBound = false;
+  function isWorkspaceExploreHidden(wsHost) {
+    if (!wsHost || typeof document === "undefined") return false;
+    const panel = (typeof wsHost.closest === "function" && wsHost.closest("[data-ws-view]"))
+      || (typeof document.getElementById === "function" && document.getElementById("ws-view-explore"));
+    return Boolean(panel && panel.hidden === true);
+  }
+
+  function loadAndRenderMarketCoverage(force) {
     if (typeof document === "undefined" || typeof fetch !== "function") return;
-    const hosts = [
-      document.getElementById("vc-market-coverage"),
-      document.getElementById("ws-valuation-coverage"),
-    ].filter(Boolean);
+    if (marketCoverageLoaded && !force) return;
+    const standaloneHost = document.getElementById("vc-market-coverage");
+    const wsHost = document.getElementById("ws-valuation-coverage");
+    const hosts = [standaloneHost, wsHost].filter(Boolean);
     if (!hosts.length) return;
 
+    // On investment-workspace.html, #ws-valuation-coverage lives inside the #ws-view-explore tab;
+    // defer fetching data/valuation_coverage_summary.json until that view is actually visible.
+    if (!standaloneHost && wsHost && !force && isWorkspaceExploreHidden(wsHost)) {
+      if (!marketCoverageDeferredBound) {
+        marketCoverageDeferredBound = true;
+        const panel = (typeof wsHost.closest === "function" && wsHost.closest("[data-ws-view]"))
+          || (typeof document.getElementById === "function" && document.getElementById("ws-view-explore"));
+        const maybeLoad = () => {
+          if (!marketCoverageLoaded && panel && !panel.hidden) {
+            loadAndRenderMarketCoverage(true);
+          }
+        };
+        if (panel && typeof MutationObserver === "function") {
+          const observer = new MutationObserver(() => {
+            maybeLoad();
+            if (marketCoverageLoaded) observer.disconnect();
+          });
+          observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+        }
+        const exploreTab = typeof document.getElementById === "function" && document.getElementById("ws-tab-explore");
+        if (exploreTab && typeof exploreTab.addEventListener === "function") {
+          exploreTab.addEventListener("click", () => setTimeout(maybeLoad, 0));
+        }
+      }
+      return;
+    }
+
+    marketCoverageLoaded = true;
     const buildSession =
       (typeof window !== "undefined" && window.BUILD_INFO && window.BUILD_INFO.market_session) || "";
 
-    fetch(SUMMARY_URL, { cache: "no-store" })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
+    sharedLoadJson(SUMMARY_URL)
       .then((summary) => {
         const info = typeof window !== "undefined" ? window.BUILD_INFO : null;
         const html = renderMarketCoverageHtml(summary, buildSession, info && typeof info === "object" ? { buildInfo: info } : undefined);
         hosts.forEach((el) => { el.innerHTML = html; });
       })
       .catch(() => {
+        marketCoverageLoaded = false;
         const html = renderMarketCoverageHtml(null, buildSession);
         hosts.forEach((el) => { el.innerHTML = html; });
       });

@@ -3477,7 +3477,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
   function loadPublicHistory(ticker, currentSession, fetchJson, count) {
     const source = HISTORY_SOURCES[0];
     const sessions = candidateSessions(currentSession, count || 30);
-    const fetcher = fetchJson || ((url) => fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)));
+    const fetcher = fetchJson || ((url) => fetch(url, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)));
     return Promise.all(sessions.map((s) => Promise.resolve().then(() => fetcher(source.urlForSession(s))).catch(() => null))).then((docs) => {
       const published = docs.map((doc) => (doc ? extractFocusCardHistory(doc, ticker) : null)).filter(Boolean);
       const appearances = published.filter((p) => p.present);
