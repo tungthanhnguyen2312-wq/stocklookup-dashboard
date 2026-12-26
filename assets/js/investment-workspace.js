@@ -757,6 +757,7 @@
     const f = filters || {};
     const industryFilter = typeof f.industry === "string" ? f.industry.trim() : "";
     const minRevPct = parseOptionalNumber(f.minRevenueGrowthPct);
+    const maxRevPct = parseOptionalNumber(f.maxRevenueGrowthPct);
     const improvingMargin = Boolean(f.improvingGrossMargin);
     const withReference = Boolean(f.includeReference);
     const maxPe = parseOptionalNumber(f.maxPe);
@@ -767,7 +768,7 @@
     const ocfHalfPbt = Boolean(f.ocfAtLeastHalfPbt);
     if (
       !industryFilter &&
-      minRevPct === null && !improvingMargin && maxPe === null && minRoePct === null && maxEvSales === null &&
+      minRevPct === null && maxRevPct === null && !improvingMargin && maxPe === null && minRoePct === null && maxEvSales === null &&
       maxNetDebtPct === null && !positiveOcf && !ocfHalfPbt
     ) {
       return true;
@@ -781,6 +782,10 @@
     if (minRevPct !== null) {
       const growth = rev && isFiniteNum(rev.ytd_growth) ? rev.ytd_growth : null;
       if (growth === null || growth * 100 < minRevPct - 1e-9) return false;
+    }
+    if (maxRevPct !== null) {
+      const growth = rev && isFiniteNum(rev.ytd_growth) ? rev.ytd_growth : null;
+      if (growth === null || growth * 100 > maxRevPct + 1e-9) return false;
     }
     if (improvingMargin) {
       const cur = rev && isFiniteNum(rev.ytd_gross_margin) ? rev.ytd_gross_margin : null;
@@ -900,8 +905,309 @@
       ? 2 + LOCAL_ANALYSIS_COLUMNS.length
       : 6 + LOCAL_ANALYSIS_COLUMNS.length;
   }
-  function analysisEmptyRowHtml(localActive, viewMode) {
-    return `<tr data-analysis-empty="true"><td colspan="${analysisColumnCount(localActive, viewMode)}" class="cockpit-note text-center py-3">Không có công ty nào khớp bộ lọc hiện tại.</td></tr>`;
+  const LOCAL_ANALYSIS_PRESETS = Object.freeze([
+    {
+      id: "cheap_real_profit",
+      label: "Rẻ và có lãi thật",
+      description: "P/E tối đa 10, dòng tiền kinh doanh ≥ 50% lợi nhuận trước thuế, nợ ròng/vốn tối đa 50%; sắp xếp P/E từ thấp đến cao.",
+      filters: { maxPe: "10", ocfAtLeastHalfPbt: true, maxNetDebtToEquityPct: "50" },
+      sortKey: "pe_ttm",
+      sortDir: "asc",
+    },
+    {
+      id: "growth_with_cash",
+      label: "Tăng trưởng có dòng tiền",
+      description: "Doanh thu tăng ít nhất 15%, dòng tiền kinh doanh ≥ 50% lợi nhuận trước thuế; sắp xếp tăng trưởng doanh thu từ cao đến thấp.",
+      filters: { minRevenueGrowthPct: "15", ocfAtLeastHalfPbt: true },
+      sortKey: "ytd_growth",
+      sortDir: "desc",
+    },
+    {
+      id: "cash_rich_low_debt",
+      label: "Nhiều tiền, ít nợ",
+      description: "Nợ ròng/vốn tối đa 0% (tiền ≥ nợ), ROE tối thiểu 10%; sắp xếp nợ ròng/vốn từ thấp đến cao.",
+      filters: { maxNetDebtToEquityPct: "0", minRoePct: "10" },
+      sortKey: "net_debt_to_equity",
+      sortDir: "asc",
+    },
+    {
+      id: "shrinking_revenue",
+      label: "Doanh thu đang giảm",
+      description: "Doanh thu tăng tối đa -10% (giảm ít nhất 10%); sắp xếp tăng trưởng doanh thu từ thấp đến cao.",
+      filters: { maxRevenueGrowthPct: "-10" },
+      sortKey: "ytd_growth",
+      sortDir: "asc",
+    },
+  ]);
+  const LOCAL_ANALYSIS_FILTER_META = Object.freeze([
+    { key: "industry", label: "Ngành", param: "industry", clearValue: "", inputId: "ws-local-industry", kind: "select" },
+    { key: "maxPe", label: "P/E tối đa", param: "pe", clearValue: "", inputId: "ws-local-max-pe", kind: "number", min: 0 },
+    { key: "minRoePct", label: "ROE tối thiểu (%)", param: "roe", clearValue: "", inputId: "ws-local-min-roe", kind: "number" },
+    { key: "maxEvSales", label: "EV/Doanh thu tối đa", param: "evs", clearValue: "", inputId: "ws-local-max-ev-sales", kind: "number", min: 0 },
+    { key: "includeReference", label: "Lọc cả số ghi “Tham khảo”", param: "ref", clearValue: false, inputId: "ws-local-include-reference", kind: "check", relaxes: true },
+    { key: "minRevenueGrowthPct", label: "Doanh thu tăng ít nhất (%)", param: "gmin", clearValue: "", inputId: "ws-local-min-growth", kind: "number" },
+    { key: "maxRevenueGrowthPct", label: "Doanh thu tăng tối đa (%)", param: "gmax", clearValue: "", inputId: "ws-local-max-growth", kind: "number" },
+    { key: "improvingGrossMargin", label: "Biên lãi gộp cải thiện", param: "gm", clearValue: false, inputId: "ws-local-improving-margin", kind: "check" },
+    { key: "maxNetDebtToEquityPct", label: "Nợ ròng/Vốn tối đa (%)", param: "nde", clearValue: "", inputId: "ws-local-max-net-debt-equity", kind: "number" },
+    { key: "positiveOperatingCashFlow", label: "Dòng tiền kinh doanh dương", param: "ocf", clearValue: false, inputId: "ws-local-positive-ocf", kind: "check" },
+    { key: "ocfAtLeastHalfPbt", label: "Dòng tiền kinh doanh ≥ 50% lợi nhuận trước thuế", param: "ocfp", clearValue: false, inputId: "ws-local-ocf-half-pbt", kind: "check" },
+  ]);
+  const LOCAL_ANALYSIS_QUERY_KEYS = Object.freeze(
+    LOCAL_ANALYSIS_FILTER_META.map((m) => m.param).concat(["sort", "dir"])
+  );
+  function defaultLocalAnalysisFilters(industry) {
+    return {
+      industry: typeof industry === "string" ? industry : "",
+      minRevenueGrowthPct: "",
+      maxRevenueGrowthPct: "",
+      improvingGrossMargin: false,
+      includeReference: false,
+      maxPe: "",
+      minRoePct: "",
+      maxEvSales: "",
+      maxNetDebtToEquityPct: "",
+      positiveOperatingCashFlow: false,
+      ocfAtLeastHalfPbt: false,
+    };
+  }
+  function parseQueryNumber(raw, opts) {
+    if (typeof raw !== "string") return "";
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    if (!/^[+-]?(?:\d+(?:[.,]\d*)?|\.\d+)$/.test(trimmed)) return "";
+    const normalized = trimmed.replace(",", ".");
+    const n = Number(normalized);
+    if (!Number.isFinite(n)) return "";
+    if (opts && isFiniteNum(opts.min) && n < opts.min) return "";
+    return Object.is(n, -0) ? "0" : String(n);
+  }
+  function parseQueryBool(raw) {
+    if (typeof raw !== "string") return false;
+    const low = raw.trim().toLowerCase();
+    return low === "1" || low === "true";
+  }
+  function localAnalysisStateFromQuery(search, industries) {
+    const filters = defaultLocalAnalysisFilters("");
+    let sortKey = "";
+    let sortDir = "";
+    let params;
+    try {
+      params = search instanceof URLSearchParams ? search : new URLSearchParams(String(search || ""));
+    } catch (_) {
+      return { filters, sortKey, sortDir };
+    }
+    const rawInd = params.get("industry");
+    filters.industry = resolveIndustryFromQuery(rawInd, industries);
+    for (let i = 0; i < LOCAL_ANALYSIS_FILTER_META.length; i++) {
+      const meta = LOCAL_ANALYSIS_FILTER_META[i];
+      if (meta.key === "industry") continue;
+      const raw = params.get(meta.param);
+      if (meta.kind === "number") {
+        filters[meta.key] = parseQueryNumber(raw, { min: meta.min });
+      } else if (meta.kind === "check") {
+        filters[meta.key] = parseQueryBool(raw);
+      }
+    }
+    const rawSort = (params.get("sort") || "").trim();
+    const rawDir = (params.get("dir") || "").trim().toLowerCase();
+    if (LOCAL_ANALYSIS_SORT_KEYS.includes(rawSort) && (rawDir === "asc" || rawDir === "desc")) {
+      sortKey = rawSort;
+      sortDir = rawDir;
+    }
+    return { filters, sortKey, sortDir };
+  }
+  function applyLocalAnalysisParamsToUrl(urlOrString, state) {
+    const url = urlOrString instanceof URL ? new URL(urlOrString.toString()) : new URL(String(urlOrString));
+    const s = state && typeof state === "object" ? state : {};
+    const f = s.filters && typeof s.filters === "object" ? s.filters : {};
+    for (let i = 0; i < LOCAL_ANALYSIS_FILTER_META.length; i++) {
+      const meta = LOCAL_ANALYSIS_FILTER_META[i];
+      if (meta.key === "industry") {
+        const clean = typeof f.industry === "string" ? f.industry.trim() : "";
+        if (clean) url.searchParams.set("industry", clean);
+        else url.searchParams.delete("industry");
+      } else if (meta.kind === "number") {
+        const parsed = parseQueryNumber(String(f[meta.key] ?? ""), { min: meta.min });
+        if (parsed !== "") url.searchParams.set(meta.param, parsed);
+        else url.searchParams.delete(meta.param);
+      } else if (meta.kind === "check") {
+        if (f[meta.key]) url.searchParams.set(meta.param, "1");
+        else url.searchParams.delete(meta.param);
+      }
+    }
+    if (s.sortKey && LOCAL_ANALYSIS_SORT_KEYS.includes(s.sortKey) && (s.sortDir === "asc" || s.sortDir === "desc")) {
+      url.searchParams.set("sort", s.sortKey);
+      url.searchParams.set("dir", s.sortDir);
+    } else {
+      url.searchParams.delete("sort");
+      url.searchParams.delete("dir");
+    }
+    return url;
+  }
+  function matchingLocalPresetId(filters, sortKey, sortDir) {
+    const f = filters && typeof filters === "object" ? filters : {};
+    for (let i = 0; i < LOCAL_ANALYSIS_PRESETS.length; i++) {
+      const preset = LOCAL_ANALYSIS_PRESETS[i];
+      if (sortKey !== preset.sortKey || sortDir !== preset.sortDir) continue;
+      let ok = true;
+      for (let j = 0; j < LOCAL_ANALYSIS_FILTER_META.length; j++) {
+        const meta = LOCAL_ANALYSIS_FILTER_META[j];
+        if (meta.key === "industry") continue;
+        const expected = Object.prototype.hasOwnProperty.call(preset.filters, meta.key)
+          ? preset.filters[meta.key]
+          : meta.clearValue;
+        const actual = f[meta.key];
+        if (meta.kind === "check") {
+          if (Boolean(actual) !== Boolean(expected)) { ok = false; break; }
+        } else if (meta.kind === "number") {
+          const expNum = parseOptionalNumber(expected);
+          const actNum = parseOptionalNumber(actual);
+          if (expNum === null && actNum === null) continue;
+          if (expNum === null || actNum === null || Math.abs(actNum - expNum) > 1e-9) { ok = false; break; }
+        }
+      }
+      if (ok) return preset.id;
+    }
+    return "";
+  }
+  function applyLocalPresetToState(presetId, currentFilters, currentSortKey, currentSortDir) {
+    const keepIndustry = currentFilters && typeof currentFilters.industry === "string" ? currentFilters.industry : "";
+    const activeId = matchingLocalPresetId(currentFilters, currentSortKey, currentSortDir);
+    const preset = LOCAL_ANALYSIS_PRESETS.find((p) => p.id === presetId);
+    if (!preset || activeId === presetId) {
+      return { filters: defaultLocalAnalysisFilters(keepIndustry), sortKey: "", sortDir: "", activePresetId: "" };
+    }
+    const nextFilters = defaultLocalAnalysisFilters(keepIndustry);
+    Object.keys(preset.filters).forEach((k) => {
+      if (Object.prototype.hasOwnProperty.call(nextFilters, k)) nextFilters[k] = preset.filters[k];
+    });
+    return { filters: nextFilters, sortKey: preset.sortKey, sortDir: preset.sortDir, activePresetId: preset.id };
+  }
+  function isLocalFilterActive(filters, meta) {
+    if (!filters || !meta) return false;
+    if (meta.key === "industry") return typeof filters.industry === "string" && filters.industry.trim() !== "";
+    if (meta.kind === "number") return parseOptionalNumber(filters[meta.key]) !== null;
+    if (meta.kind === "check") return Boolean(filters[meta.key]);
+    return false;
+  }
+  function suggestLocalFilterRemoval(baseRows, rowsByTicker, filters) {
+    const list = Array.isArray(baseRows) ? baseRows : [];
+    const f = filters && typeof filters === "object" ? filters : {};
+    let best = null;
+    for (let i = 0; i < LOCAL_ANALYSIS_FILTER_META.length; i++) {
+      const meta = LOCAL_ANALYSIS_FILTER_META[i];
+      if (meta.relaxes || !isLocalFilterActive(f, meta)) continue;
+      const relaxed = Object.assign({}, f, { [meta.key]: meta.clearValue });
+      let count = 0;
+      for (let j = 0; j < list.length; j++) {
+        const rec = list[j];
+        if (matchesLocalAnalysisFilters(localRowForTicker(rowsByTicker, rec.ticker), relaxed, rec)) count++;
+      }
+      if (count > 0 && (!best || count > best.count)) {
+        best = { key: meta.key, label: meta.label, count };
+      }
+    }
+    return best;
+  }
+  function roundPlainNumber(value, digits) {
+    if (!isFiniteNum(value)) return null;
+    const factor = Math.pow(10, digits);
+    const rounded = Math.round(value * factor) / factor;
+    return Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+  }
+  function csvSafeCell(value) {
+    if (value === null || value === undefined) return "";
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) return "";
+      return String(Object.is(value, -0) ? 0 : value);
+    }
+    let text = String(value);
+    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+    if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+    return text;
+  }
+  function companyNameForLocalRow(localRow, card) {
+    const sources = [localRow, card];
+    for (let i = 0; i < sources.length; i++) {
+      const src = sources[i];
+      if (!src || typeof src !== "object") continue;
+      const candidates = [src.company_name, src.company, src.name];
+      for (let j = 0; j < candidates.length; j++) {
+        if (typeof candidates[j] === "string" && candidates[j].trim()) return candidates[j].trim();
+      }
+    }
+    return "";
+  }
+  function buildLocalAnalysisCsv(rows, localIndexResult, options) {
+    const list = Array.isArray(rows) ? rows : [];
+    const rowsByTicker = (localIndexResult && localIndexResult.rowsByTicker) || {};
+    const opts = options && typeof options === "object" ? options : {};
+    const cards = opts.cards && typeof opts.cards === "object" ? opts.cards : {};
+    const dataDate = (localIndexResult && typeof localIndexResult.session === "string" && localIndexResult.session.trim())
+      || (typeof opts.session === "string" ? opts.session.trim() : "");
+    const header = [
+      "Mã",
+      "Công ty",
+      "Ngành",
+      "P/E",
+      "ROE (%)",
+      "Doanh thu 9T (%)",
+      "Biên lãi gộp (%)",
+      "EV/Doanh thu",
+      "Nợ ròng/Vốn (%)",
+      "Dòng tiền KD (tỷ VND)",
+      "Ngày dữ liệu",
+      "Ghi chú",
+    ];
+    const lines = [header.map(csvSafeCell).join(",")];
+    for (let i = 0; i < list.length; i++) {
+      const rec = list[i];
+      if (!rec || typeof rec !== "object") continue;
+      const ticker = String(rec.ticker || "").trim();
+      const localRow = localRowForTicker(rowsByTicker, ticker);
+      const card = cards[ticker] || cards[ticker.toUpperCase()] || null;
+      const metrics = localRow && localRow.metrics && typeof localRow.metrics === "object" ? localRow.metrics : {};
+      const rev = localRow && localRow.reviewed_revenue && typeof localRow.reviewed_revenue === "object" ? localRow.reviewed_revenue : {};
+      const debt = reviewedDebtOf(localRow) || {};
+      const pe = metrics.pe_ttm && isFiniteNum(metrics.pe_ttm.value) ? metrics.pe_ttm : null;
+      const roe = metrics.roe_ttm && isFiniteNum(metrics.roe_ttm.value) ? metrics.roe_ttm : null;
+      const evs = metrics.ev_sales && isFiniteNum(metrics.ev_sales.value) ? metrics.ev_sales : null;
+      const refLabels = [];
+      if (pe && pe.screen_eligible !== true) refLabels.push("P/E");
+      if (roe && roe.screen_eligible !== true) refLabels.push("ROE");
+      if (evs && evs.screen_eligible !== true) refLabels.push("EV/Doanh thu");
+      const industry = localIndexIndustryLabel(localRow) || sectorDisplayLabel(rec.sector);
+      const note = refLabels.length ? `Tham khảo: ${refLabels.join(", ")}` : "";
+      const rowCells = [
+        ticker,
+        companyNameForLocalRow(localRow, card),
+        industry,
+        pe ? roundPlainNumber(pe.value, 4) : null,
+        roe ? roundPlainNumber(roe.value * 100, 4) : null,
+        isFiniteNum(rev.ytd_growth) ? roundPlainNumber(rev.ytd_growth * 100, 4) : null,
+        isFiniteNum(rev.ytd_gross_margin) ? roundPlainNumber(rev.ytd_gross_margin * 100, 4) : null,
+        evs ? roundPlainNumber(evs.value, 4) : null,
+        isFiniteNum(debt.net_debt_to_equity) ? roundPlainNumber(debt.net_debt_to_equity * 100, 4) : null,
+        isFiniteNum(debt.operating_cash_flow_vnd) ? roundPlainNumber(debt.operating_cash_flow_vnd / 1e9, 4) : null,
+        dataDate,
+        note,
+      ];
+      lines.push(rowCells.map(csvSafeCell).join(","));
+    }
+    return `\uFEFF${lines.join("\r\n")}`;
+  }
+  function localAnalysisCsvFilename(session) {
+    const clean = String(session || "").trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+    return clean ? `danh-sach-loc-${clean}.csv` : "danh-sach-loc.csv";
+  }
+  function analysisEmptyRowHtml(localActive, viewMode, suggestion) {
+    const colspan = analysisColumnCount(localActive, viewMode);
+    if (localActive && suggestion && suggestion.key && isFiniteNum(suggestion.count) && suggestion.count > 0) {
+      const label = String(suggestion.label || "");
+      const countText = Math.round(suggestion.count).toLocaleString("vi-VN");
+      return `<tr data-analysis-empty="true"><td colspan="${colspan}" class="cockpit-note text-center py-3"><div>Không có công ty nào khớp bộ lọc hiện tại.</div><div class="ws-local-empty-suggestion mt-2" data-empty-suggestion="true"><span>Nếu bỏ bộ lọc <strong>${escHtml(label)}</strong> sẽ có ${escHtml(countText)} công ty phù hợp.</span> <button type="button" class="btn btn-sm btn-outline-light ws-local-remove-filter-btn" data-remove-local-filter="${escHtml(suggestion.key)}">Bỏ bộ lọc ${escHtml(label)}</button></div></td></tr>`;
+    }
+    return `<tr data-analysis-empty="true"><td colspan="${colspan}" class="cockpit-note text-center py-3">Không có công ty nào khớp bộ lọc hiện tại.</td></tr>`;
   }
   function compactDecisionFullText(rec) {
     const postureCard = {
@@ -986,6 +1292,20 @@
     const overviewHtml = industries.length
       ? `<details class="ws-industry-overview" id="ws-local-industry-overview" data-industry-overview="true"><summary class="ws-industry-overview-summary">Các ngành đang ở mức nào</summary><div class="ws-industry-overview-body" id="ws-local-industry-overview-body"></div></details>`
       : "";
+    const activePresetId = typeof opts.activePresetId === "string"
+      ? opts.activePresetId
+      : matchingLocalPresetId(opts.filters, opts.sortKey, opts.sortDir);
+    const activePreset = LOCAL_ANALYSIS_PRESETS.find((p) => p.id === activePresetId) || null;
+    const presetsHtml = `<div class="ws-local-presets" data-local-presets="true">
+      <div class="ws-local-presets-row" role="group" aria-labelledby="ws-local-presets-label">
+        <span id="ws-local-presets-label" class="ws-local-presets-label">Câu hỏi có sẵn</span>
+        ${LOCAL_ANALYSIS_PRESETS.map((p) => {
+          const isAct = activePreset && activePreset.id === p.id;
+          return `<button type="button" class="btn btn-sm ws-local-preset-btn${isAct ? " is-active" : ""}" data-local-preset="${escHtml(p.id)}" aria-pressed="${isAct ? "true" : "false"}">${escHtml(p.label)}</button>`;
+        }).join("")}
+      </div>
+      <p id="ws-local-preset-desc" class="cockpit-note ws-local-preset-desc mb-0"${activePreset ? "" : " hidden"}>${activePreset ? escHtml(activePreset.description) : ""}</p>
+    </div>`;
     const industryBarHtml = industries.length
       ? `<div class="ws-local-industry-bar" data-local-filter-group="industry"><label class="ws-local-field ws-local-industry-field" for="ws-local-industry"><span>Ngành</span><select id="ws-local-industry" class="form-select form-select-sm"><option value="">Tất cả ngành</option>${industries.map((ind) => {
           const isSel = selectedKey && ind.key === selectedKey;
@@ -994,6 +1314,7 @@
       : "";
     return `<div class="ws-local-screen" data-local-screen="true">
       ${overviewHtml}
+      ${presetsHtml}
       ${industryBarHtml}
       <div class="ws-local-screen-groups">
         <fieldset class="ws-local-group" data-local-filter-group="valuation">
@@ -1009,6 +1330,7 @@
           <legend class="ws-local-group-title">Tăng trưởng</legend>
           <div class="ws-local-screen-fields">
             <label class="ws-local-field" for="ws-local-min-growth"><span>Doanh thu tăng ít nhất (%)</span><input id="ws-local-min-growth" type="number" step="any" class="form-control form-control-sm" placeholder="VD: 15"></label>
+            <label class="ws-local-field" for="ws-local-max-growth"><span>Doanh thu tăng tối đa (%)</span><input id="ws-local-max-growth" type="number" step="any" class="form-control form-control-sm" placeholder="VD: -10"></label>
             <label class="ws-local-check" for="ws-local-improving-margin"><input id="ws-local-improving-margin" type="checkbox"><span>Biên lãi gộp cải thiện</span></label>
           </div>
         </fieldset>
@@ -1025,6 +1347,7 @@
       <div class="ws-local-screen-meta">
         <span id="ws-local-screen-count" class="badge-soft bs-blue" aria-live="polite">${escHtml(formatLocalMatchCount(matchCount))}</span>
         <button type="button" id="ws-local-screen-reset" class="btn btn-sm btn-outline-light">Đặt lại</button>
+        <button type="button" id="ws-local-export-csv" class="btn btn-sm btn-outline-light">Tải danh sách (CSV)</button>
         <div class="ws-local-view-switch" role="group" aria-labelledby="ws-local-view-label" data-analysis-view-switch="true">
           <span id="ws-local-view-label" class="ws-local-view-label">Hiển thị</span>
           <div class="ws-local-view-group">
@@ -2288,33 +2611,84 @@
       let INDUSTRY_OVERVIEW_INDEX = null;
       let INDUSTRY_OVERVIEW_ROWS = null;
       const INDUSTRY_OVERVIEW_SORT = { key: "", dir: "" };
+      let LOCAL_LAST_ANALYSIS_ROWS = [];
+      let LOCAL_PRESET_BUTTONS = [];
       const LOCAL_ANALYSIS_STATE = {
-        filters: {
-          industry: "",
-          minRevenueGrowthPct: "",
-          improvingGrossMargin: false,
-          includeReference: false,
-          maxPe: "",
-          minRoePct: "",
-          maxEvSales: "",
-          maxNetDebtToEquityPct: "",
-          positiveOperatingCashFlow: false,
-          ocfAtLeastHalfPbt: false,
-        },
+        filters: defaultLocalAnalysisFilters(""),
         sortKey: "",
         sortDir: "",
         viewMode: readLocalAnalysisView(),
       };
 
-      function syncIndustryParam(industryValue) {
+      function syncLocalAnalysisParams() {
         try {
           if (!window.history || typeof window.history.replaceState !== "function") return;
-          const url = new URL(window.location.href);
-          const clean = typeof industryValue === "string" ? industryValue.trim() : "";
-          if (clean) url.searchParams.set("industry", clean);
-          else url.searchParams.delete("industry");
+          const url = applyLocalAnalysisParamsToUrl(window.location.href, LOCAL_ANALYSIS_STATE);
           window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
         } catch (_) {}
+      }
+
+      function syncLocalAnalysisInputsFromState() {
+        for (let i = 0; i < LOCAL_ANALYSIS_FILTER_META.length; i++) {
+          const meta = LOCAL_ANALYSIS_FILTER_META[i];
+          const el = document.getElementById(meta.inputId);
+          if (!el) continue;
+          if (meta.kind === "check") el.checked = Boolean(LOCAL_ANALYSIS_STATE.filters[meta.key]);
+          else el.value = LOCAL_ANALYSIS_STATE.filters[meta.key] || "";
+        }
+      }
+
+      function syncLocalPresetUi() {
+        const activeId = matchingLocalPresetId(
+          LOCAL_ANALYSIS_STATE.filters,
+          LOCAL_ANALYSIS_STATE.sortKey,
+          LOCAL_ANALYSIS_STATE.sortDir
+        );
+        const activePreset = LOCAL_ANALYSIS_PRESETS.find((p) => p.id === activeId) || null;
+        LOCAL_PRESET_BUTTONS.forEach((btn) => {
+          if (!btn) return;
+          const isAct = Boolean(activePreset && btn.dataset && btn.dataset.localPreset === activePreset.id);
+          if (btn.classList && typeof btn.classList.toggle === "function") btn.classList.toggle("is-active", isAct);
+          if (typeof btn.setAttribute === "function") btn.setAttribute("aria-pressed", isAct ? "true" : "false");
+        });
+        const desc = document.getElementById("ws-local-preset-desc");
+        if (desc) {
+          desc.textContent = activePreset ? activePreset.description : "";
+          desc.hidden = !activePreset;
+        }
+      }
+
+      function downloadLocalAnalysisCsv() {
+        if (!WORKSPACE || !LOCAL_INDEX_RESULT || LOCAL_INDEX_RESULT.ok !== true) return;
+        const csv = buildLocalAnalysisCsv(LOCAL_LAST_ANALYSIS_ROWS, LOCAL_INDEX_RESULT, {
+          cards: WORKSPACE.cards,
+          session: WORKSPACE.as_of_session,
+        });
+        const filename = localAnalysisCsvFilename(LOCAL_INDEX_RESULT.session || WORKSPACE.as_of_session);
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const link = document.createElement("a");
+        const canObjUrl = typeof URL !== "undefined" && typeof URL.createObjectURL === "function";
+        const href = canObjUrl ? URL.createObjectURL(blob) : "";
+        link.href = href;
+        link.download = filename;
+        if (typeof link.setAttribute === "function") link.setAttribute("download", filename);
+        if (typeof link.click === "function") link.click();
+        if (canObjUrl && typeof URL.revokeObjectURL === "function") {
+          setTimeout(() => { try { URL.revokeObjectURL(href); } catch (_) {} }, 0);
+        }
+      }
+
+      function removeSingleLocalFilter(filterKey) {
+        const meta = LOCAL_ANALYSIS_FILTER_META.find((m) => m.key === filterKey && !m.relaxes);
+        if (!meta) return;
+        LOCAL_ANALYSIS_STATE.filters[meta.key] = meta.clearValue;
+        const el = document.getElementById(meta.inputId);
+        if (el) {
+          if (meta.kind === "check") el.checked = false;
+          else el.value = "";
+        }
+        syncLocalAnalysisParams();
+        renderAnalysisView();
       }
 
       function renderLocalIndustryOverviewBody() {
@@ -2328,7 +2702,7 @@
         LOCAL_ANALYSIS_STATE.filters.industry = next;
         const indSelect = document.getElementById("ws-local-industry");
         if (indSelect) indSelect.value = next;
-        syncIndustryParam(next);
+        syncLocalAnalysisParams();
         renderAnalysisView();
         if (opts && opts.scrollToTable) {
           const table = document.getElementById("analysis-table");
@@ -2393,8 +2767,32 @@
         host.innerHTML = analysisLocalControlsHtml(matchCount, LOCAL_ANALYSIS_STATE.viewMode, {
           industries: LOCAL_INDUSTRY_OPTIONS,
           selectedIndustry: LOCAL_ANALYSIS_STATE.filters.industry,
+          filters: LOCAL_ANALYSIS_STATE.filters,
+          sortKey: LOCAL_ANALYSIS_STATE.sortKey,
+          sortDir: LOCAL_ANALYSIS_STATE.sortDir,
         });
         LOCAL_CONTROLS_MOUNTED = true;
+        LOCAL_PRESET_BUTTONS = typeof host.querySelectorAll === "function"
+          ? Array.from(host.querySelectorAll("[data-local-preset]") || [])
+          : [];
+        syncLocalAnalysisInputsFromState();
+        host.addEventListener("click", (e) => {
+          const target = e && e.target;
+          const btn = target && typeof target.closest === "function" ? target.closest("[data-local-preset]") : null;
+          if (!btn || !btn.dataset) return;
+          const next = applyLocalPresetToState(
+            btn.dataset.localPreset,
+            LOCAL_ANALYSIS_STATE.filters,
+            LOCAL_ANALYSIS_STATE.sortKey,
+            LOCAL_ANALYSIS_STATE.sortDir
+          );
+          LOCAL_ANALYSIS_STATE.filters = next.filters;
+          LOCAL_ANALYSIS_STATE.sortKey = next.sortKey;
+          LOCAL_ANALYSIS_STATE.sortDir = next.sortDir;
+          syncLocalAnalysisInputsFromState();
+          syncLocalAnalysisParams();
+          renderAnalysisView();
+        });
         if (LOCAL_INDUSTRY_OPTIONS.length) {
           const indSelect = document.getElementById("ws-local-industry");
           if (indSelect) {
@@ -2445,6 +2843,7 @@
         }
         const nums = [
           ["ws-local-min-growth", "minRevenueGrowthPct"],
+          ["ws-local-max-growth", "maxRevenueGrowthPct"],
           ["ws-local-max-pe", "maxPe"],
           ["ws-local-min-roe", "minRoePct"],
           ["ws-local-max-ev-sales", "maxEvSales"],
@@ -2455,6 +2854,7 @@
           if (!el) return;
           el.addEventListener("input", () => {
             LOCAL_ANALYSIS_STATE.filters[key] = el.value;
+            syncLocalAnalysisParams();
             renderAnalysisView();
           });
         });
@@ -2469,9 +2869,14 @@
           if (!el) return;
           el.addEventListener("change", () => {
             LOCAL_ANALYSIS_STATE.filters[key] = Boolean(el.checked);
+            syncLocalAnalysisParams();
             renderAnalysisView();
           });
         });
+        const exportCsvBtn = document.getElementById("ws-local-export-csv");
+        if (exportCsvBtn) {
+          exportCsvBtn.addEventListener("click", () => downloadLocalAnalysisCsv());
+        }
         const viewSwitchButtons = [
           [document.getElementById("ws-analysis-view-compact"), "compact"],
           [document.getElementById("ws-analysis-view-full"), "full"],
@@ -2491,26 +2896,11 @@
         const resetBtn = document.getElementById("ws-local-screen-reset");
         if (resetBtn) {
           resetBtn.addEventListener("click", () => {
-            if (LOCAL_INDUSTRY_OPTIONS.length) {
-              LOCAL_ANALYSIS_STATE.filters.industry = "";
-              const indSelect = document.getElementById("ws-local-industry");
-              if (indSelect) indSelect.value = "";
-              syncIndustryParam("");
-            } else if (LOCAL_ANALYSIS_STATE.filters.industry) {
-              LOCAL_ANALYSIS_STATE.filters.industry = "";
-            }
-            nums.forEach(([id, key]) => {
-              LOCAL_ANALYSIS_STATE.filters[key] = "";
-              const el = document.getElementById(id);
-              if (el) el.value = "";
-            });
-            checks.forEach(([id, key]) => {
-              LOCAL_ANALYSIS_STATE.filters[key] = false;
-              const el = document.getElementById(id);
-              if (el) el.checked = false;
-            });
+            LOCAL_ANALYSIS_STATE.filters = defaultLocalAnalysisFilters("");
             LOCAL_ANALYSIS_STATE.sortKey = "";
             LOCAL_ANALYSIS_STATE.sortDir = "";
+            syncLocalAnalysisInputsFromState();
+            syncLocalAnalysisParams();
             renderAnalysisView();
           });
         }
@@ -2535,6 +2925,7 @@
             LOCAL_ANALYSIS_STATE.sortKey = "";
             LOCAL_ANALYSIS_STATE.sortDir = "";
           }
+          syncLocalAnalysisParams();
           renderAnalysisView();
         });
       }
@@ -2549,10 +2940,14 @@
           if (!LOCAL_INDUSTRY_URL_APPLIED) {
             LOCAL_INDUSTRY_URL_APPLIED = true;
             try {
-              const rawInd = new URLSearchParams(window.location.search).get("industry");
-              LOCAL_ANALYSIS_STATE.filters.industry = resolveIndustryFromQuery(rawInd, LOCAL_INDUSTRY_OPTIONS);
+              const parsed = localAnalysisStateFromQuery(window.location.search, LOCAL_INDUSTRY_OPTIONS);
+              LOCAL_ANALYSIS_STATE.filters = parsed.filters;
+              LOCAL_ANALYSIS_STATE.sortKey = parsed.sortKey;
+              LOCAL_ANALYSIS_STATE.sortDir = parsed.sortDir;
             } catch (_) {
-              LOCAL_ANALYSIS_STATE.filters.industry = "";
+              LOCAL_ANALYSIS_STATE.filters = defaultLocalAnalysisFilters("");
+              LOCAL_ANALYSIS_STATE.sortKey = "";
+              LOCAL_ANALYSIS_STATE.sortDir = "";
             }
           }
         }
@@ -2560,12 +2955,14 @@
         const rows = localActive
           ? filterAndSortAnalysisRows(baseRows, LOCAL_INDEX_RESULT, LOCAL_ANALYSIS_STATE)
           : baseRows;
+        if (localActive) LOCAL_LAST_ANALYSIS_ROWS = rows;
         const controlsHost = document.getElementById("analysis-local-controls");
         if (controlsHost) {
           if (localActive) {
             mountLocalAnalysisControls(rows.length);
             controlsHost.hidden = false;
             syncLocalAnalysisViewSwitch(viewMode);
+            syncLocalPresetUi();
             if (LOCAL_INDUSTRY_OPTIONS.length) {
               const indSelect = document.getElementById("ws-local-industry");
               if (indSelect) indSelect.value = LOCAL_ANALYSIS_STATE.filters.industry || "";
@@ -2604,7 +3001,7 @@
         document.getElementById("analysis-rows").innerHTML = localActive
           ? (rows.length
               ? rows.map((rec) => analysisRowHtml(rec, { localActive: true, localRow: localRowForTicker(LOCAL_INDEX_RESULT.rowsByTicker, rec.ticker), viewMode })).join("")
-              : analysisEmptyRowHtml(true, viewMode))
+              : analysisEmptyRowHtml(true, viewMode, suggestLocalFilterRemoval(baseRows, LOCAL_INDEX_RESULT.rowsByTicker, LOCAL_ANALYSIS_STATE.filters)))
           : rows.map((rec) => analysisRowHtml(rec)).join("");
         document.getElementById("analysis-row-count").textContent = `${rows.length} / ${Object.keys(WORKSPACE.cards).length}`;
         const cov = WORKSPACE.coverage || {};
@@ -3050,9 +3447,17 @@
         });
 
         document.getElementById("analysis-rows").addEventListener("click", (e) => {
-          const row = e.target.closest("tr[data-ticker]");
-          if (!row) return;
-          selectTicker(row.dataset.ticker, { openDrawer: true });
+          const target = e && e.target;
+          if (target && typeof target.closest === "function") {
+            const removeBtn = target.closest("[data-remove-local-filter]");
+            if (removeBtn && removeBtn.dataset) {
+              removeSingleLocalFilter(removeBtn.dataset.removeLocalFilter);
+              return;
+            }
+            const row = target.closest("tr[data-ticker]");
+            if (!row) return;
+            selectTicker(row.dataset.ticker, { openDrawer: true });
+          }
         });
 
         document.querySelectorAll(".ws-view-tab").forEach((tab) => {
@@ -3289,6 +3694,10 @@
     matchesLocalAnalysisFilters, sortAnalysisRows, filterAndSortAnalysisRows,
     LOCAL_INDUSTRY_OVERVIEW_COLUMNS, indexHasIndustry, collectLocalIndustries, resolveIndustryFromQuery,
     buildLocalIndustryOverview, sortLocalIndustryOverview, localIndustryOverviewHtml,
+    LOCAL_ANALYSIS_PRESETS, LOCAL_ANALYSIS_FILTER_META, LOCAL_ANALYSIS_QUERY_KEYS,
+    defaultLocalAnalysisFilters, localAnalysisStateFromQuery, applyLocalAnalysisParamsToUrl,
+    matchingLocalPresetId, applyLocalPresetToState, suggestLocalFilterRemoval,
+    csvSafeCell, buildLocalAnalysisCsv, localAnalysisCsvFilename,
     formatLocalMatchCount, analysisHeadHtml, analysisLocalCellsHtml, analysisLocalControlsHtml,
     rowSignalVelocityHtml, rowFlowPriceHtml,
     metricSlotHtml, investorMetricsGridHtml, metricValueHtml, unavailableText,

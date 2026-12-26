@@ -301,6 +301,16 @@
 .ws-local-field { display: grid; gap: .2rem; font-size: .72rem; color: var(--text-muted); margin: 0; min-width: 0; }
 .ws-local-field span { min-width: 0; overflow-wrap: anywhere; }
 .ws-local-field input, .ws-local-field select { width: 100%; min-width: 0; box-sizing: border-box; }
+.ws-local-presets { display: grid; gap: .35rem; min-width: 0; max-width: 100%; }
+.ws-local-presets-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; min-width: 0; max-width: 100%; }
+.ws-local-presets-label { font-size: .72rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--text-muted); margin-right: .15rem; white-space: nowrap; }
+.ws-local-preset-btn { border: 1px solid var(--border-soft); background: rgba(15, 23, 42, .25); color: var(--text); font-weight: 600; font-size: .78rem; padding: .3rem .65rem; border-radius: var(--radius-sm); cursor: pointer; }
+.ws-local-preset-btn:hover { color: var(--accent-text-strong); border-color: var(--border-medium); background: rgba(148, 163, 184, .1); }
+.ws-local-preset-btn.is-active { background: rgba(var(--primary-rgb), .24); color: var(--accent-text-strong); border-color: var(--border-active); }
+.ws-local-preset-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ws-local-preset-desc { font-size: .78rem; line-height: 1.35; overflow-wrap: anywhere; }
+.ws-local-empty-suggestion { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem; }
+.ws-local-remove-filter-btn { white-space: nowrap; }
 .ws-local-industry-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .75rem; min-width: 0; max-width: 100%; }
 .ws-local-industry-field { width: min(320px, 100%); }
 .ws-industry-overview { border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: rgba(15, 23, 42, .2); min-width: 0; max-width: 100%; }
@@ -366,6 +376,7 @@
 
 @media (max-width:768px) {
   .ws-local-view-btn { min-height: 40px; padding: .45rem .85rem; }
+  .ws-local-preset-btn, #ws-local-export-csv, .ws-local-remove-filter-btn { min-height: 40px; }
   #ws-local-screen-reset { min-height: 40px; }
   .ws-local-field input, .ws-local-field select { min-height: 40px; }
   .ws-industry-overview-summary { min-height: 40px; display: flex; align-items: center; }
