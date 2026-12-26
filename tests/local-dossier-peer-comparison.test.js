@@ -204,8 +204,8 @@ test("ties count half and round to nearest 5%", () => {
   assert.equal(byId.pb.positionText, "thấp hơn 50% số công ty");
   assert.equal(byId.roe_ttm.positionText, "thấp hơn 10% số công ty");
   assert.equal(byId.ev_sales.positionText, "thấp hơn 90% số công ty");
-  assert.equal(byId.ytd_growth.positionText, "thấp hơn 0% số công ty");
-  assert.equal(byId.ytd_gross_margin.positionText, "thấp hơn 100% số công ty");
+  assert.equal(byId.ytd_growth.positionText, "cao hơn hầu hết");
+  assert.equal(byId.ytd_gross_margin.positionText, "thấp hơn hầu hết");
 });
 
 test("fewer than 5 other companies: row shows 'Chưa đủ công ty để so sánh'; when NO row can be filled, block is left out", () => {
