@@ -1880,7 +1880,7 @@
       // the Cơ hội view. analysisEvidenceHtml/analysisRowHtml/analysisKpi are pure and live at
       // module scope (see above) so they're directly unit-testable, same as decisionCardHtml.
       let LOCAL_INDEX_RESULT = null;
-      let LOCAL_INDEX_REQUESTED = false;
+      let LOCAL_INDEX_PROMISE = null;
       let LOCAL_CONTROLS_MOUNTED = false;
       let LOCAL_SORT_BOUND = false;
       const LOCAL_ANALYSIS_STATE = {
@@ -1897,16 +1897,21 @@
       };
 
       function ensureLocalIndexLoaded() {
-        if (LOCAL_INDEX_REQUESTED || !WORKSPACE || !isLocalSurface()) return;
+        if (!WORKSPACE || !isLocalSurface()) return Promise.resolve(null);
+        if (LOCAL_INDEX_PROMISE) return LOCAL_INDEX_PROMISE;
         const vc = getValuationCoverage();
-        if (!vc || typeof vc.loadLocalIndex !== "function") return;
-        LOCAL_INDEX_REQUESTED = true;
-        vc.loadLocalIndex(WORKSPACE.as_of_session)
+        if (!vc || typeof vc.loadLocalIndex !== "function") return Promise.resolve(null);
+        LOCAL_INDEX_PROMISE = vc.loadLocalIndex(WORKSPACE.as_of_session)
           .then((res) => {
             LOCAL_INDEX_RESULT = res && res.ok === true ? res : null;
             if (WORKSPACE_VIEW === "explore") renderAnalysisView();
+            return LOCAL_INDEX_RESULT;
           })
-          .catch(() => { LOCAL_INDEX_RESULT = null; });
+          .catch(() => {
+            LOCAL_INDEX_RESULT = null;
+            return null;
+          });
+        return LOCAL_INDEX_PROMISE;
       }
 
       function mountLocalAnalysisControls(matchCount) {
@@ -2362,6 +2367,8 @@
             setView: (view) => setView(view, { focus: true }),
             openDrawer: (t) => selectTicker(t, { openDrawer: true }),
             openDossier,
+            getLocalIndex: () => LOCAL_INDEX_RESULT,
+            loadLocalIndex: ensureLocalIndexLoaded,
             localCaseNoticeHtml: (t) => (caseDesk ? caseDesk.dossierNoticeHtml(caseDesk.currentModel(), t, WORKSPACE) : ""),
           });
         }
@@ -2688,7 +2695,7 @@
     cssEscapeSelector,
     analysisRecord, analysisRows, analysisRowHtml, analysisEvidenceHtml,
     LOCAL_ANALYSIS_SORT_KEYS, LOCAL_ANALYSIS_READING_NOTE,
-    formatLocalRevenueGrowth, formatLocalGrossMargin, formatLocalEvSales,
+    formatLocalRevenueGrowth, formatLocalGrossMargin, formatLocalMetric, formatLocalEvSales, localRowForTicker,
     matchesLocalAnalysisFilters, sortAnalysisRows, filterAndSortAnalysisRows,
     formatLocalMatchCount, analysisHeadHtml, analysisLocalCellsHtml, analysisLocalControlsHtml,
     rowSignalVelocityHtml, rowFlowPriceHtml,
