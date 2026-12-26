@@ -214,3 +214,40 @@
   .wb-local-table td.wb-num-cell,
   .wb-local-table thead th:not(.wb-sticky-col) { min-width: 88px; white-space: nowrap; }
 }
+
+/* LOCAL private "So với cùng ngành" peer comparison block in dossier view */
+#ws-view-dossier,
+#wb-dossier,
+.wb-overview,
+.wb-brief,
+.wb-brief-peer { min-width: 0; max-width: 100%; }
+.wb-brief-peer { grid-column: 1 / -1; }
+.wb-peer-meta,
+.wb-peer-note { margin: 0 0 .45rem; overflow-wrap: anywhere; }
+.wb-peer-note { margin: .5rem 0 0; }
+.wb-peer-actions { margin-top: .45rem; }
+.wb-peer-link { overflow-wrap: anywhere; white-space: normal; }
+.wb-table.wb-peer-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
+.wb-peer-table th.wb-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: var(--mg-solid, var(--surface, #0b101a));
+  box-shadow: 2px 0 6px rgba(0, 0, 0, 0.25);
+}
+.wb-peer-table thead th.wb-sticky-col { z-index: 5; }
+.wb-peer-table tbody th.wb-sticky-col {
+  top: auto;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.wb-peer-pos { white-space: nowrap; }
+@media (max-width: 480px) {
+  .wb-peer-table th.wb-sticky-col { white-space: normal; min-width: 112px; max-width: 136px; line-height: 1.3; }
+  .wb-peer-table td.wb-num-cell,
+  .wb-peer-table thead th:not(.wb-sticky-col) { min-width: 78px; white-space: nowrap; }
+  .wb-peer-table td.wb-peer-pos { min-width: 148px; }
+}

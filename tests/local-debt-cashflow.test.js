@@ -751,6 +751,8 @@ test("LOCAL screening & comparison pages work cleanly when index has no reviewed
   screen.element("ws-local-positive-ocf").checked = true;
   screen.element("ws-local-positive-ocf").dispatch("change");
   assert.equal(screen.element("ws-local-screen-count").textContent, "0 công ty phù hợp");
+  assert.match(screen.element("analysis-rows").innerHTML, /colspan="9"/);
+  screen.element("ws-analysis-view-full").dispatch("click");
   assert.match(screen.element("analysis-rows").innerHTML, /colspan="13"/);
   screen.element("ws-local-screen-reset").dispatch("click");
   assert.equal(screen.element("ws-local-screen-count").textContent, "8 công ty phù hợp");
