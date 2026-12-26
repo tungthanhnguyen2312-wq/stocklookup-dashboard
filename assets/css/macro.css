@@ -11,39 +11,6 @@
    hơn viewport thay vì co lại đúng breakpoint, gây tràn ngang ở tablet (~768px). */
 .macro-page > * { min-width: 0; }
 
-.macro-hero {
-  overflow: hidden;
-  border-color: rgba(var(--primary-rgb), 0.2);
-}
-
-.macro-hero-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(320px, 0.8fr);
-  gap: 2rem;
-  align-items: end;
-  padding: 1.5rem;
-}
-
-.macro-hero h1 {
-  margin: 0;
-  font-size: clamp(2rem, 4vw, 3.5rem);
-  line-height: 1;
-  letter-spacing: -0.045em;
-}
-
-.macro-subtitle {
-  max-width: 64ch;
-  margin: 0.75rem 0 1rem;
-  color: var(--text-secondary);
-  font-size: 0.95rem;
-}
-
-.macro-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
 .macro-meta {
   display: grid;
   gap: 0.7rem;
@@ -326,7 +293,6 @@
 .macro-table-empty { padding: 2rem !important; color: var(--text-muted) !important; text-align: center; }
 
 @media (max-width: 1024px) {
-  .macro-hero-body { grid-template-columns: 1fr; gap: 1.25rem; }
   .macro-meta { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .macro-meta > div { display: block; padding: 0 0.65rem 0 0; border-right: 1px solid var(--border-soft); border-bottom: 0; }
   .macro-meta > div:last-child { border-right: 0; }
@@ -335,7 +301,6 @@
 
 @media (max-width: 768px) {
   .macro-page { gap: 1.2rem; }
-  .macro-hero-body { padding: 1.1rem; }
   .macro-meta { grid-template-columns: 1fr; }
   .macro-meta > div { display: grid; grid-template-columns: 8.5rem 1fr; padding: 0 0 0.65rem; border-right: 0; border-bottom: 1px solid var(--border-soft); }
   .macro-meta dd { margin: 0; text-align: right; }
