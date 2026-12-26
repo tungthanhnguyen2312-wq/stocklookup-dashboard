@@ -1502,8 +1502,79 @@
     },
   });
 
+  // Short display name for a company from the private local valuation index.
+  // Drops leading/trailing Vietnamese legal forms while keeping "Tổng Công ty"
+  // and reducing "Ngân hàng Thương mại Cổ phần" to "Ngân hàng". Never returns
+  // empty when given a non-empty name.
+  function shortCompanyName(fullName) {
+    const original = String(fullName ?? "").replace(/\s+/g, " ").trim();
+    if (!original) return "";
+    let out = typeof original.normalize === "function" ? original.normalize("NFC") : original;
+    // Strip trailing legal form (e.g. "- CTCP", "- Công ty Cổ phần").
+    const withoutTrailing = out
+      .replace(/\s*[-–—]\s*(?:công\s+ty\s+cổ\s+phần|ctcp)\.?$/i, "")
+      .trim();
+    if (withoutTrailing) out = withoutTrailing;
+    // Simplify leading bank legal form to "Ngân hàng".
+    if (/^ngân\s+hàng\s+(?:thương\s+mại\s+cổ\s+phần|tmcp)(?=\s|$)/i.test(out)) {
+      const bankShort = out
+        .replace(/^ngân\s+hàng\s+(?:thương\s+mại\s+cổ\s+phần|tmcp)(?=\s|$)/i, "Ngân hàng")
+        .replace(/\s+/g, " ")
+        .trim();
+      return bankShort || original;
+    }
+    // Strip leading "Công ty Cổ phần" / "CTCP" (keeps "Tổng Công ty").
+    const withoutLeading = out
+      .replace(/^(?:công\s+ty\s+cổ\s+phần|ctcp)(?=\s|$)/i, "")
+      .replace(/^[\s\-–—,:;]+|[\s\-–—,:;]+$/g, "")
+      .trim();
+    return withoutLeading || out || original;
+  }
+
+  // Case-insensitive, Vietnamese-accent-free normalization for search matching (đ/Đ = d).
+  function normalizeSearchText(value) {
+    const raw = String(value ?? "");
+    if (!raw) return "";
+    const decomposed = typeof raw.normalize === "function" ? raw.normalize("NFD") : raw;
+    return decomposed
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[đĐ]/g, "d")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  // Match rank for ticker + optional company name:
+  //   0: exact ticker
+  //   1: ticker prefix
+  //   2: company name word prefix (accent-insensitive)
+  //   3: company name contains (accent-insensitive)
+  //   4: ticker contains
+  //  -1: no match (or empty query)
+  function companyNameMatchRank(ticker, companyName, query) {
+    const qNorm = normalizeSearchText(query);
+    if (!qNorm) return -1;
+    const tkNorm = normalizeSearchText(ticker);
+    if (tkNorm) {
+      if (tkNorm === qNorm) return 0;
+      if (tkNorm.startsWith(qNorm)) return 1;
+    }
+    const nameNorm = normalizeSearchText(companyName);
+    if (nameNorm) {
+      const qWords = qNorm.replace(/[^a-z0-9]+/g, " ").trim();
+      const nameWords = nameNorm.replace(/[^a-z0-9]+/g, " ").trim();
+      if (qWords && (" " + nameWords).includes(" " + qWords)) return 2;
+      if (nameNorm.includes(qNorm)) return 3;
+    }
+    if (tkNorm && tkNorm.includes(qNorm)) return 4;
+    return -1;
+  }
+
   return {
     signClass,
+    shortCompanyName,
+    normalizeSearchText,
+    companyNameMatchRank,
     normalizeExchange,
     displayExchange,
     displayRowExchange,

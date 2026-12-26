@@ -8,6 +8,8 @@
 .wb-overview-head { display: flex; justify-content: space-between; gap: .75rem; align-items: flex-start; flex-wrap: wrap; }
 .wb-dossier-title { margin: 0; font-family: var(--font-mono, monospace); letter-spacing: .04em; font-size: 1.35rem; }
 .wb-dossier-title span { font-family: var(--font-sans, inherit); letter-spacing: 0; font-size: .82rem; font-weight: 500; color: var(--text-muted); }
+.wb-dossier-company { margin-top: .15rem; font-size: .88rem; font-weight: 500; color: var(--text-muted); line-height: 1.3; }
+.wb-compare-company { font-family: var(--font-sans, inherit); font-size: .68rem; font-weight: 400; letter-spacing: 0; color: var(--text-muted); line-height: 1.2; max-width: 120px; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wb-dossier-title:focus { outline: none; }
 .wb-dossier-title:focus-visible, #wb-compare-heading:focus-visible, #wb-journal-heading:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .wb-posture { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
