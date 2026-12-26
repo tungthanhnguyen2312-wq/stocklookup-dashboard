@@ -1055,9 +1055,15 @@
     const valuation = valuationBlock(c, context.localValuation);
     const gaps = gapsBlock(c, fundamentals, valuation, qctx);
     const localPeerComparison = buildLocalPeerComparison(ticker, c, context);
+    const session = str(c.as_of_session) || context.session || null;
+    const validLocal = resolveValidLocalIndex(context.localIndex, session);
+    const localRow = (context.localValuation && context.localValuation.ok === true && context.localValuation.row)
+      ? context.localValuation.row
+      : (validLocal ? localRowLookup(validLocal.rowsByTicker, ticker) : null);
+    const quickRead = buildQuickRead(ticker, c, { localRow, localPeerComparison, session });
     return {
       ticker,
-      session: str(c.as_of_session) || context.session || null,
+      session,
       sector: { raw: str(c.sector), label: sectorDisplay(c.sector), industry: industryOf(c.sector) },
       entityClass: entityClassOf(c),
       posture,
@@ -1068,6 +1074,7 @@
       fundamentals,
       valuation,
       localPeerComparison,
+      quickRead,
       conditions: conditionsBlock(c),
       gaps,
       questions: gaps.map((g) => g.question),
@@ -1470,14 +1477,16 @@
         ${b.trend.rs ? `<li><span class="wb-watch-role">So với thị trường</span> <b>${h(b.trend.rs)}</b></li>` : ""}
         ${b.trend.leadership ? `<li><span class="wb-watch-role">Vị thế của ngành</span> <b>${h(b.trend.leadership)}</b></li>` : ""}</ul>
       ${b.trend.differ ? '<p class="wb-brief-foot" data-two-lenses="true">Đây là hai cách nhìn khác nhau: xu hướng nói về đường đi của chính giá cổ phiếu, còn "so với thị trường" là sức mạnh tương đối so với các mã khác trong cùng thời gian. Hai kết quả có thể khác nhau và không gộp thành một kết luận.</p>' : ""}`);
-    const peerComparison = localPeerComparisonHtml(m, { publicationSurface: surface });
-    return `<section class="wb-overview" aria-labelledby="wb-dossier-heading" data-dossier-ticker="${h(m.ticker)}" data-publication-surface="${h(surface)}">
+    const peerComparison = localPeerComparisonHtml(m, { publicationSurface: surface, foldState: opts && opts.foldState, compactPhone: opts && opts.compactPhone });
+    const quickReadMarkup = quickReadHtml(m, { publicationSurface: surface });
+    return `<section class="wb-overview" id="wb-overview" aria-labelledby="wb-dossier-heading" data-dossier-ticker="${h(m.ticker)}" data-publication-surface="${h(surface)}">
       <div class="wb-overview-head">
         <div><div class="section-eyebrow">Hồ sơ cổ phiếu · phiên ${h(m.session || "—")}</div>
           <h2 id="wb-dossier-heading" class="wb-dossier-title" tabindex="-1">${h(m.ticker)} <span>${h(m.sector.label)}</span></h2></div>
         <div class="wb-posture">${p.html} ${p.evidenceCurrencyHtml}</div>
       </div>
       ${m.freshness.sessionMismatch ? `<div class="vs-alert vs-alert-warning" role="status">Dữ liệu chi tiết thuộc phiên ${h(m.freshness.cardSession)}, khác phiên đang hiển thị ${h(m.freshness.indexSession)}. Không ghép hai phiên.</div>` : ""}
+      ${quickReadMarkup}
       <div class="wb-lead" data-brief="situation">
         <h3 class="wb-brief-title">Tình hình hiện tại</h3>
         <p class="wb-lead-text"><strong>${h(b.postureLabel)}.</strong> ${h(b.meaning)}</p>
@@ -1735,6 +1744,431 @@
     </div>`;
   }
 
+  const FOLD_STORAGE_KEY = "wb.dossier.fold.v1";
+  const QUICK_READ_NCI_LARGE_SHARE = 0.10;
+  const FOLDABLE_SECTIONS = new Set([
+    "wb-sec-evidence",
+    "wb-sec-conditions",
+    "wb-sec-posture",
+    "wb-sec-technical",
+    "wb-sec-fundamentals",
+    "wb-sec-valuation",
+    "wb-sec-questions",
+    "wb-sec-freshness",
+    "wb-sec-history",
+    "wb-sec-provenance",
+  ]);
+  const QUICK_READ_SKIP_EQ_CODES = new Set([
+    "EARNINGS_QUALITY:REVIEWED_TTM_BRIDGE_ONLY",
+    "EARNINGS_QUALITY:NOT_EVALUATED",
+  ]);
+
+  function isCompactPhone(opts) {
+    if (opts && typeof opts.compactPhone === "boolean") return opts.compactPhone;
+    if (typeof window === "undefined") return false;
+    try {
+      if (typeof window.matchMedia === "function") return Boolean(window.matchMedia("(max-width: 480px)").matches);
+      return Number(window.innerWidth) > 0 && Number(window.innerWidth) <= 480;
+    } catch (err) {
+      return false;
+    }
+  }
+  function loadFoldState(storage) {
+    const out = {};
+    try {
+      const store = storage || (typeof window !== "undefined" ? window.sessionStorage : null);
+      if (!store || typeof store.getItem !== "function") return out;
+      const raw = store.getItem(FOLD_STORAGE_KEY);
+      if (!raw) return out;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
+      Object.keys(parsed).forEach((k) => {
+        if (typeof parsed[k] === "boolean") out[k] = parsed[k];
+      });
+    } catch (err) {
+      return out;
+    }
+    return out;
+  }
+  function saveFoldState(id, isOpen, storage) {
+    if (!id) return false;
+    try {
+      const store = storage || (typeof window !== "undefined" ? window.sessionStorage : null);
+      if (!store || typeof store.setItem !== "function") return false;
+      const state = loadFoldState(store);
+      state[id] = Boolean(isOpen);
+      store.setItem(FOLD_STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+  function resolveFoldOpen(id, defaultOpen, foldState, compactPhone) {
+    if (foldState && Object.prototype.hasOwnProperty.call(foldState, id) && typeof foldState[id] === "boolean") {
+      return foldState[id];
+    }
+    if (compactPhone && (id === "wb-dossier-peer" || FOLDABLE_SECTIONS.has(id))) {
+      return false;
+    }
+    return Boolean(defaultOpen);
+  }
+  function dossierConditionsCount(m) {
+    const c = obj(m && m.conditions);
+    return arr(c.confirmation).length
+      + arr(c.invalidation).length
+      + arr(c.weakening).length
+      + (c.reference ? 1 : 0)
+      + (c.fundamentalInvalidation ? 1 : 0);
+  }
+  function dossierSections(m, opts) {
+    if (!m) return [];
+    const o = opts || {};
+    const surface = resolvePublicationSurface(o);
+    const local = surface === "LOCAL";
+    const entry = o.journalEntry || null;
+    const ev = obj(m.evidence);
+    const out = [];
+    if (local && m.quickRead && m.quickRead.ok && arr(m.quickRead.items).length > 0) {
+      out.push({ id: "wb-quick-read", label: "Đọc nhanh" });
+    }
+    out.push({ id: "wb-overview", label: "Tổng quan" });
+    if (local && m.localPeerComparison && m.localPeerComparison.ok === true && m.localPeerComparison.filledRows > 0) {
+      out.push({ id: "wb-dossier-peer", label: "Cùng ngành" });
+    }
+    if (arr(ev.support).length + arr(ev.counter).length + arr(ev.neutral).length > 0) {
+      out.push({ id: "wb-sec-evidence", label: "Bằng chứng" });
+    }
+    if (dossierConditionsCount(m) > 0) {
+      out.push({ id: "wb-sec-conditions", label: "Điều kiện" });
+    }
+    if (m.posture || m.strategy) {
+      out.push({ id: "wb-sec-posture", label: "Trạng thái" });
+    }
+    const tech = obj(m.technical);
+    const liq = obj(tech.liquidity);
+    if (tech.entryState || tech.entryAction || tech.price !== null || tech.priceRedacted || liq.readiness || liq.volume !== null || liq.volumeRedacted || obj(tech.market).breadth || obj(tech.market).leadership) {
+      out.push({ id: "wb-sec-technical", label: "Kỹ thuật" });
+    }
+    const fund = obj(m.fundamentals);
+    if (arr(fund.establishes).length + arr(fund.unavailable).length + arr(fund.unavailableStates).length + arr(fund.limitations).length > 0) {
+      out.push({ id: "wb-sec-fundamentals", label: "Tài chính" });
+    }
+    const val = obj(m.valuation);
+    const hasLocalVal = local && obj(val.local).metrics && arr(val.local.metrics).length > 0;
+    if (hasLocalVal || arr(val.establishes).length + arr(val.withheld).length + arr(val.unavailable).length > 0 || val.relativeState || val.displayState) {
+      out.push({ id: "wb-sec-valuation", label: "Định giá" });
+    }
+    if (arr(m.gaps).length > 0) {
+      out.push({ id: "wb-sec-questions", label: "Câu hỏi" });
+    }
+    if (arr(obj(m.freshness).axes).length > 0) {
+      out.push({ id: "wb-sec-freshness", label: "Độ mới" });
+    }
+    if (entry) {
+      out.push({ id: "wb-sec-notes", label: "Ghi chú" });
+    }
+    if (o.historyHtml) {
+      out.push({ id: "wb-sec-history", label: "Lịch sử" });
+    }
+    if (arr(m.provenance).length > 0) {
+      out.push({ id: "wb-sec-provenance", label: "Nguồn" });
+    }
+    return out;
+  }
+  function sectionNavHtml(m, opts) {
+    const sections = dossierSections(m, opts);
+    if (sections.length < 2) return "";
+    return `<nav class="wb-secnav" aria-label="Mục trong hồ sơ"><div class="wb-secnav-list">${sections.map((s, idx) =>
+      `<a class="wb-secnav-chip" href="#${h(s.id)}" data-wb-secnav-link="${h(s.id)}" data-wb-open-section="${h(s.id)}"${idx === 0 ? ' aria-current="location"' : ""}>${h(s.label)}</a>`
+    ).join("")}</div></nav>`;
+  }
+
+  function qrFmtNum(value, digits, fixed) {
+    if (!isFiniteNum(value)) return "—";
+    const rounded = Math.round(value * Math.pow(10, digits)) / Math.pow(10, digits);
+    const norm = Object.is(rounded, -0) || rounded === 0 ? 0 : value;
+    return norm.toLocaleString("vi-VN", {
+      minimumFractionDigits: fixed ? digits : 0,
+      maximumFractionDigits: digits,
+    });
+  }
+  function qrFormatPeriod(raw) {
+    const s = str(raw).trim();
+    if (!s) return "";
+    if (/^\d{4}-Q[1-4]$/i.test(s)) return `kỳ ${s}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `ngày ${s}`;
+    return `kỳ ${s}`;
+  }
+  function qrIsUsableSection(sec) {
+    if (!sec || typeof sec !== "object" || Array.isArray(sec)) return false;
+    if (sec.usable === false || sec.screen_eligible === false) return false;
+    const status = str(sec.status).trim();
+    if (status && /^(UNAVAILABLE|BLOCKED|NOT_AVAILABLE|INCOMPATIBLE)$/i.test(status)) return false;
+    return true;
+  }
+  function quickReadPeerSentence(peerComparison) {
+    if (!peerComparison || peerComparison.ok !== true || !Array.isArray(peerComparison.rows)) return null;
+    const order = ["pe_ttm", "pb", "ev_sales"];
+    let chosen = null;
+    for (let i = 0; i < order.length; i++) {
+      const r = peerComparison.rows.find((row) => row && row.id === order[i]);
+      if (r && r.enoughPeers === true && r.ownEligible === true && !r.ownMissing
+          && isFiniteNum(r.ownValue) && isFiniteNum(r.median) && str(r.periodEnd).trim()) {
+        chosen = r;
+        break;
+      }
+    }
+    if (!chosen) return null;
+    const diff = chosen.ownValue - chosen.median;
+    const cmp = Math.abs(diff) <= 1e-9
+      ? `ngang bằng trung vị ngành ${chosen.medianText}`
+      : (diff < 0 ? `thấp hơn trung vị ngành ${chosen.medianText}` : `cao hơn trung vị ngành ${chosen.medianText}`);
+    return {
+      id: "peer_multiple",
+      text: `${chosen.label} kỳ ${str(chosen.periodEnd).trim()} là ${chosen.ownText}, ${cmp} (${chosen.peerCount.toLocaleString("vi-VN")} công ty cùng ngành).`,
+      target: "wb-dossier-peer",
+      linkLabel: "Xem so sánh ngành",
+    };
+  }
+  function quickReadRevenueMarginSentence(localRow, peerComparison, fallbackPeriod) {
+    const rev = localRow && localRow.reviewed_revenue;
+    if (!qrIsUsableSection(rev)) return null;
+    const ws = getInvestmentWorkspace();
+    let basePeriod = "";
+    let growthVal = null;
+    if (isFiniteNum(rev.ytd_growth)) {
+      growthVal = rev.ytd_growth;
+      basePeriod = "9 tháng";
+    } else if (isFiniteNum(rev.fiscal_growth)) {
+      growthVal = rev.fiscal_growth;
+      const months = isFiniteNum(rev.fiscal_months) && rev.fiscal_months > 0 ? Math.round(rev.fiscal_months) : null;
+      basePeriod = months ? `${months} tháng đầu năm tài chính` : "đầu năm tài chính";
+    }
+    const hasGrowth = growthVal !== null;
+    const growthDir = hasGrowth ? (growthVal > 1e-9 ? 1 : (growthVal < -1e-9 ? -1 : 0)) : 0;
+    let growthClause = "";
+    if (hasGrowth) {
+      if (growthVal > 2) {
+        growthClause = `tăng gấp ${(1 + growthVal).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} lần so với cùng kỳ`;
+      } else if (growthDir > 0) {
+        const gText = ws && typeof ws.formatLocalRevenueGrowth === "function"
+          ? ws.formatLocalRevenueGrowth(growthVal).replace(/^\+/, "")
+          : `${qrFmtNum(growthVal * 100, 1, true)}%`;
+        growthClause = `tăng ${gText} so với cùng kỳ`;
+      } else if (growthDir < 0) {
+        const gAbs = ws && typeof ws.formatLocalRevenueGrowth === "function"
+          ? ws.formatLocalRevenueGrowth(Math.abs(growthVal)).replace(/^\+/, "")
+          : `${qrFmtNum(Math.abs(growthVal) * 100, 1, true)}%`;
+        growthClause = `giảm ${gAbs} so với cùng kỳ`;
+      } else {
+        growthClause = "đi ngang (0,0%) so với cùng kỳ";
+      }
+    }
+    const hasGm = isFiniteNum(rev.ytd_gross_margin);
+    const hasPriorGm = isFiniteNum(rev.prior_ytd_gross_margin);
+    let gmDir = 0;
+    let gmClause = "";
+    let gmText = "";
+    let deltaAbsText = "";
+    if (hasGm) {
+      gmText = `${qrFmtNum(rev.ytd_gross_margin * 100, 1, true)}%`;
+      if (hasPriorGm) {
+        const deltaPp = Math.round((rev.ytd_gross_margin - rev.prior_ytd_gross_margin) * 1000) / 10;
+        const safeDelta = Object.is(deltaPp, -0) || deltaPp === 0 ? 0 : deltaPp;
+        gmDir = safeDelta > 0 ? 1 : (safeDelta < 0 ? -1 : 0);
+        deltaAbsText = `${qrFmtNum(Math.abs(safeDelta), 1, true)} điểm %`;
+        if (gmDir > 0) gmClause = `biên lãi gộp tăng ${deltaAbsText} lên ${gmText}`;
+        else if (gmDir < 0) gmClause = `biên lãi gộp giảm ${deltaAbsText} xuống ${gmText}`;
+        else gmClause = `biên lãi gộp không đổi ở mức ${gmText}`;
+      }
+    }
+    if (!hasGrowth && !(hasGm && hasPriorGm)) return null;
+    const rawPeriod = str(rev.period_end).trim() || str(rev.as_of).trim() || str(obj(localRow && localRow.reviewed_debt).as_of).trim() || str(fallbackPeriod).trim();
+    const periodBase = basePeriod || "9 tháng";
+    const periodText = rawPeriod ? `${periodBase} (${qrFormatPeriod(rawPeriod)})` : periodBase;
+    let text = "";
+    if (hasGrowth && hasGm && hasPriorGm) {
+      const opposite = (growthDir > 0 && gmDir < 0) || (growthDir < 0 && gmDir > 0);
+      text = `Doanh thu ${periodText} ${growthClause}${opposite ? " nhưng " : " và "}${gmClause}.`;
+    } else if (hasGrowth && hasGm) {
+      text = `Doanh thu ${periodText} ${growthClause}; biên lãi gộp ở mức ${gmText}.`;
+    } else if (hasGrowth) {
+      text = `Doanh thu ${periodText} ${growthClause}.`;
+    } else {
+      const dirWord = gmDir > 0 ? `tăng ${deltaAbsText}` : (gmDir < 0 ? `giảm ${deltaAbsText}` : "không đổi");
+      text = `Biên lãi gộp ${periodText} là ${gmText} (${dirWord} so với cùng kỳ).`;
+    }
+    const peerHasRev = Boolean(peerComparison && peerComparison.ok === true && arr(peerComparison.rows).some((r) => r && (r.id === "ytd_growth" || r.id === "ytd_gross_margin")));
+    return {
+      id: "revenue_margin",
+      text,
+      target: peerHasRev ? "wb-dossier-peer" : "wb-sec-fundamentals",
+      linkLabel: peerHasRev ? "Xem so sánh ngành" : "Xem số liệu tài chính",
+    };
+  }
+  function quickReadCashProfitSentence(localRow, fallbackPeriod) {
+    const debt = localRow && localRow.reviewed_debt;
+    if (!qrIsUsableSection(debt)) return null;
+    if (!isFiniteNum(debt.operating_cash_flow_vnd) || !isFiniteNum(debt.pbt_vnd)) return null;
+    const ocf = debt.operating_cash_flow_vnd;
+    const pbt = debt.pbt_vnd;
+    const months = isFiniteNum(debt.flow_months) && debt.flow_months > 0 ? Math.round(debt.flow_months) : null;
+    const rawPeriod = str(debt.as_of).trim() || str(fallbackPeriod).trim();
+    const periodText = [months ? `${months} tháng` : "", rawPeriod ? `đến ${rawPeriod}` : ""].filter(Boolean).join(" ");
+    if (!periodText) return null;
+    const ocfAbs = formatBillionsVnd(Math.abs(ocf));
+    const pbtAbs = formatBillionsVnd(Math.abs(pbt));
+    let text = "";
+    if (pbt > 0 && ocf < 0) {
+      text = `Lợi nhuận trước thuế ${periodText} là ${pbtAbs} tỷ đồng nhưng dòng tiền kinh doanh âm ${ocfAbs} tỷ đồng.`;
+    } else if (pbt < 0 && ocf > 0) {
+      text = `Lợi nhuận trước thuế ${periodText} âm ${pbtAbs} tỷ đồng nhưng dòng tiền kinh doanh dương ${ocfAbs} tỷ đồng.`;
+    } else if (pbt > 0 && ocf === 0) {
+      text = `Lợi nhuận trước thuế ${periodText} là ${pbtAbs} tỷ đồng nhưng dòng tiền kinh doanh bằng 0 tỷ đồng.`;
+    } else if (pbt > 0 && ocf > 0) {
+      const pct = Math.round((ocf / pbt) * 100);
+      text = `Dòng tiền kinh doanh ${periodText} là ${ocfAbs} tỷ đồng, bằng ${pct.toLocaleString("vi-VN")}% lợi nhuận trước thuế ${pbtAbs} tỷ đồng.`;
+    } else if (pbt === 0) {
+      const ocfWord = ocf < 0 ? `âm ${ocfAbs}` : (ocf > 0 ? ocfAbs : "bằng 0");
+      text = `Dòng tiền kinh doanh ${periodText} là ${ocfWord} tỷ đồng trong khi lợi nhuận trước thuế bằng 0 tỷ đồng.`;
+    } else {
+      const ocfWord = ocf < 0 ? `âm ${ocfAbs}` : "bằng 0";
+      text = `Lợi nhuận trước thuế ${periodText} âm ${pbtAbs} tỷ đồng và dòng tiền kinh doanh ${ocfWord} tỷ đồng.`;
+    }
+    return {
+      id: "cash_profit",
+      text,
+      target: "wb-sec-fundamentals",
+      linkLabel: "Xem số liệu tài chính",
+    };
+  }
+  function quickReadDebtSentence(localRow, fallbackPeriod) {
+    const debt = localRow && localRow.reviewed_debt;
+    if (!qrIsUsableSection(debt)) return null;
+    if (!isFiniteNum(debt.net_debt_to_equity)) return null;
+    const rawPeriod = str(debt.as_of).trim() || str(fallbackPeriod).trim();
+    if (!rawPeriod) return null;
+    const ratio = debt.net_debt_to_equity;
+    const pctAbsVal = Math.abs(ratio * 100);
+    const rounded = Math.round(pctAbsVal * 10) / 10;
+    const pctAbsText = `${qrFmtNum(rounded, 1, true)}%`;
+    const hasCashDebt = isFiniteNum(debt.cash_vnd) && isFiniteNum(debt.total_debt_vnd);
+    const detail = hasCashDebt
+      ? ` (tiền và tiền gửi ${formatBillionsVnd(debt.cash_vnd)} tỷ đồng, nợ vay ${formatBillionsVnd(debt.total_debt_vnd)} tỷ đồng)`
+      : "";
+    let text = "";
+    if (ratio < 0 && rounded > 0) {
+      text = `Tại ${qrFormatPeriod(rawPeriod)}, công ty dư tiền (tiền nhiều hơn nợ vay)${detail}, nợ ròng/vốn chủ sở hữu là -${pctAbsText}.`;
+    } else if (rounded === 0) {
+      text = `Tại ${qrFormatPeriod(rawPeriod)}, nợ ròng gần bằng 0% vốn chủ sở hữu${detail}.`;
+    } else {
+      text = `Tại ${qrFormatPeriod(rawPeriod)}, nợ ròng bằng ${pctAbsText} vốn chủ sở hữu${detail}.`;
+    }
+    return {
+      id: "debt_equity",
+      text,
+      target: "wb-sec-fundamentals",
+      linkLabel: "Xem số liệu tài chính",
+    };
+  }
+  function quickReadMinoritySentence(card) {
+    const pbDiag = obj(obj(obj(obj(card).valuation).method_diagnostics)["P/B_CURRENT_RESEARCH"]);
+    const comp = obj(pbDiag.common_shareholder_comparison);
+    const common = obj(comp.common_shareholder_pb);
+    const proxy = obj(comp.proxy_pb);
+    const proxyVal = isFiniteNum(proxy.value) ? proxy.value : (isFiniteNum(pbDiag.value) ? pbDiag.value : null);
+    const commonVal = isFiniteNum(common.value) ? common.value : null;
+    if (comp.periods_comparable !== true || str(common.status) !== "AVAILABLE") return null;
+    if (proxyVal === null || !(proxyVal > 0) || commonVal === null || !(commonVal > proxyVal)) return null;
+    const nciShare = 1 - (proxyVal / commonVal);
+    if (nciShare < QUICK_READ_NCI_LARGE_SHARE) return null;
+    const period = str(common.period).trim() || str(proxy.book_period).trim() || str(pbDiag.book_period).trim();
+    if (!period) return null;
+    return {
+      id: "minority_interest",
+      text: `Lợi ích cổ đông không kiểm soát ${qrFormatPeriod(period)} chiếm khoảng ${qrFmtNum(nciShare * 100, 1, true)}% tổng vốn chủ sở hữu hợp nhất (P/B tổng ${qrFmtNum(proxyVal, 2, true)} so với P/B cổ đông công ty mẹ ${qrFmtNum(commonVal, 2, true)}).`,
+      target: "wb-sec-valuation",
+      linkLabel: "Xem định giá",
+    };
+  }
+  function quickReadWarningsSentence(localRow, session) {
+    if (!localRow || typeof localRow !== "object") return null;
+    const seen = new Set();
+    const warnings = [];
+    const pushWarning = (rawText) => {
+      const cleaned = str(rawText).trim();
+      if (!cleaned) return;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      warnings.push(cleaned);
+    };
+    arr(localRow.row_warnings).forEach((w) => {
+      if (typeof w !== "string") return;
+      const mapped = codeLabel(w);
+      if (mapped && mapped.known) pushWarning(mapped.label);
+    });
+    if (str(localRow.price_basis_review).trim()) {
+      pushWarning("Cơ sở giá phiên đang được rà soát độc lập, các chỉ số dựa trên giá chỉ để quan sát");
+    }
+    const metrics = obj(localRow.metrics);
+    Object.keys(metrics).forEach((mk) => {
+      const m = obj(metrics[mk]);
+      arr(m.screen_ineligible_reasons).concat(arr(m.warnings)).forEach((code) => {
+        if (typeof code !== "string") return;
+        if (!/^(WARNING|EARNINGS_QUALITY):/.test(code)) return;
+        if (QUICK_READ_SKIP_EQ_CODES.has(code)) return;
+        const mapped = codeLabel(code);
+        if (mapped && mapped.known) pushWarning(mapped.label);
+      });
+    });
+    if (!warnings.length) return null;
+    const rawPeriod = str(session).trim() || extractLocalPeriods(localRow)[0] || "";
+    const periodSuffix = rawPeriod
+      ? ` (${/^\d{4}-\d{2}-\d{2}$/.test(rawPeriod) ? `phiên ${rawPeriod}` : qrFormatPeriod(rawPeriod)})`
+      : "";
+    const shown = warnings.slice(0, 2);
+    const rest = warnings.length - shown.length;
+    return {
+      id: "warnings",
+      text: `Cảnh báo đã ghi nhận${periodSuffix}: ${shown.join("; ")}${rest > 0 ? ` và ${rest} cảnh báo khác` : ""}.`,
+      target: "wb-sec-valuation",
+      linkLabel: "Xem định giá",
+    };
+  }
+  function buildQuickRead(ticker, card, ctx) {
+    const context = obj(ctx);
+    const localRow = context.localRow && typeof context.localRow === "object" ? context.localRow : null;
+    const peerComparison = context.localPeerComparison || null;
+    if (!localRow && !peerComparison) return null;
+    const session = str(context.session).trim();
+    const rowPeriods = extractLocalPeriods(localRow);
+    const fallbackPeriod = rowPeriods.length === 1 ? rowPeriods[0] : "";
+    const items = [
+      quickReadPeerSentence(peerComparison),
+      quickReadRevenueMarginSentence(localRow, peerComparison, fallbackPeriod),
+      quickReadCashProfitSentence(localRow, fallbackPeriod),
+      quickReadDebtSentence(localRow, fallbackPeriod),
+      quickReadMinoritySentence(card),
+      quickReadWarningsSentence(localRow, session),
+    ].filter(Boolean).slice(0, 6).map((item) => Object.assign({}, item, {
+      text: item.text.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, "$3/$2/$1"),
+    }));
+    if (!items.length) return null;
+    return { ok: true, ticker: normTicker(ticker), session: session || null, items };
+  }
+  function quickReadHtml(m, opts) {
+    if (!isLocalSurface(opts)) return "";
+    const qr = m && m.quickRead;
+    if (!qr || qr.ok !== true || !Array.isArray(qr.items) || !qr.items.length) return "";
+    return `<section class="wb-quick-read" id="wb-quick-read" data-quick-read="true" aria-labelledby="wb-quick-read-heading">
+        <h3 class="wb-brief-title" id="wb-quick-read-heading">Đọc nhanh</h3>
+        <ul class="wb-quick-read-list">${qr.items.slice(0, 6).map((it) =>
+          `<li data-quick-read-item="${h(it.id)}"><span>${h(it.text)}</span> <a class="wb-quick-read-link" href="#${h(it.target)}" data-wb-open-section="${h(it.target)}">${h(it.linkLabel)}</a></li>`
+        ).join("")}</ul>
+      </section>`;
+  }
+
   function dossierHtml(m, opts) {
     const o = opts || {};
     if (!m) return '<div class="cockpit-note" data-dossier-unavailable="true">Chưa có dữ liệu để lập hồ sơ cho mã này.</div>';
@@ -1743,19 +2177,25 @@
     const entry = o.journalEntry || null;
     const ev = m.evidence;
     const fundUnavailable = m.fundamentals.unavailable.length;
-    return `${overviewHtml(m, { saved: Boolean(entry), inCompare: o.inCompare, publicationSurface: surface })}
+    const foldState = o.foldState || {};
+    const compactPhone = Boolean(o.compactPhone);
+    const secOpen = (id, def) => resolveFoldOpen(id, def, foldState, compactPhone);
+    const condCount = dossierConditionsCount(m);
+    const navHtml = sectionNavHtml(m, { publicationSurface: surface, journalEntry: entry, historyHtml: o.historyHtml });
+    const techSummary = m.technical && m.technical.entryState ? codeLabel(m.technical.entryState, "tactical_state").label : "";
+    return `${navHtml}${overviewHtml(m, { saved: Boolean(entry), inCompare: o.inCompare, publicationSurface: surface, foldState, compactPhone })}
       <div class="wb-deep-head"><h3 class="wb-deep-title">Tìm hiểu sâu hơn</h3><p class="cockpit-note mb-0">Mở từng phần để xem đầy đủ con số, bằng chứng, kỳ báo cáo và lý do gốc.</p></div>
-      ${sectionHtml("wb-sec-notes", "Ghi chú của bạn", entry ? `${entry.questions.filter((q) => q.status === "open").length} câu hỏi đang mở` : "chưa lưu", notesHtml(m, entry, o.stale), Boolean(entry))}
-      ${sectionHtml("wb-sec-evidence", "Toàn bộ điểm tích cực và điểm cần thận trọng", `${ev.support.length} tích cực · ${ev.counter.length} cần thận trọng`, `<p class="cockpit-note">Mỗi điểm được xếp theo chiều của chính dữ liệu (tích cực hay bất lợi) và nhóm theo khía cạnh. Số lượng mỗi bên không cho biết bên nào đúng hơn.</p><div class="wb-two-col"><div><h6>Điểm tích cực</h6>${itemsByDimensionHtml(ev.support, "Chưa có điểm tích cực nào được ghi nhận cho phiên này.")}</div><div><h6>Điểm cần thận trọng</h6>${itemsByDimensionHtml(ev.counter, "Chưa có điểm bất lợi nào được ghi nhận cho phiên này.")}</div></div>${ev.neutral.length ? `<h6 class="mt-3">Đang chờ / trung tính</h6>${itemsByDimensionHtml(ev.neutral, "")}` : ""}`, false)}
-      ${sectionHtml("wb-sec-conditions", "Điều kiện xác nhận, suy yếu và xem xét lại", "", conditionsHtml(m, surfOpts), false)}
-      ${sectionHtml("wb-sec-posture", "Trạng thái hành động và các kịch bản", "", strategyHtml(m), false)}
-      ${sectionHtml("wb-sec-technical", "Giá, kỹ thuật và thị trường", "", technicalHtml(m, surfOpts), false)}
-      ${sectionHtml("wb-sec-fundamentals", "Số liệu tài chính", `${m.fundamentals.establishes.length} có số liệu · ${fundUnavailable} chưa dùng được`, fundamentalsHtml(m, surfOpts), false)}
-      ${sectionHtml("wb-sec-valuation", "Định giá chi tiết", valuationCountText(m, surface === "LOCAL"), valuationHtml(m, surfOpts), false)}
-      ${sectionHtml("wb-sec-questions", "Câu hỏi cần kiểm chứng", `${m.gaps.length} câu hỏi`, questionsHtml(m, entry), false)}
-      ${sectionHtml("wb-sec-freshness", "Độ mới của dữ liệu", `${m.freshness.currentAxes}/${m.freshness.axes.length} nhóm thuộc phiên hiện tại`, freshnessHtml(m), false)}
-      ${sectionHtml("wb-sec-history", "Lịch sử công khai", "", o.historyHtml || historyPlaceholderHtml(), false)}
-      ${sectionHtml("wb-sec-provenance", "Chi tiết dữ liệu và phương pháp", "", provenanceHtml(m), false)}`;
+      ${sectionHtml("wb-sec-notes", "Ghi chú của bạn", entry ? `${entry.questions.filter((q) => q.status === "open").length} câu hỏi đang mở` : "chưa lưu", notesHtml(m, entry, o.stale), secOpen("wb-sec-notes", Boolean(entry)))}
+      ${sectionHtml("wb-sec-evidence", "Toàn bộ điểm tích cực và điểm cần thận trọng", `${ev.support.length} tích cực · ${ev.counter.length} cần thận trọng`, `<p class="cockpit-note">Mỗi điểm được xếp theo chiều của chính dữ liệu (tích cực hay bất lợi) và nhóm theo khía cạnh. Số lượng mỗi bên không cho biết bên nào đúng hơn.</p><div class="wb-two-col"><div><h6>Điểm tích cực</h6>${itemsByDimensionHtml(ev.support, "Chưa có điểm tích cực nào được ghi nhận cho phiên này.")}</div><div><h6>Điểm cần thận trọng</h6>${itemsByDimensionHtml(ev.counter, "Chưa có điểm bất lợi nào được ghi nhận cho phiên này.")}</div></div>${ev.neutral.length ? `<h6 class="mt-3">Đang chờ / trung tính</h6>${itemsByDimensionHtml(ev.neutral, "")}` : ""}`, secOpen("wb-sec-evidence", false))}
+      ${sectionHtml("wb-sec-conditions", "Điều kiện xác nhận, suy yếu và xem xét lại", condCount ? `${condCount} điều kiện` : "chưa có điều kiện", conditionsHtml(m, surfOpts), secOpen("wb-sec-conditions", false))}
+      ${sectionHtml("wb-sec-posture", "Trạng thái hành động và các kịch bản", `${m.strategy.scenarios.length} kịch bản`, strategyHtml(m), secOpen("wb-sec-posture", false))}
+      ${sectionHtml("wb-sec-technical", "Giá, kỹ thuật và thị trường", techSummary, technicalHtml(m, surfOpts), secOpen("wb-sec-technical", false))}
+      ${sectionHtml("wb-sec-fundamentals", "Số liệu tài chính", `${m.fundamentals.establishes.length} có số liệu · ${fundUnavailable} chưa dùng được`, fundamentalsHtml(m, surfOpts), secOpen("wb-sec-fundamentals", false))}
+      ${sectionHtml("wb-sec-valuation", "Định giá chi tiết", valuationCountText(m, surface === "LOCAL"), valuationHtml(m, surfOpts), secOpen("wb-sec-valuation", false))}
+      ${sectionHtml("wb-sec-questions", "Câu hỏi cần kiểm chứng", `${m.gaps.length} câu hỏi`, questionsHtml(m, entry), secOpen("wb-sec-questions", false))}
+      ${sectionHtml("wb-sec-freshness", "Độ mới của dữ liệu", `${m.freshness.currentAxes}/${m.freshness.axes.length} nhóm thuộc phiên hiện tại`, freshnessHtml(m), secOpen("wb-sec-freshness", false))}
+      ${sectionHtml("wb-sec-history", "Lịch sử công khai", o.historyHtml ? "đã tải" : "tải khi mở", o.historyHtml || historyPlaceholderHtml(), secOpen("wb-sec-history", false))}
+      ${sectionHtml("wb-sec-provenance", "Chi tiết dữ liệu và phương pháp", m.provenance.length ? `${m.provenance.length} thông tin nguồn` : "", provenanceHtml(m), secOpen("wb-sec-provenance", false))}`;
   }
 
   // ---------------------------------------------------------------------------------------
@@ -2275,12 +2715,13 @@
     const compareLinkHtml = pc.compareHref
       ? `<p class="wb-peer-actions mb-0"><a class="wb-brief-more wb-peer-link" href="${h(pc.compareHref)}" data-wb-open-compare="${h(pc.compareTickers.join(","))}" data-wb-compare-session="${h(pc.session)}">${h(`So sánh với ${pc.closestPeers.length} công ty gần nhất về vốn hóa`)}</a></p>`
       : "";
-    return briefCard("wb-brief-peer", "So với cùng ngành",
-      `<p class="cockpit-note wb-peer-meta">Nhóm cùng ngành: ${h(pc.industry)} (cùng loại hình, không tính ${h(pc.ticker)}). Trung vị bỏ các công ty có lãi bất thường hoặc chưa có giá khớp.</p>
+    const peerSummary = `${pc.filledRows} chỉ tiêu · ${pc.groupSize} công ty cùng ngành`;
+    const peerOpen = resolveFoldOpen("wb-dossier-peer", true, opts && opts.foldState, Boolean(opts && opts.compactPhone));
+    return `<div class="wb-brief-card wb-brief-peer" id="wb-dossier-peer" data-dossier-local-peer="true" data-wb-foldable="peer" data-wb-folded="${peerOpen ? "false" : "true"}"><h3 class="wb-brief-title wb-fold-head"><button type="button" class="wb-fold-btn" data-wb-fold-toggle="wb-dossier-peer" aria-expanded="${peerOpen ? "true" : "false"}" aria-controls="wb-dossier-peer-body"><span class="wb-fold-label">So với cùng ngành</span><span class="wb-fold-summary">${h(peerSummary)}</span><span class="wb-fold-caret" aria-hidden="true"></span></button></h3><div class="wb-fold-body" id="wb-dossier-peer-body"${peerOpen ? "" : " hidden"}>
+      <p class="cockpit-note wb-peer-meta">Nhóm cùng ngành: ${h(pc.industry)} (cùng loại hình, không tính ${h(pc.ticker)}). Trung vị bỏ các công ty có lãi bất thường hoặc chưa có giá khớp.</p>
       <div class="table-responsive wb-local-scroll"><table class="cockpit-table wb-table wb-peer-table"><thead><tr><th scope="col" class="wb-sticky-col">Chỉ tiêu</th><th scope="col" class="text-end">${h(pc.ticker)}</th><th scope="col" class="text-end">Trung vị ngành</th><th scope="col" class="text-end">Số công ty</th><th scope="col">Vị trí</th></tr></thead><tbody>${bodyRows}</tbody></table></div>
       <p class="cockpit-note wb-peer-note" data-peer-disclaimer="true">${h(LOCAL_PEER_READING_NOTE)}</p>
-      ${compareLinkHtml}`,
-      ' data-dossier-local-peer="true"');
+      ${compareLinkHtml}</div></div>`;
   }
 
   function localComparisonValuationHtml(cmp, opts) {
@@ -2948,7 +3389,194 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
   // ---------------------------------------------------------------------------------------
   // Browser wiring
   // ---------------------------------------------------------------------------------------
-  const UI = { ctx: null, bound: false, journal: emptyJournal(), journalStatus: "empty", compare: [], dossier: null, dossierKey: null, dossierHasLocal: false, dossierPending: null, dossierToken: 0, compareToken: 0, comparison: null, comparisonKey: null, comparisonEntries: null, comparePending: null, localIndex: null, history: {}, hypothesisTimer: null, journalDirty: false, dirtyEntries: new Set(), importToken: 0 };
+  const UI = { ctx: null, bound: false, journal: emptyJournal(), journalStatus: "empty", compare: [], dossier: null, dossierKey: null, dossierHasLocal: false, dossierPending: null, dossierToken: 0, compareToken: 0, comparison: null, comparisonKey: null, comparisonEntries: null, comparePending: null, localIndex: null, history: {}, hypothesisTimer: null, journalDirty: false, dirtyEntries: new Set(), importToken: 0, applyingFoldState: false, spyObserver: null, spyScrollHandler: null, spyResizeHandler: null, foldMedia: null, foldMediaHandler: null };
+
+  function teardownDossierChrome() {
+    if (UI.spyObserver && typeof UI.spyObserver.disconnect === "function") {
+      try { UI.spyObserver.disconnect(); } catch (err) { /* ignore */ }
+    }
+    UI.spyObserver = null;
+    if (UI.spyScrollHandler && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      try { window.removeEventListener("scroll", UI.spyScrollHandler); } catch (err) { /* ignore */ }
+    }
+    UI.spyScrollHandler = null;
+    if (UI.spyResizeHandler && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      try { window.removeEventListener("resize", UI.spyResizeHandler); } catch (err) { /* ignore */ }
+    }
+    UI.spyResizeHandler = null;
+  }
+  // On the private build a block of filing cards sits above the dossier. The section menu and the quick
+  // read move in front of it, into a box without layout of its own, so they stay first on the page.
+  function clearDossierLead() {
+    const lead = typeof document !== "undefined" ? document.getElementById("wb-dossier-lead") : null;
+    if (lead && typeof lead.replaceChildren === "function") lead.replaceChildren();
+  }
+  function liftDossierLead(root) {
+    clearDossierLead();
+    if (!root || typeof root.querySelector !== "function" || !root.parentElement) return;
+    const cards = document.getElementById("private-reviewed-one-off");
+    if (!cards || cards.parentElement !== root.parentElement) return;
+    const moved = [root.querySelector(".wb-secnav"), root.querySelector("#wb-quick-read")].filter(Boolean);
+    if (!moved.length) return;
+    let lead = document.getElementById("wb-dossier-lead");
+    if (!lead) {
+      lead = document.createElement("div");
+      lead.id = "wb-dossier-lead";
+      root.parentElement.insertBefore(lead, cards);
+    }
+    lead.replaceChildren(...moved);
+  }
+  function dossierNavScope(root) {
+    const lead = typeof document !== "undefined" ? document.getElementById("wb-dossier-lead") : null;
+    return lead && lead.childElementCount ? lead : root;
+  }
+  function setActiveSecnavLink(activeId, root) {
+    const scope = dossierNavScope(root || (typeof document !== "undefined" ? document.getElementById("wb-dossier") : null));
+    if (!scope || typeof scope.querySelectorAll !== "function") return;
+    const links = scope.querySelectorAll("[data-wb-secnav-link]");
+    let activeLink = null;
+    for (let i = 0; i < links.length; i++) {
+      const link = links[i];
+      const match = link.getAttribute("data-wb-secnav-link") === activeId;
+      if (match) {
+        link.setAttribute("aria-current", "location");
+        activeLink = link;
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    }
+    if (activeLink && typeof activeLink.closest === "function") {
+      const list = activeLink.closest(".wb-secnav-list");
+      if (list && typeof list.scrollWidth === "number" && list.scrollWidth > list.clientWidth + 2) {
+        const left = activeLink.offsetLeft;
+        const right = left + activeLink.offsetWidth;
+        const viewLeft = list.scrollLeft;
+        const viewRight = viewLeft + list.clientWidth;
+        if (left < viewLeft) list.scrollLeft = Math.max(0, left - 8);
+        else if (right > viewRight) list.scrollLeft = right - list.clientWidth + 8;
+      }
+    }
+  }
+  function syncDossierScrollOffsets(root) {
+    if (typeof document === "undefined" || !document.documentElement || !document.documentElement.style) return;
+    try {
+      const topbar = document.querySelector(".vs-topbar");
+      let topbarOffset = isCompactPhone() ? 60 : 72;
+      if (topbar && typeof topbar.getBoundingClientRect === "function") {
+        const rect = topbar.getBoundingClientRect();
+        const computedTop = typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+          ? parseFloat(window.getComputedStyle(topbar).top) || 0
+          : 0;
+        if (rect.height > 0) topbarOffset = Math.ceil(rect.height + Math.max(0, computedTop) + 8);
+      }
+      document.documentElement.style.setProperty("--wb-topbar-offset", `${topbarOffset}px`);
+      const scope = dossierNavScope(root || document.getElementById("wb-dossier"));
+      const secnav = scope && typeof scope.querySelector === "function" ? scope.querySelector(".wb-secnav") : null;
+      let secnavH = 44;
+      if (secnav && typeof secnav.getBoundingClientRect === "function") {
+        const sRect = secnav.getBoundingClientRect();
+        if (sRect.height > 0) secnavH = Math.ceil(sRect.height + 8);
+      }
+      document.documentElement.style.setProperty("--wb-secnav-h", `${secnavH}px`);
+    } catch (err) { /* ignore layout measurement failures */ }
+  }
+  function computeActiveSectionId(targets, threshold) {
+    let bestId = "";
+    let bestTop = -Infinity;
+    for (let i = 0; i < targets.length; i++) {
+      const el = targets[i];
+      if (!el || typeof el.getBoundingClientRect !== "function") continue;
+      const top = el.getBoundingClientRect().top;
+      if (top <= threshold && top > bestTop) {
+        bestTop = top;
+        bestId = el.id;
+      }
+    }
+    if (!bestId && targets.length) bestId = targets[0].id;
+    return bestId;
+  }
+  function setupDossierScrollSpy(root) {
+    teardownDossierChrome();
+    if (!root || typeof root.querySelectorAll !== "function") return;
+    const links = dossierNavScope(root).querySelectorAll("[data-wb-secnav-link]");
+    if (!links.length) return;
+    syncDossierScrollOffsets(root);
+    const targets = [];
+    for (let i = 0; i < links.length; i++) {
+      const id = links[i].getAttribute("data-wb-secnav-link");
+      const el = id && typeof document !== "undefined" ? document.getElementById(id) : null;
+      if (el) targets.push(el);
+    }
+    if (!targets.length) return;
+    const getThreshold = () => {
+      try {
+        const t = parseFloat(document.documentElement.style.getPropertyValue("--wb-topbar-offset")) || 72;
+        const n = parseFloat(document.documentElement.style.getPropertyValue("--wb-secnav-h")) || 44;
+        return t + n + 16;
+      } catch (err) {
+        return 132;
+      }
+    };
+    const updateFromPositions = () => {
+      const id = computeActiveSectionId(targets, getThreshold());
+      if (id) setActiveSecnavLink(id, root);
+    };
+    if (typeof IntersectionObserver === "function") {
+      try {
+        const obs = new IntersectionObserver(() => {
+          updateFromPositions();
+        }, { rootMargin: "-15% 0px -65% 0px", threshold: [0, 0.1, 0.5] });
+        targets.forEach((el) => obs.observe(el));
+        UI.spyObserver = obs;
+      } catch (err) {
+        UI.spyObserver = null;
+      }
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      let ticking = false;
+      const onScroll = () => {
+        if (ticking) return;
+        ticking = true;
+        const run = () => { ticking = false; updateFromPositions(); };
+        if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(run);
+        else setTimeout(run, 16);
+      };
+      UI.spyScrollHandler = onScroll;
+      window.addEventListener("scroll", onScroll, { passive: true });
+      const onResize = () => { syncDossierScrollOffsets(root); updateFromPositions(); };
+      UI.spyResizeHandler = onResize;
+      window.addEventListener("resize", onResize, { passive: true });
+    }
+    updateFromPositions();
+  }
+  function setPeerFoldOpen(el, open) {
+    if (!el) return;
+    el.setAttribute("data-wb-folded", open ? "false" : "true");
+    const btn = typeof el.querySelector === "function" ? el.querySelector("[data-wb-fold-toggle]") : null;
+    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+    const body = typeof el.querySelector === "function" ? el.querySelector(".wb-fold-body") : null;
+    if (body) body.hidden = !open;
+  }
+  function applyDossierFoldState(root) {
+    if (!root || typeof root.querySelectorAll !== "function") return;
+    const state = loadFoldState();
+    const compact = isCompactPhone();
+    UI.applyingFoldState = true;
+    try {
+      const peer = typeof root.querySelector === "function" ? root.querySelector("#wb-dossier-peer") : null;
+      if (peer) setPeerFoldOpen(peer, resolveFoldOpen("wb-dossier-peer", true, state, compact));
+      const secs = root.querySelectorAll("details.wb-section[id]");
+      for (let i = 0; i < secs.length; i++) {
+        const sec = secs[i];
+        const id = sec.id;
+        if (!id) continue;
+        if (Object.prototype.hasOwnProperty.call(state, id)) sec.open = Boolean(state[id]);
+        else if (compact && FOLDABLE_SECTIONS.has(id)) sec.open = false;
+      }
+    } finally {
+      UI.applyingFoldState = false;
+    }
+  }
 
   function wsDoc() { return UI.ctx && UI.ctx.getWorkspace ? UI.ctx.getWorkspace() : null; }
   function persist() {
@@ -2973,10 +3601,18 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     const model = UI.dossier, root = document.getElementById("wb-dossier");
     const entry = findEntry(UI.journal, entryIdFor("dossier", [model.ticker]));
     const caseNotice = UI.ctx.localCaseNoticeHtml ? UI.ctx.localCaseNoticeHtml(model.ticker) : "";
-    root.innerHTML = `${caseNotice}${partial ? '<div class="vs-alert vs-alert-warning" role="status">Tạm chưa tải được dữ liệu chi tiết; hồ sơ chỉ dựng từ phần tóm tắt nên nhiều mục được đánh dấu thiếu. <button type="button" data-wb-action="dossier-retry" class="btn btn-sm btn-outline-light">Thử lại chi tiết</button></div>' : ""}${dossierHtml(model, {
-      journalEntry: entry, inCompare: UI.compare.includes(model.ticker), stale: entry ? entryStaleness(entry, doc) : null,
-      historyHtml: UI.history[model.ticker] ? historyHtml(UI.history[model.ticker]) : null,
-    })}`;
+    const foldState = loadFoldState();
+    const compactPhone = isCompactPhone();
+    UI.applyingFoldState = true;
+    try {
+      root.innerHTML = `${caseNotice}${partial ? '<div class="vs-alert vs-alert-warning" role="status">Tạm chưa tải được dữ liệu chi tiết; hồ sơ chỉ dựng từ phần tóm tắt nên nhiều mục được đánh dấu thiếu. <button type="button" data-wb-action="dossier-retry" class="btn btn-sm btn-outline-light">Thử lại chi tiết</button></div>' : ""}${dossierHtml(model, {
+        journalEntry: entry, inCompare: UI.compare.includes(model.ticker), stale: entry ? entryStaleness(entry, doc) : null,
+        historyHtml: UI.history[model.ticker] ? historyHtml(UI.history[model.ticker]) : null,
+        foldState, compactPhone,
+      })}`;
+    } finally {
+      UI.applyingFoldState = false;
+    }
     if (typeof window !== "undefined" && window.VSValuationCoverage && typeof window.VSValuationCoverage.renderTickerPanelInto === "function") {
       const li = currentLocalIndexFor(doc && doc.as_of_session);
       window.VSValuationCoverage.renderTickerPanelInto("ws-ticker-valuation-coverage", model.ticker, UI.dossierCard || null, {
@@ -2984,6 +3620,8 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
         localValuationRow: li && li.ok ? (localRowLookup(li.rowsByTicker, model.ticker) || null) : undefined,
       });
     }
+    liftDossierLead(root);
+    setupDossierScrollSpy(root);
     if (focus) focusHeading("wb-dossier-heading");
   }
   function download(filename, text, type) {
@@ -3069,6 +3707,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     flushJournal();
     const token = ++UI.dossierToken;
     UI.dossier = null; UI.dossierCard = null; UI.dossierKey = null; UI.dossierHasLocal = false; UI.dossierPending = null;
+    clearDossierLead();
     const vcHost = document.getElementById("ws-ticker-valuation-coverage");
     if (!ticker) {
       root.innerHTML = '<p class="cockpit-note">Chọn một mã ở ô "Mã" phía trên, hoặc mở "Xem luận điểm" từ danh sách, để lập hồ sơ điều tra.</p>';
@@ -3270,7 +3909,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
 
   function renderView(view, opts) {
     flushJournal();
-    if (view !== "dossier") { UI.dossierToken++; UI.dossierPending = null; UI.dossier = null; UI.dossierKey = null; UI.dossierHasLocal = false; }
+    if (view !== "dossier") { teardownDossierChrome(); UI.dossierToken++; UI.dossierPending = null; UI.dossier = null; UI.dossierKey = null; UI.dossierHasLocal = false; }
     if (view !== "compare") { UI.compareToken++; UI.comparePending = null; }
     const focus = Boolean(opts && opts.focus);
     if (view === "dossier") renderDossierView(focus);
@@ -3381,10 +4020,48 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     document.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-wb-action]");
       if (btn && btn.closest(".wb-root")) { e.preventDefault(); handleAction(btn.dataset.wbAction, btn); return; }
+      const foldBtn = e.target.closest("[data-wb-fold-toggle]");
+      if (foldBtn) {
+        e.preventDefault();
+        const targetId = foldBtn.getAttribute("data-wb-fold-toggle");
+        const box = targetId ? document.getElementById(targetId) : null;
+        if (box) {
+          const nextOpen = foldBtn.getAttribute("aria-expanded") !== "true";
+          setPeerFoldOpen(box, nextOpen);
+          saveFoldState(targetId, nextOpen);
+          syncDossierScrollOffsets();
+        }
+        return;
+      }
       const openSection = e.target.closest("[data-wb-open-section]");
       if (openSection) {
-        const sec = document.getElementById(openSection.getAttribute("data-wb-open-section"));
-        if (sec && sec.tagName === "DETAILS") { e.preventDefault(); sec.open = true; sec.scrollIntoView({ block: "start", behavior: "auto" }); const s = sec.querySelector("summary"); if (s) s.focus({ preventScroll: true }); }
+        const targetId = openSection.getAttribute("data-wb-open-section");
+        const sec = targetId ? document.getElementById(targetId) : null;
+        if (sec) {
+          e.preventDefault();
+          if (sec.tagName === "DETAILS") {
+            sec.open = true;
+            saveFoldState(targetId, true);
+          } else if (sec.getAttribute("data-wb-foldable") === "peer") {
+            setPeerFoldOpen(sec, true);
+            saveFoldState(targetId, true);
+          }
+          if (typeof sec.scrollIntoView === "function") sec.scrollIntoView({ block: "start", behavior: "auto" });
+          if (openSection.hasAttribute("data-wb-secnav-link")) setActiveSecnavLink(targetId);
+          if (sec.tagName === "DETAILS") {
+            const s = sec.querySelector("summary");
+            if (s && typeof s.focus === "function") s.focus({ preventScroll: true });
+          } else if (sec.getAttribute("data-wb-foldable") === "peer") {
+            const fb = sec.querySelector("[data-wb-fold-toggle]");
+            if (fb && typeof fb.focus === "function") fb.focus({ preventScroll: true });
+          } else if (typeof sec.querySelector === "function") {
+            const heading = sec.querySelector("h2, h3");
+            if (heading && typeof heading.focus === "function") {
+              if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+              heading.focus({ preventScroll: true });
+            }
+          }
+        }
         return;
       }
       const openDossier = e.target.closest("[data-wb-open-dossier]");
@@ -3472,6 +4149,25 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
       if (view === "journal") renderJournalView(false);
       if (view === "dossier" && UI.dossier) paintDossier(wsDoc(), UI.dossierKey === null, false);
     });
+    document.addEventListener("toggle", (e) => {
+      if (UI.applyingFoldState) return;
+      const t = e.target;
+      if (!t || t.tagName !== "DETAILS" || !t.classList || !t.classList.contains("wb-section") || !t.id) return;
+      saveFoldState(t.id, Boolean(t.open));
+    }, true);
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function" && !UI.foldMedia) {
+      try {
+        const mq = window.matchMedia("(max-width: 480px)");
+        const onMq = () => {
+          const root = document.getElementById("wb-dossier");
+          if (root && UI.dossier) { applyDossierFoldState(root); syncDossierScrollOffsets(root); }
+        };
+        if (typeof mq.addEventListener === "function") mq.addEventListener("change", onMq);
+        else if (typeof mq.addListener === "function") mq.addListener(onMq);
+        UI.foldMedia = mq;
+        UI.foldMediaHandler = onMq;
+      } catch (err) { /* ignore matchMedia errors */ }
+    }
     window.addEventListener("pagehide", flushJournal);
   }
 
@@ -3491,6 +4187,8 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface,
     codeLabel, codePolarity, reasonDimension, featureLabel, axisLabel, sanitizeText, stableHash, normTicker,
     buildDossier, dossierHtml, buildLocalPeerComparison, localPeerComparisonHtml, verificationQuestion,
+    buildQuickRead, quickReadHtml, dossierSections, sectionNavHtml,
+    FOLD_STORAGE_KEY, isCompactPhone, loadFoldState, saveFoldState, resolveFoldOpen,
     LOCAL_PEER_MIN_PEERS, peerIndustryFor, usableForPeers, computeMedian, peerEntityClassOf, isOrdinaryEntityClass,
     validateComparisonRequest, buildComparison, comparisonHtml, refusalHtml, permittedCrossSecurityStatistics,
     emptyJournal, normalizeEntry, normalizeJournal, loadJournal, saveJournal, clearJournal, findEntry, upsertEntry, removeEntry,
