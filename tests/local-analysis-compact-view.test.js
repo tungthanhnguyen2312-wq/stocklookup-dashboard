@@ -287,7 +287,7 @@ function stripTags(html) {
   return String(html || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
-test("default view on LOCAL surface is 'Gọn' with labelled switch, 9 columns, single-line industry & decision with full title", async () => {
+test("default view on LOCAL surface is 'Gọn' with labelled switch, 10 columns, single-line industry & decision with full title", async () => {
   const storage = createMemoryStorage();
   const { element, consoleErrors } = createExploreBrowser({
     surface: "LOCAL",
@@ -314,19 +314,19 @@ test("default view on LOCAL surface is 'Gọn' with labelled switch, 9 columns, 
   assert.equal(element("analysis-table").classList.contains("is-compact"), true);
   assert.equal(element("analysis-table").dataset.analysisView, "compact");
 
-  // Header has 9 columns: Mã + 7 numeric + Quyết định; 4 heavy text columns hidden.
+  // Header has 10 columns: Mã + 8 numeric + Quyết định; 4 heavy text columns hidden.
   const headHtml = element("analysis-head-row").innerHTML;
-  assert.equal(countTags(headHtml, "th"), 9);
+  assert.equal(countTags(headHtml, "th"), 10);
   assert.match(headHtml, />Mã</);
   assert.match(headHtml, />Quyết định</);
   assert.doesNotMatch(headHtml, />Cơ bản<|>Định giá<|>Kỹ thuật<|>Bằng chứng</);
 
-  // Each row has 9 cells, single-line industry under ticker with title, and single-line decision with full title.
+  // Each row has 10 cells, single-line industry under ticker with title, and single-line decision with full title.
   const rowsHtml = element("analysis-rows").innerHTML;
   const rows = rowsHtml.match(/<tr[\s\S]*?<\/tr>/g) || [];
   assert.equal(rows.length, 3);
   for (const row of rows) {
-    assert.equal(countTags(row, "td"), 9);
+    assert.equal(countTags(row, "td"), 10);
     assert.match(row, /class="cockpit-note ws-ticker-sector" title="[^"]+"/);
     assert.match(row, /class="ws-compact-decision-cell" data-analysis-col="decision" title="[^"]+"/);
     assert.match(row, /ws-compact-decision-pill/);
@@ -407,9 +407,9 @@ test("switching between 'Gọn' and 'Đầy đủ' updates columns without losin
   assert.equal(element("ws-analysis-view-full").getAttribute("aria-pressed"), "true");
   assert.equal(element("ws-analysis-view-compact").getAttribute("aria-pressed"), "false");
 
-  // Full view has 13 columns and all 5 text columns reachable.
+  // Full view has 14 columns and all 5 text columns reachable.
   const fullHead = element("analysis-head-row").innerHTML;
-  assert.equal(countTags(fullHead, "th"), 13);
+  assert.equal(countTags(fullHead, "th"), 14);
   assert.match(fullHead, />Cơ bản</);
   assert.match(fullHead, />Định giá</);
   assert.match(fullHead, />Kỹ thuật</);
@@ -418,7 +418,7 @@ test("switching between 'Gọn' and 'Đầy đủ' updates columns without losin
 
   const fullRows = element("analysis-rows").innerHTML.match(/<tr[\s\S]*?<\/tr>/g) || [];
   assert.equal(fullRows.length, 2);
-  for (const row of fullRows) assert.equal(countTags(row, "td"), 13);
+  for (const row of fullRows) assert.equal(countTags(row, "td"), 14);
 
   // Filter, sort order, counter, and scroll position preserved.
   const tickersAfterFull = [...element("analysis-rows").innerHTML.matchAll(/data-ticker="(SYN\d)"/g)].map((m) => m[1]);
@@ -430,7 +430,7 @@ test("switching between 'Gọn' and 'Đầy đủ' updates columns without losin
   // Keyboard ArrowLeft on "Đầy đủ" button switches back to "Gọn" without losing filter/sort.
   element("ws-analysis-view-full").dispatch("keydown", { key: "ArrowLeft", preventDefault() {} });
   assert.equal(element("analysis-table").dataset.analysisView, "compact");
-  assert.equal(countTags(element("analysis-head-row").innerHTML, "th"), 9);
+  assert.equal(countTags(element("analysis-head-row").innerHTML, "th"), 10);
   const tickersAfterBack = [...element("analysis-rows").innerHTML.matchAll(/data-ticker="(SYN\d)"/g)].map((m) => m[1]);
   assert.deepEqual(tickersAfterBack, ["SYN2", "SYN1"]);
   assert.equal(element("ws-local-screen-count").textContent, "2 công ty phù hợp");
@@ -464,7 +464,7 @@ test("remembered choice persists in localStorage and is restored on next load", 
   first.element("ws-analysis-view-full").dispatch("click");
   assert.equal(storage.getItem(ws.LOCAL_ANALYSIS_VIEW_STORAGE_KEY), "full");
 
-  // Second visit: starts directly in "Đầy đủ" with 13 columns.
+  // Second visit: starts directly in "Đầy đủ" with 14 columns.
   const second = createExploreBrowser({
     surface: "LOCAL",
     localIndex: SYNTHETIC_LOCAL_INDEX,
@@ -475,7 +475,7 @@ test("remembered choice persists in localStorage and is restored on next load", 
   assert.equal(second.element("analysis-table").classList.contains("is-compact"), false);
   assert.equal(second.element("ws-analysis-view-full").getAttribute("aria-pressed"), "true");
   assert.equal(second.element("ws-analysis-view-compact").getAttribute("aria-pressed"), "false");
-  assert.equal(countTags(second.element("analysis-head-row").innerHTML, "th"), 13);
+  assert.equal(countTags(second.element("analysis-head-row").innerHTML, "th"), 14);
 
   // Switch back to "Gọn" -> persisted and restored on third visit.
   second.element("ws-analysis-view-compact").dispatch("click");
@@ -488,7 +488,7 @@ test("remembered choice persists in localStorage and is restored on next load", 
   });
   await flush();
   assert.equal(third.element("analysis-table").dataset.analysisView, "compact");
-  assert.equal(countTags(third.element("analysis-head-row").innerHTML, "th"), 9);
+  assert.equal(countTags(third.element("analysis-head-row").innerHTML, "th"), 10);
 
   // Corrupt storage value falls back cleanly to "compact".
   const corrupt = createMemoryStorage({ [ws.LOCAL_ANALYSIS_VIEW_STORAGE_KEY]: "unexpected-mode" });
@@ -514,7 +514,7 @@ test("blocked localStorage (throwing methods or throwing getter) never breaks pa
   assert.equal(b1.element("analysis-table").dataset.analysisView, "compact");
   b1.element("ws-analysis-view-full").dispatch("click");
   assert.equal(b1.element("analysis-table").dataset.analysisView, "full");
-  assert.equal(countTags(b1.element("analysis-head-row").innerHTML, "th"), 13);
+  assert.equal(countTags(b1.element("analysis-head-row").innerHTML, "th"), 14);
   b1.element("ws-analysis-view-compact").dispatch("click");
   assert.equal(b1.element("analysis-table").dataset.analysisView, "compact");
   assert.equal(b1.consoleErrors.length, 0);
@@ -570,12 +570,12 @@ test("PUBLIC table stays completely unchanged: no switch, no compact class, 6 or
   assert.equal(noIdx.consoleErrors.length, 0);
 });
 
-test("colspan of the empty row matches visible column count in both views (9 in 'Gọn', 13 in 'Đầy đủ')", async () => {
+test("colspan of the empty row matches visible column count in both views (10 in 'Gọn', 14 in 'Đầy đủ')", async () => {
   assert.equal(ws.analysisColumnCount(false), 6);
-  assert.equal(ws.analysisColumnCount(true, "compact"), 9);
-  assert.equal(ws.analysisColumnCount(true, "full"), 13);
-  assert.match(ws.analysisEmptyRowHtml(true, "compact"), /colspan="9"/);
-  assert.match(ws.analysisEmptyRowHtml(true, "full"), /colspan="13"/);
+  assert.equal(ws.analysisColumnCount(true, "compact"), 10);
+  assert.equal(ws.analysisColumnCount(true, "full"), 14);
+  assert.match(ws.analysisEmptyRowHtml(true, "compact"), /colspan="10"/);
+  assert.match(ws.analysisEmptyRowHtml(true, "full"), /colspan="14"/);
 
   const storage = createMemoryStorage();
   const { element, consoleErrors } = createExploreBrowser({
@@ -590,16 +590,16 @@ test("colspan of the empty row matches visible column count in both views (9 in 
   element("ws-local-max-pe").dispatch("input");
   assert.equal(element("ws-local-screen-count").textContent, "0 công ty phù hợp");
   assert.equal(element("analysis-row-count").textContent, "0 / 3");
-  assert.match(element("analysis-rows").innerHTML, /colspan="9"/);
+  assert.match(element("analysis-rows").innerHTML, /colspan="10"/);
 
-  // Switch to "Đầy đủ" while empty -> colspan updates to 13, counter stays 0.
+  // Switch to "Đầy đủ" while empty -> colspan updates to 14, counter stays 0.
   element("ws-analysis-view-full").dispatch("click");
   assert.equal(element("ws-local-screen-count").textContent, "0 công ty phù hợp");
-  assert.match(element("analysis-rows").innerHTML, /colspan="13"/);
+  assert.match(element("analysis-rows").innerHTML, /colspan="14"/);
 
-  // Switch back to "Gọn" -> colspan updates back to 9.
+  // Switch back to "Gọn" -> colspan updates back to 10.
   element("ws-analysis-view-compact").dispatch("click");
-  assert.match(element("analysis-rows").innerHTML, /colspan="9"/);
+  assert.match(element("analysis-rows").innerHTML, /colspan="10"/);
 
   // Reset restores all rows and counter.
   element("ws-local-screen-reset").dispatch("click");

@@ -210,6 +210,18 @@
   color: var(--text);
 }
 .wb-num-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wb-compare-group-row th {
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: rgba(15, 23, 42, .32);
+  border-top: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--border-soft);
+  padding: .42rem .55rem;
+  text-align: left;
+}
 .wb-local-note { margin: .45rem 0 0; overflow-wrap: anywhere; }
 @media (max-width: 480px) {
   .wb-local-table th.wb-sticky-col { white-space: normal; min-width: 118px; max-width: 140px; line-height: 1.3; }
