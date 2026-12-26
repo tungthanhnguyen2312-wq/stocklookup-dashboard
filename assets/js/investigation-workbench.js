@@ -1835,6 +1835,9 @@
   const LOCAL_COMPARE_METRIC_KEYS = Object.freeze(["pe_ttm", "pb", "roe_ttm", "roa_ttm", "ev_sales"]);
   const LOCAL_COMPARE_BANK_OR_BROKER = new Set(["bank", "securities", "broker", "brokerage"]);
   const LOCAL_COMPARE_ORDINARY = new Set(["corporate", "non_financial", "industrial", "ordinary"]);
+  function isOrdinaryEntityClass(cls) {
+    return LOCAL_COMPARE_ORDINARY.has(String(cls || "").trim().toLowerCase());
+  }
 
   function isFiniteNum(value) {
     return typeof value === "number" && Number.isFinite(value);
@@ -2051,7 +2054,7 @@
   // the private index names the industry of nearly every company; the card often names only its class
   function peerIndustryFor(row, card) {
     const own = str(obj(row).industry).trim();
-    return own ? { key: own.toLowerCase(), label: own } : peerIndustryOf(card.sector);
+    return own ? { key: own.toLowerCase(), label: own } : peerIndustryOf(obj(card).sector);
   }
   // Marked for reading only because the profit was added up from the filings or the last trade was earlier:
   // fine for the middle of an industry. One-off profits, reference prices and old periods are not.
@@ -3488,6 +3491,7 @@ ${arr(d.dossiers).map(dossierSection).join("")}${cmpSection}${notesSection}
     PUBLIC_STATUS_ONLY_NOTE, resolvePublicationSurface,
     codeLabel, codePolarity, reasonDimension, featureLabel, axisLabel, sanitizeText, stableHash, normTicker,
     buildDossier, dossierHtml, buildLocalPeerComparison, localPeerComparisonHtml, verificationQuestion,
+    LOCAL_PEER_MIN_PEERS, peerIndustryFor, usableForPeers, computeMedian, peerEntityClassOf, isOrdinaryEntityClass,
     validateComparisonRequest, buildComparison, comparisonHtml, refusalHtml, permittedCrossSecurityStatistics,
     emptyJournal, normalizeEntry, normalizeJournal, loadJournal, saveJournal, clearJournal, findEntry, upsertEntry, removeEntry,
     setHypothesis, addQuestion, setQuestionStatus, removeQuestion, addCondition, removeCondition, entryStaleness, entryIdFor,
