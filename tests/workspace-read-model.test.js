@@ -216,3 +216,28 @@ test("all 1,683 published ticker details survive the byte cache exactly, without
     assert.ok(Array.from(counts.values()).every(n => n === 1));
   });
 });
+
+test("only the private page asks for one company's detail", async () => {
+  const indexDoc = { as_of_session: "2026-09-18", source_artifact_identity: "abc123",
+    cards: { HPG: { detail_shard: "H" }, HSG: { detail_shard: "H" } } };
+  const shard = { contract_version: "workspace_detail_shard/v1", as_of_session: "2026-09-18",
+    source_artifact_identity: "abc123", tickers: { HPG: { ticker: "HPG" }, HSG: { ticker: "HSG" } } };
+  const urls = [];
+  const read = () => withMockFetch(
+    (url) => { urls.push(url); return Promise.resolve({ ok: true, json: () => Promise.resolve(shard) }); },
+    async () => {
+      for (const ticker of ["HPG", "HSG", "HPG"]) {
+        assert.equal((await wrm.getTickerDetail(ticker, indexDoc)).card.ticker, ticker);
+      }
+    },
+  );
+  const saved = global.window;
+  try {
+    global.window = { STOCK_LOOKUP_BUILD_INFO: { publication_surface: "PUBLIC" } };
+    await read();
+    global.window = { STOCK_LOOKUP_BUILD_INFO: { publication_surface: "LOCAL" } };
+    await read();
+  } finally { if (saved === undefined) delete global.window; else global.window = saved; }
+  assert.deepEqual(urls, ["data/workspace_detail/H.json",
+    "data/workspace_detail/H.json?ticker=HPG", "data/workspace_detail/H.json?ticker=HSG"]);
+});

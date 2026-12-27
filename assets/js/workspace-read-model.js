@@ -91,11 +91,19 @@
     }, 100);
   }
 
+  // The private server cuts one company out of a letter file; a server that does not know
+  // the query returns the whole file, which reads the same. Public pages never ask for it.
+  function shardSource(shardKey, ticker) {
+    const info = typeof window !== "undefined" ? window.STOCK_LOOKUP_BUILD_INFO : null;
+    return info && info.publication_surface === "LOCAL"
+      ? `${shardKey}.json?ticker=${encodeURIComponent(ticker)}` : `${shardKey}.json`;
+  }
+
   function loadShard(shardKey, ticker) {
     if (!shardCache.has(shardKey)) {
       const entry = { bytes: null, compressed: false, wanted: new Set(), parsing: null, loading: null };
       shardCache.set(shardKey, entry);
-      entry.loading = fetch(`${DETAIL_DIR}/${shardKey}.json`, { cache: "no-cache" }).then((res) => {
+      entry.loading = fetch(`${DETAIL_DIR}/${shardKey}`, { cache: "no-cache" }).then((res) => {
         if (!res.ok) throw new Error(`HTTP_${res.status}`);
         return res.blob();
       }).then((blob) => {
@@ -176,10 +184,11 @@
       cardCache.delete(normalizedTicker); cardCache.set(normalizedTicker, cached);
       return Promise.resolve(result(cached.metadata, cached.card));
     }
-    return loadShard(shardKey, normalizedTicker).then(({ metadata, requested }) => {
+    const source = shardSource(shardKey, normalizedTicker);
+    return loadShard(source, normalizedTicker).then(({ metadata, requested }) => {
       const resolved = result(metadata, requested.get(normalizedTicker));
       if (resolved.status === "unavailable" && release === activeRelease) {
-        shardCache.delete(shardKey); cardCache.delete(normalizedTicker);
+        shardCache.delete(source); cardCache.delete(normalizedTicker);
       }
       return resolved;
     })
